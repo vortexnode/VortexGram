@@ -5,7 +5,11 @@
   "patches": [
     {
       "name": "VortexGram Core",
-      "description": "Dedicated One UI 8 VortexGram Settings (20 locales, live search, 2-rule teal dots), About VortexGram updater, built-in diagnostic logging and crash capture, ad/analytics/upsell/stories/update controls, and login fixes."
+      "description": "Dedicated VortexGram Settings (20 locales, live search, AMOLED Black, chat ergonomics), About updater, diagnostic logs, cert spoof, ad/analytics/upsell/stories/update controls."
+    },
+    {
+      "name": "Local Telegram Premium",
+      "description": "Unlocks client-side Telegram Premium features (whole-chat native auto-translation, Premium app icons, and local UI options). Enabled by default when patching, while the switch starts OFF and must be enabled manually in VortexGram Settings. Server-side features remain enforced by Telegram servers."
     },
     {
       "name": "Change package and app name",

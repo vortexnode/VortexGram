@@ -382,7 +382,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SWIPE_NEXT),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SWIPE_NEXT)
+                || (VortexGramHooks.isLocalPremiumPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM)),
             v -> showPage(PAGE_UI, true, false)
         ));
         mainCard.addView(VortexGramOneUi.createDivider(this));
@@ -505,6 +506,21 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "disable_next_channel=" + checked);
             }
         ));
+        if (VortexGramHooks.isLocalPremiumPatched()) {
+            readCard.addView(VortexGramOneUi.createDivider(this));
+            readCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "local_premium"),
+                VortexGramLocales.t(this, "local_premium_sub"),
+                VortexGramPrefs.isLocalPremium(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM),
+                checked -> {
+                    VortexGramPrefs.setLocalPremium(this, checked);
+                    VortexGramLogManager.i(this, "local_premium=" + checked);
+                    showRestartRequired();
+                }
+            ));
+        }
         body.addView(readCard);
 
         LinearLayout card = VortexGramOneUi.createCard(this);
@@ -698,6 +714,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_UI, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
             { PAGE_UI, VortexGramLocales.t(this, "disable_chat_swipe"), "swipe archive chat свайп архив" },
             { PAGE_UI, VortexGramLocales.t(this, "disable_next_channel"), "next channel pull jump следующий канал автопереход" },
+            { PAGE_UI, VortexGramLocales.t(this, "local_premium"), "premium translate autotranslate icons премиум автоперевод иконки" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_phone_number"), "phone number hide номер телефона скрыть" },
             { PAGE_UI, VortexGramLocales.t(this, "highlight_days"), "highlight dot days подсветка" },
             { PAGE_UI, VortexGramLocales.t(this, "mark_all_viewed"), "clear dots viewed просмотрено" },

@@ -61,6 +61,7 @@ public final class VortexGramLogManager {
     private static volatile boolean amoledLogged = false;
     private static volatile boolean disableChatSwipeLogged = false;
     private static volatile boolean disableNextChannelLogged = false;
+    private static volatile boolean localPremiumLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -179,6 +180,13 @@ public final class VortexGramLogManager {
         if (!disableNextChannelLogged) {
             disableNextChannelLogged = true;
             i(ctx, "Disable auto-jump to next channel hook active");
+        }
+    }
+
+    public static void recordLocalPremiumActive(Context ctx) {
+        if (!localPremiumLogged) {
+            localPremiumLogged = true;
+            i(ctx, "Local Telegram Premium hook active");
         }
     }
 

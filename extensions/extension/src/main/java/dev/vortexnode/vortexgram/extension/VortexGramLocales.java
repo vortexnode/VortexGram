@@ -124,7 +124,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Отключить свайп по чатам (архив)",
                     "disable_chat_swipe_sub", "Блокирует боковой свайп по строкам чатов, удержание работает как обычно",
                     "disable_next_channel", "Отключить автопереход на следующий канал",
-                    "disable_next_channel_sub", "Убирает переход к следующему каналу при прокрутке вниз"
+                    "disable_next_channel_sub", "Убирает переход к следующему каналу при прокрутке вниз",
+                    "local_premium", "Локальный Telegram Premium",
+                    "local_premium_sub", "Открывает автоперевод чатов движком Telegram, иконки и локальные функции (нужен перезапуск)"
                 );
             case "uk":
                 return putAll(
@@ -208,7 +210,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Вимкнути свайп по чатах (архів)",
                     "disable_chat_swipe_sub", "Блокує бічний свайп по рядках чатів, утримання працює як зазвичай",
                     "disable_next_channel", "Вимкнути автоперехід на наступний канал",
-                    "disable_next_channel_sub", "Прибирає перехід до наступного каналу під час прокрутки вниз"
+                    "disable_next_channel_sub", "Прибирає перехід до наступного каналу під час прокрутки вниз",
+                    "local_premium", "Локальний Telegram Premium",
+                    "local_premium_sub", "Відкриває автопереклад чатів рушієм Telegram, іконки та локальні функції (потрібен перезапуск)"
                 );
             case "es":
                 return putAll(
@@ -292,7 +296,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Desactivar deslizamiento en chats",
                     "disable_chat_swipe_sub", "Evita archivar o silenciar chats por deslizamiento lateral; la pulsación larga sigue igual",
                     "disable_next_channel", "Desactivar salto al siguiente canal",
-                    "disable_next_channel_sub", "Impide cambiar al siguiente canal al deslizar hacia arriba al final"
+                    "disable_next_channel_sub", "Impide cambiar al siguiente canal al deslizar hacia arriba al final",
+                    "local_premium", "Telegram Premium local",
+                    "local_premium_sub", "Desbloquea la traducción automática nativa de chats, iconos y opciones locales (requiere reiniciar)"
                 );
             case "pt":
                 return putAll(
@@ -376,7 +382,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Desativar deslize nos chats",
                     "disable_chat_swipe_sub", "Impede arquivar ou silenciar chats ao deslizar; manter pressionado continua funcionando",
                     "disable_next_channel", "Desativar avanço para o próximo canal",
-                    "disable_next_channel_sub", "Impede pular para o próximo canal ao puxar para cima no final"
+                    "disable_next_channel_sub", "Impede pular para o próximo canal ao puxar para cima no final",
+                    "local_premium", "Telegram Premium local",
+                    "local_premium_sub", "Desbloqueia a tradução automática nativa de chats, ícones e opções locais (requer reiniciar)"
                 );
             case "de":
                 return putAll(
@@ -460,7 +468,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Chat-Wischgesten deaktivieren",
                     "disable_chat_swipe_sub", "Verhindert versehentliches Archivieren per Wischen; langes Drücken bleibt aktiv",
                     "disable_next_channel", "Sprung zum nächsten Kanal deaktivieren",
-                    "disable_next_channel_sub", "Verhindert das Wechseln zum nächsten Kanal beim Hochziehen am Ende"
+                    "disable_next_channel_sub", "Verhindert das Wechseln zum nächsten Kanal beim Hochziehen am Ende",
+                    "local_premium", "Lokales Telegram Premium",
+                    "local_premium_sub", "Schaltet native Chat-Autoübersetzung, App-Symbole und lokale Optionen frei (Neustart nötig)"
                 );
             case "fr":
                 return putAll(
@@ -544,7 +554,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Désactiver le balayage des discussions",
                     "disable_chat_swipe_sub", "Empêche d'archiver par balayage latéral; l'appui long reste disponible",
                     "disable_next_channel", "Désactiver le passage au canal suivant",
-                    "disable_next_channel_sub", "Empêche de basculer vers le canal suivant en tirant vers le haut"
+                    "disable_next_channel_sub", "Empêche de basculer vers le canal suivant en tirant vers le haut",
+                    "local_premium", "Telegram Premium local",
+                    "local_premium_sub", "Débloque la traduction auto native des chats, les icônes et les options locales (redémarrage requis)"
                 );
             case "it":
                 return putAll(
@@ -628,7 +640,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Disattiva scorrimento sulle chat",
                     "disable_chat_swipe_sub", "Impedisce di archiviare con lo swipe laterale; la pressione prolungata resta attiva",
                     "disable_next_channel", "Disattiva passaggio al canale successivo",
-                    "disable_next_channel_sub", "Impedisce di passare al canale successivo trascinando dal fondo"
+                    "disable_next_channel_sub", "Impedisce di passare al canale successivo trascinando dal fondo",
+                    "local_premium", "Telegram Premium locale",
+                    "local_premium_sub", "Sblocca la traduzione automatica nativa delle chat, le icone e le opzioni locali (riavvio richiesto)"
                 );
             case "pl":
                 return putAll(
@@ -712,7 +726,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Wyłącz przesuwanie czatów (archiwum)",
                     "disable_chat_swipe_sub", "Blokuje boczne przesuwanie wierszy czatu; przytrzymanie działa normalnie",
                     "disable_next_channel", "Wyłącz przejście do kolejnego kanału",
-                    "disable_next_channel_sub", "Blokuje przełączanie na następny kanał po przeciągnięciu na dole"
+                    "disable_next_channel_sub", "Blokuje przełączanie na następny kanał po przeciągnięciu na dole",
+                    "local_premium", "Lokalny Telegram Premium",
+                    "local_premium_sub", "Odblokowuje natywne autotłumaczenie czatów, ikony i opcje lokalne (wymagany restart)"
                 );
             case "tr":
                 return putAll(
@@ -796,7 +812,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Sohbet kaydırma hareketlerini kapat",
                     "disable_chat_swipe_sub", "Yana kaydırarak arşivlemeyi engeller; uzun basma menüsü normal çalışır",
                     "disable_next_channel", "Sonraki kanala otomatik geçişi kapat",
-                    "disable_next_channel_sub", "Kanalın en altında yukarı çekince sonraki kanala atlamayı durdurur"
+                    "disable_next_channel_sub", "Kanalın en altında yukarı çekince sonraki kanala atlamayı durdurur",
+                    "local_premium", "Yerel Telegram Premium",
+                    "local_premium_sub", "Yerel sohbet otomatik çevirisini, simgeleri ve yerel seçenekleri açar (yeniden başlatma gerekir)"
                 );
             case "ar":
                 return putAll(
@@ -880,7 +898,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "تعطيل السحب الجانبي للمحادثات",
                     "disable_chat_swipe_sub", "يمنع الأرشفة بالسحب الجانبي، ويبقي الضغط المطول كما هو",
                     "disable_next_channel", "تعطيل الانتقال التلقائي للقناة التالية",
-                    "disable_next_channel_sub", "يمنع الانتقال إلى القناة التالية عند السحب لأسفل القناة"
+                    "disable_next_channel_sub", "يمنع الانتقال إلى القناة التالية عند السحب لأسفل القناة",
+                    "local_premium", "تيليجرام بريميوم محلي",
+                    "local_premium_sub", "يفتح الترجمة التلقائية الأصلية للمحادثات والأيقونات والميزات المحلية (يتطلب إعادة التشغيل)"
                 );
             case "fa":
                 return putAll(
@@ -964,7 +984,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "غیرفعال کردن کشیدن چت‌ها (آرشیو)",
                     "disable_chat_swipe_sub", "از آرشیو شدن با کشیدن به کنار جلوگیری می‌کند؛ لمس طولانی همچنان کار می‌کند",
                     "disable_next_channel", "غیرفعال کردن رفتن خودکار به کانال بعدی",
-                    "disable_next_channel_sub", "از پرش به کانال بعدی هنگام کشیدن به بالا در انتهای کانال جلوگیری می‌کند"
+                    "disable_next_channel_sub", "از پرش به کانال بعدی هنگام کشیدن به بالا در انتهای کانال جلوگیری می‌کند",
+                    "local_premium", "تلگرام پرمیوم محلی",
+                    "local_premium_sub", "ترجمه خودکار بومی چت‌ها، آیکون‌ها و قابلیت‌های محلی را باز می‌کند (نیاز به راه‌اندازی مجدد)"
                 );
             case "hi":
                 return putAll(
@@ -1048,7 +1070,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "चैट स्वाइप क्रियाएं बंद करें",
                     "disable_chat_swipe_sub", "साइड स्वाइप से आर्काइव होना रोकता है; लॉन्ग प्रेस पहले जैसा काम करता है",
                     "disable_next_channel", "अगले चैनल पर ऑटो-जंप बंद करें",
-                    "disable_next_channel_sub", "चैनल के नीचे से ऊपर खींचने पर अगले चैनल पर जाना रोकता है"
+                    "disable_next_channel_sub", "चैनल के नीचे से ऊपर खींचने पर अगले चैनल पर जाना रोकता है",
+                    "local_premium", "लोकल Telegram Premium",
+                    "local_premium_sub", "नेटिव चैट ऑटो-अनुवाद, ऐप आइकन और लोकल विकल्प अनलॉक करता है (रीस्टार्ट ज़रूरी)"
                 );
             case "zh":
                 return putAll(
@@ -1132,7 +1156,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "禁用聊天列表滑动操作",
                     "disable_chat_swipe_sub", "阻止侧滑归档或静音聊天，长按菜单保持不变",
                     "disable_next_channel", "禁用自动跳转下一个频道",
-                    "disable_next_channel_sub", "阻止在频道底部上拉时切换到下一个频道"
+                    "disable_next_channel_sub", "阻止在频道底部上拉时切换到下一个频道",
+                    "local_premium", "本地 Telegram Premium",
+                    "local_premium_sub", "解锁原生整聊自动翻译、应用图标和本地功能（需要重启）"
                 );
             case "ja":
                 return putAll(
@@ -1216,7 +1242,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "チャットのスワイプ操作を無効化",
                     "disable_chat_swipe_sub", "横スワイプでのアーカイブを防ぎます (長押しメニューはそのまま)",
                     "disable_next_channel", "次のチャンネルへの自動移動を無効化",
-                    "disable_next_channel_sub", "チャンネル最下部で引き上げても次のチャンネルへ移動しません"
+                    "disable_next_channel_sub", "チャンネル最下部で引き上げても次のチャンネルへ移動しません",
+                    "local_premium", "ローカル Telegram Premium",
+                    "local_premium_sub", "ネイティブのチャット自動翻訳、アプリアイコン、ローカル機能を有効化（再起動が必要）"
                 );
             case "ko":
                 return putAll(
@@ -1300,7 +1328,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "채팅 스와이프 동작 비활성화",
                     "disable_chat_swipe_sub", "옆으로 밀어 보관하는 동작을 막고 길게 누르기 메뉴는 유지합니다",
                     "disable_next_channel", "다음 채널 자동 이동 비활성화",
-                    "disable_next_channel_sub", "채널 맨 아래에서 끌어올려도 다음 채널로 넘어가지 않습니다"
+                    "disable_next_channel_sub", "채널 맨 아래에서 끌어올려도 다음 채널로 넘어가지 않습니다",
+                    "local_premium", "로컬 Telegram Premium",
+                    "local_premium_sub", "네이티브 채팅 자동 번역, 앱 아이콘 및 로컬 기능을 잠금 해제합니다 (재시작 필요)"
                 );
             case "id":
                 return putAll(
@@ -1384,7 +1414,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Nonaktifkan geser obrolan (arsip)",
                     "disable_chat_swipe_sub", "Mencegah arsip lewat geser samping; tekan lama tetap berfungsi normal",
                     "disable_next_channel", "Nonaktifkan lompat ke saluran berikutnya",
-                    "disable_next_channel_sub", "Menghentikan perpindahan ke saluran berikutnya saat menarik di bagian bawah"
+                    "disable_next_channel_sub", "Menghentikan perpindahan ke saluran berikutnya saat menarik di bagian bawah",
+                    "local_premium", "Telegram Premium lokal",
+                    "local_premium_sub", "Membuka terjemahan otomatis chat bawaan, ikon aplikasi, dan fitur lokal (perlu mulai ulang)"
                 );
             case "vi":
                 return putAll(
@@ -1468,7 +1500,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Tắt vuốt trên danh sách trò chuyện",
                     "disable_chat_swipe_sub", "Ngăn lưu trữ khi vuốt ngang; nhấn giữ vẫn hoạt động bình thường",
                     "disable_next_channel", "Tắt tự chuyển sang kênh tiếp theo",
-                    "disable_next_channel_sub", "Ngăn chuyển sang kênh tiếp theo khi kéo lên ở cuối kênh"
+                    "disable_next_channel_sub", "Ngăn chuyển sang kênh tiếp theo khi kéo lên ở cuối kênh",
+                    "local_premium", "Telegram Premium cục bộ",
+                    "local_premium_sub", "Mở khóa tự động dịch trò chuyện gốc, biểu tượng ứng dụng và tính năng cục bộ (cần khởi động lại)"
                 );
             case "nl":
                 return putAll(
@@ -1552,7 +1586,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Chat-veegacties uitschakelen",
                     "disable_chat_swipe_sub", "Voorkomt archiveren via zijwaarts vegen; lang indrukken blijft werken",
                     "disable_next_channel", "Automatisch naar volgend kanaal uitschakelen",
-                    "disable_next_channel_sub", "Voorkomt overschakelen naar het volgende kanaal door onderaan omhoog te trekken"
+                    "disable_next_channel_sub", "Voorkomt overschakelen naar het volgende kanaal door onderaan omhoog te trekken",
+                    "local_premium", "Lokale Telegram Premium",
+                    "local_premium_sub", "Ontgrendelt native automatische chatvertaling, pictogrammen en lokale opties (herstart vereist)"
                 );
             case "sw":
                 return putAll(
@@ -1636,7 +1672,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Zima kutelezesha gumzo (kuhifadhi)",
                     "disable_chat_swipe_sub", "Huzuia kuhifadhi kwa kutelezesha pembeni; kubonyeza kwa muda mrefu bado kunafanya kazi",
                     "disable_next_channel", "Zima kuruka hadi chaneli inayofuata",
-                    "disable_next_channel_sub", "Huzuia kuhamia chaneli inayofuata unapovuta juu chini ya chaneli"
+                    "disable_next_channel_sub", "Huzuia kuhamia chaneli inayofuata unapovuta juu chini ya chaneli",
+                    "local_premium", "Telegram Premium ya ndani",
+                    "local_premium_sub", "Hufungua tafsiri ya kiotomatiki ya gumzo, aikoni za programu na chaguo za ndani (kuanzisha upya kunahitajika)"
                 );
             case "en":
             default:
@@ -1721,7 +1759,9 @@ public final class VortexGramLocales {
                     "disable_chat_swipe", "Disable chat swipe actions",
                     "disable_chat_swipe_sub", "Stops sideways swipe from archiving chats; long press still works",
                     "disable_next_channel", "Disable auto-jump to next channel",
-                    "disable_next_channel_sub", "Stops pulling up at the bottom of a channel from jumping to the next one"
+                    "disable_next_channel_sub", "Stops pulling up at the bottom of a channel from jumping to the next one",
+                    "local_premium", "Local Telegram Premium",
+                    "local_premium_sub", "Unlocks native whole-chat auto-translation, Premium app icons, and local UI options (restart required)"
                 );
         }
     }

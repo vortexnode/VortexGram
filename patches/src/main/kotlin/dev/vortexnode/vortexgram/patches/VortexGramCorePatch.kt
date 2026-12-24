@@ -74,7 +74,7 @@ private val vortexGramResourcePatch = resourcePatch(
 @Suppress("unused")
 val vortexGramCorePatch = bytecodePatch(
     name = "VortexGram Core",
-    description = "Dedicated One UI 8 VortexGram Settings (animated subsections, Canvas sliders, 20 locales, search), SBrowserX-style About updater, diagnostic logs, cert spoof, analytics, ads, stories & login controls.",
+    description = "Dedicated VortexGram Settings (20 locales, live search, AMOLED Black, chat ergonomics), About updater, diagnostic logs, cert spoof, ad/analytics/upsell/stories/update controls.",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
     extendWith("extensions/vortexgram.rve")

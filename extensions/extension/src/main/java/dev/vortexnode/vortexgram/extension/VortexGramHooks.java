@@ -156,6 +156,17 @@ public final class VortexGramHooks {
         "iv_backgroundGray"
     };
 
+    private static final String[] AMOLED_DIVIDER_KEYS = new String[] {
+        "actionBarDefaultSubmenuSeparator",
+        "divider",
+        "dialogGrayLine",
+        "dialogShadowLine",
+        "chat_emojiPanelShadowLine",
+        "windowBackgroundGrayShadow"
+    };
+
+    private static volatile boolean localPremiumPatched = false;
+
     private VortexGramHooks() {}
 
     public static void onApplicationCreate(Context ctx) {
@@ -487,6 +498,13 @@ public final class VortexGramHooks {
                         if (id >= 0) map.put(id, 0xFF0E0E0E);
                     }
                 }
+                for (String k : AMOLED_DIVIDER_KEYS) {
+                    Object res = lookup.invoke(null, k);
+                    if (res instanceof Integer) {
+                        int id = (Integer) res;
+                        if (id >= 0) map.put(id, 0xFF1A1A1A);
+                    }
+                }
             }
             amoledColorMap = map;
             amoledMapReady = true;
@@ -514,6 +532,25 @@ public final class VortexGramHooks {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx != null && VortexGramPrefs.isDisableNextChannel(ctx)) {
                 VortexGramLogManager.recordDisableNextChannelActive(ctx);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static void markLocalPremiumPatched() {
+        localPremiumPatched = true;
+    }
+
+    public static boolean isLocalPremiumPatched() {
+        return localPremiumPatched;
+    }
+
+    public static boolean isLocalPremiumEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isLocalPremium(ctx)) {
+                VortexGramLogManager.recordLocalPremiumActive(ctx);
                 return true;
             }
         } catch (Throwable ignored) {}

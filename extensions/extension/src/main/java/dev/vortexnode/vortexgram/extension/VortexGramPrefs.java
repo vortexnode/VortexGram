@@ -24,6 +24,7 @@ public final class VortexGramPrefs {
     public static final String KEY_AMOLED_BLACK = "vg_amoled_black";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
+    public static final String KEY_LOCAL_PREMIUM = "vg_local_premium";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -40,6 +41,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_CHAT_ERGONOMICS = "feat_chat_ergonomics_011";
     public static final String FEATURE_AMOLED = "feat_amoled_012";
     public static final String FEATURE_SWIPE_NEXT = "feat_swipe_next_012";
+    public static final String FEATURE_LOCAL_PREMIUM = "feat_local_premium_014";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -51,7 +53,8 @@ public final class VortexGramPrefs {
         FEATURE_READABILITY,
         FEATURE_CHAT_ERGONOMICS,
         FEATURE_AMOLED,
-        FEATURE_SWIPE_NEXT
+        FEATURE_SWIPE_NEXT,
+        FEATURE_LOCAL_PREMIUM
     };
 
     private static volatile Context appContext;
@@ -181,6 +184,13 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_DISABLE_NEXT_CHANNEL, v).apply();
     }
 
+    public static boolean isLocalPremium(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_LOCAL_PREMIUM, false);
+    }
+    public static void setLocalPremium(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_LOCAL_PREMIUM, v).apply();
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -246,7 +256,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test13";
+        cachedVersion = "0.1.0-test14";
         return cachedVersion;
     }
 
