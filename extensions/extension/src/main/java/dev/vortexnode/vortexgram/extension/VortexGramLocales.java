@@ -174,6 +174,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Показывает пункт «Добавить в папку» при выделении чата даже внутри папок",
                     "autodownload_whitelist", "Белый список автозагрузки медиа",
                     "autodownload_whitelist_sub", "Выбрано каналов и чатов: %d (нажмите для сброса)",
+                    "autodownload_whitelist_count", "Выбрано каналов и чатов: %d",
                     "autodownload_whitelist_empty", "Выделите канал в списке чатов и нажмите ⋮ для добавления",
                     "autodownload_whitelist_clear_title", "Очистить белый список?",
                     "autodownload_whitelist_clear_msg", "Удалить все %d каналов и чатов из белого списка автозагрузки фото и видео?",
@@ -184,11 +185,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Автозагрузка медиа отключена для %d чат.",
                     "cyclic_folders", "Циклическая смена папок",
                     "cyclic_folders_sub", "Листает папки по кругу: с последней на первую и обратно",
-                    m.put("quick_save_button", "Кнопка «В Избранное» у постов");
-                    m.put("quick_save_button_sub", "Показывает кнопку облачка над «Поделиться» для быстрого сохранения в Избранное");
-                    m.put("quick_save_saved", "Сохранено в Избранное");
-                    m.put("allow_screenshots", "Разрешить скриншоты везде");
-                    m.put("allow_screenshots_sub", "Снимает запрет на скриншоты и запись экрана в защищённых чатах и каналах");
+                    "quick_save_button", "Кнопка «В Избранное» у постов",
+                    "quick_save_button_sub", "Показывает кнопку облачка над «Поделиться» для быстрого сохранения в Избранное",
+                    "quick_save_saved", "Сохранено в Избранное",
+                    "allow_screenshots", "Разрешить скриншоты везде",
+                    "allow_screenshots_sub", "Снимает запрет на скриншоты и запись экрана в защищённых чатах и каналах",
                     "autodownload_whitelist_empty_hint", "Список пока пуст.\nВыделите нужный канал или чат в списке, нажмите ⋮ и выберите «Автозагрузка фото и видео».",
                     "autodownload_whitelist_clear_all", "Очистить весь список",
                     "autodownload_whitelist_removed", "Удалено из белого списка",
@@ -326,6 +327,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Показує пункт «Додати до папки» при виділенні чату навіть у папках",
                     "autodownload_whitelist", "Білий список автозавантаження медіа",
                     "autodownload_whitelist_sub", "Вибрано каналів і чатів: %d (натисніть для скидання)",
+                    "autodownload_whitelist_count", "Вибрано каналів і чатів: %d",
                     "autodownload_whitelist_empty", "Виділіть канал у списку чатів і натисніть ⋮ щоб додати",
                     "autodownload_whitelist_clear_title", "Очистити білий список?",
                     "autodownload_whitelist_clear_msg", "Видалити всі %d каналів і чатів із білого списку автозавантаження?",
@@ -336,11 +338,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Автозавантаження медіа вимкнено для %d чат.",
                     "cyclic_folders", "Циклічна зміна папок",
                     "cyclic_folders_sub", "Гортає папки по колу: з останньої на першу і назад",
-                    m.put("quick_save_button", "Кнопка «У Збережене» біля постів");
-                    m.put("quick_save_button_sub", "Показує кнопку хмаринки над «Поділитися» для швидкого збереження у Збережене");
-                    m.put("quick_save_saved", "Збережено у Збережене");
-                    m.put("allow_screenshots", "Дозволити скриншоти всюди");
-                    m.put("allow_screenshots_sub", "Знімає заборону на скриншоти та запис екрана в захищених чатах і каналах");
+                    "quick_save_button", "Кнопка «У Збережене» біля постів",
+                    "quick_save_button_sub", "Показує кнопку хмаринки над «Поділитися» для швидкого збереження у Збережене",
+                    "quick_save_saved", "Збережено у Збережене",
+                    "allow_screenshots", "Дозволити скриншоти всюди",
+                    "allow_screenshots_sub", "Знімає заборону на скриншоти та запис екрана в захищених чатах і каналах",
                     "autodownload_whitelist_empty_hint", "Список поки порожній.\nВиділіть потрібний канал або чат, натисніть ⋮ і виберіть «Автозавантаження фото й відео».",
                     "autodownload_whitelist_clear_all", "Очистити весь список",
                     "autodownload_whitelist_removed", "Видалено з білого списку",
@@ -478,6 +480,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Muestra la opción «Añadir a carpeta» al seleccionar chats incluso en carpetas",
                     "autodownload_whitelist", "Lista blanca de autodescarga",
                     "autodownload_whitelist_sub", "Canales y chats seleccionados: %d (toca para restablecer)",
+                    "autodownload_whitelist_count", "Canales y chats seleccionados: %d",
                     "autodownload_whitelist_empty", "Selecciona un canal en la lista y toca ⋮ para añadirlo",
                     "autodownload_whitelist_clear_title", "¿Limpiar lista blanca?",
                     "autodownload_whitelist_clear_msg", "¿Eliminar los %d canales y chats de la lista blanca de autodescarga?",
@@ -488,11 +491,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Autodescarga desactivada para %d chat(s)",
                     "cyclic_folders", "Cambio cíclico de carpetas",
                     "cyclic_folders_sub", "Recorre las carpetas en bucle de la última a la primera",
-                    m.put("quick_save_button", "Botón «Guardar» en publicaciones");
-                    m.put("quick_save_button_sub", "Muestra un botón de nube sobre Compartir para guardar rápido en Mensajes guardados");
-                    m.put("quick_save_saved", "Guardado en Mensajes guardados");
-                    m.put("allow_screenshots", "Permitir capturas en todas partes");
-                    m.put("allow_screenshots_sub", "Elimina el bloqueo de capturas y grabación de pantalla en chats y canales protegidos");
+                    "quick_save_button", "Botón «Guardar» en publicaciones",
+                    "quick_save_button_sub", "Muestra un botón de nube sobre Compartir para guardar rápido en Mensajes guardados",
+                    "quick_save_saved", "Guardado en Mensajes guardados",
+                    "allow_screenshots", "Permitir capturas en todas partes",
+                    "allow_screenshots_sub", "Elimina el bloqueo de capturas y grabación de pantalla en chats y canales protegidos",
                     "autodownload_whitelist_empty_hint", "La lista está vacía.\nSelecciona un canal o chat, toca ⋮ y elige «Descarga automática de fotos y videos».",
                     "autodownload_whitelist_clear_all", "Vaciar toda la lista",
                     "autodownload_whitelist_removed", "Eliminado de la lista blanca",
@@ -630,6 +633,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Mostra «Adicionar à pasta» ao selecionar chats mesmo dentro de pastas",
                     "autodownload_whitelist", "Lista de exceções de download automático",
                     "autodownload_whitelist_sub", "Canais e chats selecionados: %d (toque para limpar)",
+                    "autodownload_whitelist_count", "Canais e chats selecionados: %d",
                     "autodownload_whitelist_empty", "Selecione um canal na lista de chats e toque em ⋮ para adicionar",
                     "autodownload_whitelist_clear_title", "Limpar lista de exceções?",
                     "autodownload_whitelist_clear_msg", "Remover todos os %d canais e chats da lista de download automático?",
@@ -640,11 +644,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Download automático desativado para %d chat(s)",
                     "cyclic_folders", "Troca cíclica de pastas",
                     "cyclic_folders_sub", "Alterna pastas em ciclo da última para a primeira",
-                    m.put("quick_save_button", "Botão «Salvar» nas publicações");
-                    m.put("quick_save_button_sub", "Mostra um botão de nuvem acima de Compartilhar para salvar rápido em Mensagens Salvas");
-                    m.put("quick_save_saved", "Salvo em Mensagens Salvas");
-                    m.put("allow_screenshots", "Permitir capturas em qualquer lugar");
-                    m.put("allow_screenshots_sub", "Remove o bloqueio de capturas e gravação de tela em chats e canais protegidos");
+                    "quick_save_button", "Botão «Salvar» nas publicações",
+                    "quick_save_button_sub", "Mostra um botão de nuvem acima de Compartilhar para salvar rápido em Mensagens Salvas",
+                    "quick_save_saved", "Salvo em Mensagens Salvas",
+                    "allow_screenshots", "Permitir capturas em qualquer lugar",
+                    "allow_screenshots_sub", "Remove o bloqueio de capturas e gravação de tela em chats e canais protegidos",
                     "autodownload_whitelist_empty_hint", "A lista está vazia.\nSelecione um canal ou chat, toque em ⋮ e escolha \"Baixar fotos e vídeos automaticamente\".",
                     "autodownload_whitelist_clear_all", "Limpar toda a lista",
                     "autodownload_whitelist_removed", "Removido da lista branca",
@@ -782,6 +786,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Zeigt «Zu Ordner hinzufügen» bei der Chatauswahl auch in Ordnern an",
                     "autodownload_whitelist", "Whitelist für Medien-Autodownload",
                     "autodownload_whitelist_sub", "Ausgewählte Kanäle und Chats: %d (zum Zurücksetzen tippen)",
+                    "autodownload_whitelist_count", "Ausgewählte Kanäle und Chats: %d",
                     "autodownload_whitelist_empty", "Wähle einen Kanal in der Chatliste und tippe auf ⋮ zum Hinzufügen",
                     "autodownload_whitelist_clear_title", "Whitelist leeren?",
                     "autodownload_whitelist_clear_msg", "Alle %d Kanäle und Chats aus der Autodownload-Whitelist entfernen?",
@@ -792,11 +797,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Autodownload deaktiviert für %d Chat(s)",
                     "cyclic_folders", "Zyklischer Ordnerwechsel",
                     "cyclic_folders_sub", "Wechselt Ordner endlos vom letzten zum ersten und zurück",
-                    m.put("quick_save_button", "«Gespeichert»-Button bei Beiträgen");
-                    m.put("quick_save_button_sub", "Zeigt eine Wolken-Schaltfläche über Teilen zum schnellen Speichern in Gespeichertes");
-                    m.put("quick_save_saved", "In Gespeichertes gespeichert");
-                    m.put("allow_screenshots", "Screenshots überall erlauben");
-                    m.put("allow_screenshots_sub", "Entfernt die Sperre für Screenshots und Bildschirmaufnahmen in geschützten Chats");
+                    "quick_save_button", "«Gespeichert»-Button bei Beiträgen",
+                    "quick_save_button_sub", "Zeigt eine Wolken-Schaltfläche über Teilen zum schnellen Speichern in Gespeichertes",
+                    "quick_save_saved", "In Gespeichertes gespeichert",
+                    "allow_screenshots", "Screenshots überall erlauben",
+                    "allow_screenshots_sub", "Entfernt die Sperre für Screenshots und Bildschirmaufnahmen in geschützten Chats",
                     "autodownload_whitelist_empty_hint", "Die Liste ist noch leer.\nWähle einen Kanal oder Chat, tippe auf ⋮ und wähle „Fotos & Videos automatisch laden“.",
                     "autodownload_whitelist_clear_all", "Gesamte Liste leeren",
                     "autodownload_whitelist_removed", "Aus der Liste entfernt",
@@ -934,6 +939,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Affiche « Ajouter au dossier » lors de la sélection même dans un dossier",
                     "autodownload_whitelist", "Liste blanche de téléchargement auto",
                     "autodownload_whitelist_sub", "Canaux et chats sélectionnés : %d (appuyer pour effacer)",
+                    "autodownload_whitelist_count", "Canaux et discussions sélectionnés : %d",
                     "autodownload_whitelist_empty", "Sélectionnez un canal dans la liste et appuyez sur ⋮ pour l'ajouter",
                     "autodownload_whitelist_clear_title", "Effacer la liste blanche ?",
                     "autodownload_whitelist_clear_msg", "Retirer les %d canaux et chats de la liste blanche de téléchargement ?",
@@ -944,11 +950,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Téléchargement auto désactivé pour %d chat(s)",
                     "cyclic_folders", "Défilement cyclique des dossiers",
                     "cyclic_folders_sub", "Boucle les dossiers de discussion du dernier au premier",
-                    m.put("quick_save_button", "Bouton « Enregistrer » sur les posts");
-                    m.put("quick_save_button_sub", "Affiche un bouton nuage au-dessus de Partager pour enregistrer dans Messages enregistrés");
-                    m.put("quick_save_saved", "Enregistré dans Messages enregistrés");
-                    m.put("allow_screenshots", "Autoriser les captures partout");
-                    m.put("allow_screenshots_sub", "Supprime le blocage des captures et de l'enregistrement d'écran dans les chats protégés");
+                    "quick_save_button", "Bouton « Enregistrer » sur les posts",
+                    "quick_save_button_sub", "Affiche un bouton nuage au-dessus de Partager pour enregistrer dans Messages enregistrés",
+                    "quick_save_saved", "Enregistré dans Messages enregistrés",
+                    "allow_screenshots", "Autoriser les captures partout",
+                    "allow_screenshots_sub", "Supprime le blocage des captures et de l'enregistrement d'écran dans les chats protégés",
                     "autodownload_whitelist_empty_hint", "La liste est vide.\nSélectionnez un canal ou un chat, touchez ⋮ puis « Téléchargement auto photos et vidéos ».",
                     "autodownload_whitelist_clear_all", "Vider toute la liste",
                     "autodownload_whitelist_removed", "Retiré de la liste blanche",
@@ -1086,6 +1092,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Mostra «Aggiungi a cartella» nella selezione chat anche dentro le cartelle",
                     "autodownload_whitelist", "Whitelist download automatico media",
                     "autodownload_whitelist_sub", "Canali e chat selezionati: %d (tocca per azzerare)",
+                    "autodownload_whitelist_count", "Canali e chat selezionati: %d",
                     "autodownload_whitelist_empty", "Seleziona un canale nella lista chat e tocca ⋮ per aggiungerlo",
                     "autodownload_whitelist_clear_title", "Svuotare la whitelist?",
                     "autodownload_whitelist_clear_msg", "Rimuovere tutti i %d canali e chat dalla whitelist di download automatico?",
@@ -1096,11 +1103,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Download automatico disattivato per %d chat",
                     "cyclic_folders", "Cambio ciclico cartelle",
                     "cyclic_folders_sub", "Scorre le cartelle chat in ciclo dall'ultima alla prima",
-                    m.put("quick_save_button", "Pulsante «Salva» nei post");
-                    m.put("quick_save_button_sub", "Mostra un pulsante nuvola sopra Condividi per salvare rapidamente nei Messaggi salvati");
-                    m.put("quick_save_saved", "Salvato nei Messaggi salvati");
-                    m.put("allow_screenshots", "Consenti screenshot ovunque");
-                    m.put("allow_screenshots_sub", "Rimuove il blocco di screenshot e registrazione schermo nelle chat e nei canali protetti");
+                    "quick_save_button", "Pulsante «Salva» nei post",
+                    "quick_save_button_sub", "Mostra un pulsante nuvola sopra Condividi per salvare rapidamente nei Messaggi salvati",
+                    "quick_save_saved", "Salvato nei Messaggi salvati",
+                    "allow_screenshots", "Consenti screenshot ovunque",
+                    "allow_screenshots_sub", "Rimuove il blocco di screenshot e registrazione schermo nelle chat e nei canali protetti",
                     "autodownload_whitelist_empty_hint", "La lista è vuota.\nSeleziona un canale o una chat, tocca ⋮ e scegli «Download automatico foto e video».",
                     "autodownload_whitelist_clear_all", "Svuota tutta la lista",
                     "autodownload_whitelist_removed", "Rimosso dalla lista bianca",
@@ -1238,6 +1245,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Pokazuje opcję «Dodaj do folderu» przy zaznaczaniu czatów nawet w folderach",
                     "autodownload_whitelist", "Biała lista autopobierania mediów",
                     "autodownload_whitelist_sub", "Wybrane kanały i czaty: %d (stuknij, aby wyczyścić)",
+                    "autodownload_whitelist_count", "Wybrane kanały i czaty: %d",
                     "autodownload_whitelist_empty", "Zaznacz kanał na liście czatów i stuknij ⋮ aby dodać",
                     "autodownload_whitelist_clear_title", "Wyczyścić białą listę?",
                     "autodownload_whitelist_clear_msg", "Usunąć wszystkie %d kanały i czaty z białej listy autopobierania?",
@@ -1248,11 +1256,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Autopobieranie wyłączone dla %d czat(ów)",
                     "cyclic_folders", "Cykliczne przełączanie folderów",
                     "cyclic_folders_sub", "Przewija foldery w pętli z ostatniego na pierwszy",
-                    m.put("quick_save_button", "Przycisk «Zapisz» przy postach");
-                    m.put("quick_save_button_sub", "Pokazuje przycisk chmurki nad Udostępnij do szybkiego zapisu w Zapisanych wiadomościach");
-                    m.put("quick_save_saved", "Zapisano w Zapisanych wiadomościach");
-                    m.put("allow_screenshots", "Zezwalaj na zrzuty ekranu wszędzie");
-                    m.put("allow_screenshots_sub", "Usuwa blokadę zrzutów i nagrywania ekranu w chronionych czatach i kanałach");
+                    "quick_save_button", "Przycisk «Zapisz» przy postach",
+                    "quick_save_button_sub", "Pokazuje przycisk chmurki nad Udostępnij do szybkiego zapisu w Zapisanych wiadomościach",
+                    "quick_save_saved", "Zapisano w Zapisanych wiadomościach",
+                    "allow_screenshots", "Zezwalaj na zrzuty ekranu wszędzie",
+                    "allow_screenshots_sub", "Usuwa blokadę zrzutów i nagrywania ekranu w chronionych czatach i kanałach",
                     "autodownload_whitelist_empty_hint", "Lista jest pusta.\nZaznacz kanał lub czat, stuknij ⋮ i wybierz „Automatyczne pobieranie zdjęć i wideo”.",
                     "autodownload_whitelist_clear_all", "Wyczyść całą listę",
                     "autodownload_whitelist_removed", "Usunięto z białej listy",
@@ -1390,6 +1398,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Klasör içindeyken bile sohbet seçiminde «Klasöre ekle» öğesini gösterir",
                     "autodownload_whitelist", "Otomatik medya indirme beyaz listesi",
                     "autodownload_whitelist_sub", "Seçili kanal ve sohbetler: %d (sıfırlamak için dokunun)",
+                    "autodownload_whitelist_count", "Seçili kanal ve sohbetler: %d",
                     "autodownload_whitelist_empty", "Eklemek için sohbet listesinde bir kanal seçip ⋮ simgesine dokunun",
                     "autodownload_whitelist_clear_title", "Beyaz liste temizlensin mi?",
                     "autodownload_whitelist_clear_msg", "Tüm %d kanal ve sohbet otomatik indirme beyaz listesinden kaldırılsın mı?",
@@ -1400,11 +1409,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "%d sohbet için otomatik indirme kapatıldı",
                     "cyclic_folders", "Döngüsel klasör geçişi",
                     "cyclic_folders_sub", "Sohbet klasörlerini sondan başa döngü halinde kaydırır",
-                    m.put("quick_save_button", "Gönderilerde «Kaydet» düğmesi");
-                    m.put("quick_save_button_sub", "Kayıtlı Mesajlara hızlı kaydetmek için Paylaş üzerinde bulut düğmesi gösterir");
-                    m.put("quick_save_saved", "Kayıtlı Mesajlara kaydedildi");
-                    m.put("allow_screenshots", "Her yerde ekran görüntüsüne izin ver");
-                    m.put("allow_screenshots_sub", "Korumalı sohbet ve kanallarda ekran görüntüsü ve ekran kaydı engelini kaldırır");
+                    "quick_save_button", "Gönderilerde «Kaydet» düğmesi",
+                    "quick_save_button_sub", "Kayıtlı Mesajlara hızlı kaydetmek için Paylaş üzerinde bulut düğmesi gösterir",
+                    "quick_save_saved", "Kayıtlı Mesajlara kaydedildi",
+                    "allow_screenshots", "Her yerde ekran görüntüsüne izin ver",
+                    "allow_screenshots_sub", "Korumalı sohbet ve kanallarda ekran görüntüsü ve ekran kaydı engelini kaldırır",
                     "autodownload_whitelist_empty_hint", "Liste henüz boş.\nBir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik indir\" seçin.",
                     "autodownload_whitelist_clear_all", "Tüm listeyi temizle",
                     "autodownload_whitelist_removed", "Beyaz listeden kaldırıldı",
@@ -1542,6 +1551,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "يعرض خيار «إضافة إلى مجلد» عند تحديد المحادثات حتى داخل المجلدات",
                     "autodownload_whitelist", "القائمة البيضاء للتنزيل التلقائي",
                     "autodownload_whitelist_sub", "القنوات والمحادثات المحددة: %d (اضغط للمسح)",
+                    "autodownload_whitelist_count", "القنوات والمحادثات المحددة: %d",
                     "autodownload_whitelist_empty", "حدد قناة من قائمة المحادثات واضغط ⋮ لإضافتها",
                     "autodownload_whitelist_clear_title", "مسح القائمة البيضاء؟",
                     "autodownload_whitelist_clear_msg", "إزالة جميع القنوات والمحادثات (%d) من قائمة التنزيل التلقائي؟",
@@ -1552,11 +1562,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "تم إيقاف التنزيل التلقائي لـ %d محادثة",
                     "cyclic_folders", "التبديل الدوري للمجلدات",
                     "cyclic_folders_sub", "ينتقل بين مجلدات الدردشة بشكل دائري من الأخير إلى الأول",
-                    m.put("quick_save_button", "زر «حفظ» بجانب المنشورات");
-                    m.put("quick_save_button_sub", "يعرض زر سحابة فوق المشاركة للحفظ السريع في الرسائل المحفوظة");
-                    m.put("quick_save_saved", "تم الحفظ في الرسائل المحفوظة");
-                    m.put("allow_screenshots", "السماح بلقطات الشاشة في كل مكان");
-                    m.put("allow_screenshots_sub", "يزيل حظر لقطات الشاشة وتسجيل الشاشة في المحادثات والقنوات المحمية");
+                    "quick_save_button", "زر «حفظ» بجانب المنشورات",
+                    "quick_save_button_sub", "يعرض زر سحابة فوق المشاركة للحفظ السريع في الرسائل المحفوظة",
+                    "quick_save_saved", "تم الحفظ في الرسائل المحفوظة",
+                    "allow_screenshots", "السماح بلقطات الشاشة في كل مكان",
+                    "allow_screenshots_sub", "يزيل حظر لقطات الشاشة وتسجيل الشاشة في المحادثات والقنوات المحمية",
                     "autodownload_whitelist_empty_hint", "القائمة فارغة حاليا.\nحدد قناة أو محادثة، اضغط ⋮ واختر «تنزيل الصور والفيديو تلقائيا».",
                     "autodownload_whitelist_clear_all", "مسح القائمة بالكامل",
                     "autodownload_whitelist_removed", "تمت الإزالة من القائمة البيضاء",
@@ -1694,6 +1704,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "گزینه «افزودن به پوشه» را حتی داخل پوشه‌ها هنگام انتخاب گفتگو نشان می‌دهد",
                     "autodownload_whitelist", "فهرست سفید دانلود خودکار رسانه",
                     "autodownload_whitelist_sub", "کانال‌ها و گفتگوهای انتخاب‌شده: %d (برای پاک کردن بزنید)",
+                    "autodownload_whitelist_count", "کانال‌ها و گفتگوهای انتخاب‌شده: %d",
                     "autodownload_whitelist_empty", "کانالی را در فهرست گفتگوها انتخاب کنید و ⋮ را بزنید",
                     "autodownload_whitelist_clear_title", "پاک کردن فهرست سفید؟",
                     "autodownload_whitelist_clear_msg", "همه %d کانال و گفتگو از فهرست سفید دانلود خودکار حذف شوند؟",
@@ -1704,11 +1715,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "دانلود خودکار برای %d گفتگو غیرفعال شد",
                     "cyclic_folders", "جابجایی چرخه‌ای پوشه‌ها",
                     "cyclic_folders_sub", "پوشه‌های گفتگو را به صورت چرخه‌ای از آخر به اول ورق می‌زند",
-                    m.put("quick_save_button", "دکمه «ذخیره» کنار پست‌ها");
-                    m.put("quick_save_button_sub", "دکمه ابر بالای اشتراک‌گذاری برای ذخیره سریع در پیام‌های ذخیره‌شده نمایش می‌دهد");
-                    m.put("quick_save_saved", "در پیام‌های ذخیره‌شده ذخیره شد");
-                    m.put("allow_screenshots", "اجازه اسکرین‌شات در همه جا");
-                    m.put("allow_screenshots_sub", "محدودیت اسکرین‌شات و ضبط صفحه را در چت‌ها و کانال‌های محافظت‌شده برمی‌دارد");
+                    "quick_save_button", "دکمه «ذخیره» کنار پست‌ها",
+                    "quick_save_button_sub", "دکمه ابر بالای اشتراک‌گذاری برای ذخیره سریع در پیام‌های ذخیره‌شده نمایش می‌دهد",
+                    "quick_save_saved", "در پیام‌های ذخیره‌شده ذخیره شد",
+                    "allow_screenshots", "اجازه اسکرین‌شات در همه جا",
+                    "allow_screenshots_sub", "محدودیت اسکرین‌شات و ضبط صفحه را در چت‌ها و کانال‌های محافظت‌شده برمی‌دارد",
                     "autodownload_whitelist_empty_hint", "فهرست هنوز خالی است.\nکانال یا گفتگویی را انتخاب کنید، ⋮ را بزنید و «دانلود خودکار عکس و ویدیو» را انتخاب کنید.",
                     "autodownload_whitelist_clear_all", "پاک کردن کل فهرست",
                     "autodownload_whitelist_removed", "از فهرست سفید حذف شد",
@@ -1846,6 +1857,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "फ़ोल्डर के अंदर चैट चुनने पर भी «फ़ोल्डर में जोड़ें» विकल्प दिखाता है",
                     "autodownload_whitelist", "ऑटो-डाउनलोड मीडिया व्हाइटलिस्ट",
                     "autodownload_whitelist_sub", "चयनित चैनल और चैट: %d (साफ़ करने के लिए टैप करें)",
+                    "autodownload_whitelist_count", "चयनित चैनल और चैट: %d",
                     "autodownload_whitelist_empty", "जोड़ने के लिए चैट सूची में चैनल चुनें और ⋮ पर टैप करें",
                     "autodownload_whitelist_clear_title", "व्हाइटलिस्ट साफ़ करें?",
                     "autodownload_whitelist_clear_msg", "क्या सभी %d चैनल और चैट को ऑटो-डाउनलोड व्हाइटलिस्ट से हटाएं?",
@@ -1856,11 +1868,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "%d चैट के लिए ऑटो-डाउनलोड बंद",
                     "cyclic_folders", "फ़ोल्डर का चक्रीय बदलाव",
                     "cyclic_folders_sub", "आख़िरी फ़ोल्डर से पहले फ़ोल्डर तक लगातार स्वाइप करें",
-                    m.put("quick_save_button", "पोस्ट के पास «सहेजें» बटन");
-                    m.put("quick_save_button_sub", "Saved Messages में तुरंत सहेजने के लिए शेयर के ऊपर क्लाउड बटन दिखाता है");
-                    m.put("quick_save_saved", "Saved Messages में सहेजा गया");
-                    m.put("allow_screenshots", "हर जगह स्क्रीनशॉट की अनुमति दें");
-                    m.put("allow_screenshots_sub", "सुरक्षित चैट और चैनल में स्क्रीनशॉट और स्क्रीन रिकॉर्डिंग प्रतिबंध हटाता है");
+                    "quick_save_button", "पोस्ट के पास «सहेजें» बटन",
+                    "quick_save_button_sub", "Saved Messages में तुरंत सहेजने के लिए शेयर के ऊपर क्लाउड बटन दिखाता है",
+                    "quick_save_saved", "Saved Messages में सहेजा गया",
+                    "allow_screenshots", "हर जगह स्क्रीनशॉट की अनुमति दें",
+                    "allow_screenshots_sub", "सुरक्षित चैट और चैनल में स्क्रीनशॉट और स्क्रीन रिकॉर्डिंग प्रतिबंध हटाता है",
                     "autodownload_whitelist_empty_hint", "सूची अभी खाली है।\nकोई चैनल या चैट चुनें, ⋮ टैप करें और \"फ़ोटो और वीडियो ऑटो-डाउनलोड\" चुनें।",
                     "autodownload_whitelist_clear_all", "पूरी सूची साफ़ करें",
                     "autodownload_whitelist_removed", "व्हाइटलिस्ट से हटाया गया",
@@ -1998,6 +2010,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "在分组内选中聊天时也显示“添加到分组”选项",
                     "autodownload_whitelist", "媒体自动下载白名单",
                     "autodownload_whitelist_sub", "已选频道和聊天：%d 个（点击清空）",
+                    "autodownload_whitelist_count", "已选频道和聊天：%d",
                     "autodownload_whitelist_empty", "在聊天列表选中频道后点击 ⋮ 即可添加",
                     "autodownload_whitelist_clear_title", "清空白名单？",
                     "autodownload_whitelist_clear_msg", "从自动下载白名单中移除全部 %d 个频道和聊天？",
@@ -2008,11 +2021,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "已为 %d 个聊天关闭自动下载",
                     "cyclic_folders", "循环切换文件夹",
                     "cyclic_folders_sub", "从最后一个文件夹无缝循环滑动到第一个文件夹",
-                    m.put("quick_save_button", "帖子旁显示「收藏」按钮");
-                    m.put("quick_save_button_sub", "在分享按钮上方显示云朵按钮，一键转发到收藏夹");
-                    m.put("quick_save_saved", "已保存到收藏夹");
-                    m.put("allow_screenshots", "允许在所有页面截屏");
-                    m.put("allow_screenshots_sub", "解除受保护聊天和频道中的截屏与录屏限制");
+                    "quick_save_button", "帖子旁显示「收藏」按钮",
+                    "quick_save_button_sub", "在分享按钮上方显示云朵按钮，一键转发到收藏夹",
+                    "quick_save_saved", "已保存到收藏夹",
+                    "allow_screenshots", "允许在所有页面截屏",
+                    "allow_screenshots_sub", "解除受保护聊天和频道中的截屏与录屏限制",
                     "autodownload_whitelist_empty_hint", "列表为空。\n长按选中频道或聊天，点击 ⋮ 并选择“自动下载照片和视频”。",
                     "autodownload_whitelist_clear_all", "清空整个列表",
                     "autodownload_whitelist_removed", "已从白名单移除",
@@ -2150,6 +2163,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "フォルダ内でチャットを選択した時も「フォルダに追加」を表示します",
                     "autodownload_whitelist", "メディア自動ダウンロード許可リスト",
                     "autodownload_whitelist_sub", "選択済みのチャンネル・チャット: %d件（タップで解除）",
+                    "autodownload_whitelist_count", "選択されたチャンネルとチャット: %d",
                     "autodownload_whitelist_empty", "チャット一覧でチャンネルを選択し ⋮ から追加してください",
                     "autodownload_whitelist_clear_title", "許可リストをクリアしますか？",
                     "autodownload_whitelist_clear_msg", "自動ダウンロード許可リストから %d件をすべて削除しますか？",
@@ -2160,11 +2174,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "%d件のチャットで自動ダウンロードを無効化",
                     "cyclic_folders", "フォルダのループ切替",
                     "cyclic_folders_sub", "最後のフォルダから最初のフォルダへ循環スワイプします",
-                    m.put("quick_save_button", "投稿に「保存」ボタンを表示");
-                    m.put("quick_save_button_sub", "共有ボタンの上に雲ボタンを表示し、保存済みメッセージへ即座に保存");
-                    m.put("quick_save_saved", "保存済みメッセージに保存しました");
-                    m.put("allow_screenshots", "すべての画面でスクショを許可");
-                    m.put("allow_screenshots_sub", "保護されたチャットやチャンネルのスクショ・画面録画制限を解除");
+                    "quick_save_button", "投稿に「保存」ボタンを表示",
+                    "quick_save_button_sub", "共有ボタンの上に雲ボタンを表示し、保存済みメッセージへ即座に保存",
+                    "quick_save_saved", "保存済みメッセージに保存しました",
+                    "allow_screenshots", "すべての画面でスクショを許可",
+                    "allow_screenshots_sub", "保護されたチャットやチャンネルのスクショ・画面録画制限を解除",
                     "autodownload_whitelist_empty_hint", "リストは空です。\nチャンネルまたはチャットを選択し、⋮ から「写真と動画を自動ダウンロード」を選んでください。",
                     "autodownload_whitelist_clear_all", "リストをすべてクリア",
                     "autodownload_whitelist_removed", "ホワイトリストから削除しました",
@@ -2302,6 +2316,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "폴더 안에서 채팅을 선택할 때도 '폴더에 추가' 메뉴를 표시합니다",
                     "autodownload_whitelist", "미디어 자동 다운로드 허용 목록",
                     "autodownload_whitelist_sub", "선택된 채널 및 채팅: %d개 (탭하여 초기화)",
+                    "autodownload_whitelist_count", "선택한 채널 및 채팅: %d",
                     "autodownload_whitelist_empty", "채팅 목록에서 채널을 선택한 뒤 ⋮ 메뉴에서 추가하세요",
                     "autodownload_whitelist_clear_title", "허용 목록을 비울까요?",
                     "autodownload_whitelist_clear_msg", "자동 다운로드 허용 목록에서 %d개의 채널 및 채팅을 모두 제거할까요?",
@@ -2312,11 +2327,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "%d개 채팅의 자동 다운로드가 꺼졌습니다",
                     "cyclic_folders", "폴더 순환 전환",
                     "cyclic_folders_sub", "마지막 폴더에서 첫 폴더로 끊김 없이 순환 스와이프합니다",
-                    m.put("quick_save_button", "게시물 «저장» 버튼");
-                    m.put("quick_save_button_sub", "공유 버튼 위에 구름 버튼을 표시하여 저장한 메시지로 빠르게 저장");
-                    m.put("quick_save_saved", "저장한 메시지에 저장됨");
-                    m.put("allow_screenshots", "모든 곳에서 스크린샷 허용");
-                    m.put("allow_screenshots_sub", "보호된 채팅 및 채널의 스크린샷과 화면 녹화 제한을 해제합니다");
+                    "quick_save_button", "게시물 «저장» 버튼",
+                    "quick_save_button_sub", "공유 버튼 위에 구름 버튼을 표시하여 저장한 메시지로 빠르게 저장",
+                    "quick_save_saved", "저장한 메시지에 저장됨",
+                    "allow_screenshots", "모든 곳에서 스크린샷 허용",
+                    "allow_screenshots_sub", "보호된 채팅 및 채널의 스크린샷과 화면 녹화 제한을 해제합니다",
                     "autodownload_whitelist_empty_hint", "목록이 비어 있습니다.\n채널이나 채팅을 선택하고 ⋮ 를 눌러 \"사진 및 동영상 자동 다운로드\"를 선택하세요.",
                     "autodownload_whitelist_clear_all", "전체 목록 지우기",
                     "autodownload_whitelist_removed", "화이트리스트에서 제거됨",
@@ -2454,6 +2469,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Menampilkan «Tambah ke folder» saat memilih obrolan meski di dalam folder",
                     "autodownload_whitelist", "Daftar putih unduh otomatis media",
                     "autodownload_whitelist_sub", "Saluran dan obrolan terpilih: %d (ketuk untuk hapus)",
+                    "autodownload_whitelist_count", "Saluran dan obrolan dipilih: %d",
                     "autodownload_whitelist_empty", "Pilih saluran di daftar obrolan lalu ketuk ⋮ untuk menambahkan",
                     "autodownload_whitelist_clear_title", "Hapus daftar putih?",
                     "autodownload_whitelist_clear_msg", "Hapus semua %d saluran dan obrolan dari daftar unduh otomatis?",
@@ -2464,11 +2480,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Unduh otomatis mati untuk %d obrolan",
                     "cyclic_folders", "Peralihan folder melingkar",
                     "cyclic_folders_sub", "Geser folder obrolan secara melingkar dari terakhir ke pertama",
-                    m.put("quick_save_button", "Tombol «Simpan» di postingan");
-                    m.put("quick_save_button_sub", "Menampilkan tombol awan di atas Bagikan untuk simpan cepat ke Pesan Tersimpan");
-                    m.put("quick_save_saved", "Disimpan ke Pesan Tersimpan");
-                    m.put("allow_screenshots", "Izinkan tangkapan layar di mana saja");
-                    m.put("allow_screenshots_sub", "Menghapus blokir tangkapan layar dan rekam layar di obrolan dan kanal terlindungi");
+                    "quick_save_button", "Tombol «Simpan» di postingan",
+                    "quick_save_button_sub", "Menampilkan tombol awan di atas Bagikan untuk simpan cepat ke Pesan Tersimpan",
+                    "quick_save_saved", "Disimpan ke Pesan Tersimpan",
+                    "allow_screenshots", "Izinkan tangkapan layar di mana saja",
+                    "allow_screenshots_sub", "Menghapus blokir tangkapan layar dan rekam layar di obrolan dan kanal terlindungi",
                     "autodownload_whitelist_empty_hint", "Daftar masih kosong.\nPilih saluran atau obrolan, ketuk ⋮ lalu pilih \"Unduh otomatis foto & video\".",
                     "autodownload_whitelist_clear_all", "Hapus seluruh daftar",
                     "autodownload_whitelist_removed", "Dihapus dari daftar putih",
@@ -2606,6 +2622,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Hiển thị mục «Thêm vào thư mục» khi chọn cuộc trò chuyện ngay cả trong thư mục",
                     "autodownload_whitelist", "Danh sách trắng tự động tải media",
                     "autodownload_whitelist_sub", "Kênh và cuộc trò chuyện đã chọn: %d (chạm để xóa)",
+                    "autodownload_whitelist_count", "Kênh và cuộc trò chuyện đã chọn: %d",
                     "autodownload_whitelist_empty", "Chọn kênh trong danh sách trò chuyện và chạm ⋮ để thêm",
                     "autodownload_whitelist_clear_title", "Xóa danh sách trắng?",
                     "autodownload_whitelist_clear_msg", "Xóa tất cả %d kênh và cuộc trò chuyện khỏi danh sách tự động tải?",
@@ -2616,11 +2633,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Đã tắt tự động tải cho %d cuộc trò chuyện",
                     "cyclic_folders", "Chuyển thư mục vòng tròn",
                     "cyclic_folders_sub", "Vuốt vòng từ thư mục cuối sang thư mục đầu và ngược lại",
-                    m.put("quick_save_button", "Nút «Lưu» cạnh bài đăng");
-                    m.put("quick_save_button_sub", "Hiển thị nút đám mây trên nút Chia sẻ để lưu nhanh vào Tin nhắn đã lưu");
-                    m.put("quick_save_saved", "Đã lưu vào Tin nhắn đã lưu");
-                    m.put("allow_screenshots", "Cho phép chụp màn hình mọi nơi");
-                    m.put("allow_screenshots_sub", "Gỡ chặn chụp và quay màn hình trong các cuộc trò chuyện và kênh được bảo vệ");
+                    "quick_save_button", "Nút «Lưu» cạnh bài đăng",
+                    "quick_save_button_sub", "Hiển thị nút đám mây trên nút Chia sẻ để lưu nhanh vào Tin nhắn đã lưu",
+                    "quick_save_saved", "Đã lưu vào Tin nhắn đã lưu",
+                    "allow_screenshots", "Cho phép chụp màn hình mọi nơi",
+                    "allow_screenshots_sub", "Gỡ chặn chụp và quay màn hình trong các cuộc trò chuyện và kênh được bảo vệ",
                     "autodownload_whitelist_empty_hint", "Danh sách đang trống.\nChọn kênh hoặc đoạn chat, chạm ⋮ và chọn \"Tự động tải ảnh và video\".",
                     "autodownload_whitelist_clear_all", "Xóa toàn bộ danh sách",
                     "autodownload_whitelist_removed", "Đã xóa khỏi danh sách trắng",
@@ -2758,6 +2775,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Toont «Aan map toevoegen» bij chatselectie ook binnen mappen",
                     "autodownload_whitelist", "Witte lijst voor automatisch downloaden",
                     "autodownload_whitelist_sub", "Geselecteerde kanalen en chats: %d (tik om te wissen)",
+                    "autodownload_whitelist_count", "Geselecteerde kanalen en chats: %d",
                     "autodownload_whitelist_empty", "Selecteer een kanaal in de chatlijst en tik op ⋮ om toe te voegen",
                     "autodownload_whitelist_clear_title", "Witte lijst wissen?",
                     "autodownload_whitelist_clear_msg", "Alle %d kanalen en chats verwijderen uit de automatische downloadlijst?",
@@ -2768,11 +2786,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Automatisch laden uitgeschakeld voor %d chat(s)",
                     "cyclic_folders", "Cyclisch wisselen van mappen",
                     "cyclic_folders_sub", "Veeg naadloos van de laatste map terug naar de eerste",
-                    m.put("quick_save_button", "Knop «Opslaan» bij berichten");
-                    m.put("quick_save_button_sub", "Toont een wolkknop boven Delen om snel op te slaan in Opgeslagen berichten");
-                    m.put("quick_save_saved", "Opgeslagen in Opgeslagen berichten");
-                    m.put("allow_screenshots", "Schermafbeeldingen overal toestaan");
-                    m.put("allow_screenshots_sub", "Verwijdert de blokkade voor schermafbeeldingen en schermopname in beveiligde chats");
+                    "quick_save_button", "Knop «Opslaan» bij berichten",
+                    "quick_save_button_sub", "Toont een wolkknop boven Delen om snel op te slaan in Opgeslagen berichten",
+                    "quick_save_saved", "Opgeslagen in Opgeslagen berichten",
+                    "allow_screenshots", "Schermafbeeldingen overal toestaan",
+                    "allow_screenshots_sub", "Verwijdert de blokkade voor schermafbeeldingen en schermopname in beveiligde chats",
                     "autodownload_whitelist_empty_hint", "De lijst is nog leeg.\nSelecteer een kanaal of chat, tik op ⋮ en kies \"Foto's en video's automatisch downloaden\".",
                     "autodownload_whitelist_clear_all", "Hele lijst wissen",
                     "autodownload_whitelist_removed", "Verwijderd uit witte lijst",
@@ -2910,6 +2928,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Huonyesha «Ongeza kwenye folda» unapochagua gumzo hata ndani ya folda",
                     "autodownload_whitelist", "Orodha ya kupakua media kiotomatiki",
                     "autodownload_whitelist_sub", "Chaneli na gumzo zilizochaguliwa: %d (gusa kufuta)",
+                    "autodownload_whitelist_count", "Idhaa na gumzo zilizochaguliwa: %d",
                     "autodownload_whitelist_empty", "Chagua chaneli kwenye orodha ya gumzo kisha gusa ⋮ kuongeza",
                     "autodownload_whitelist_clear_title", "Futa orodha ya kupakua?",
                     "autodownload_whitelist_clear_msg", "Ondoa chaneli na gumzo zote %d kutoka orodha ya kupakua kiotomatiki?",
@@ -2920,11 +2939,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Kupakua kiotomatiki kumezimwa kwa gumzo %d",
                     "cyclic_folders", "Kubadilisha folda kwa mzunguko",
                     "cyclic_folders_sub", "Huzungusha folda za gumzo kutoka ya mwisho hadi ya kwanza",
-                    m.put("quick_save_button", "Kitufe cha «Hifadhi» kwenye machapisho");
-                    m.put("quick_save_button_sub", "Huonyesha kitufe cha wingu juu ya Shiriki ili kuhifadhi haraka kwenye Ujumbe Uliohifadhiwa");
-                    m.put("quick_save_saved", "Imehifadhiwa kwenye Ujumbe Uliohifadhiwa");
-                    m.put("allow_screenshots", "Ruhusu picha za skrini kila mahali");
-                    m.put("allow_screenshots_sub", "Huondoa kizuizi cha picha na kurekodi skrini kwenye gumzo na chaneli zilizolindwa");
+                    "quick_save_button", "Kitufe cha «Hifadhi» kwenye machapisho",
+                    "quick_save_button_sub", "Huonyesha kitufe cha wingu juu ya Shiriki ili kuhifadhi haraka kwenye Ujumbe Uliohifadhiwa",
+                    "quick_save_saved", "Imehifadhiwa kwenye Ujumbe Uliohifadhiwa",
+                    "allow_screenshots", "Ruhusu picha za skrini kila mahali",
+                    "allow_screenshots_sub", "Huondoa kizuizi cha picha na kurekodi skrini kwenye gumzo na chaneli zilizolindwa",
                     "autodownload_whitelist_empty_hint", "Orodha bado ni tupu.\nChagua kituo au gumzo, gusa ⋮ kisha chagua \"Pakua picha na video kiotomatiki\".",
                     "autodownload_whitelist_clear_all", "Futa orodha yote",
                     "autodownload_whitelist_removed", "Imeondolewa kwenye orodha",
@@ -3063,6 +3082,7 @@ public final class VortexGramLocales {
                     "always_add_to_folder_sub", "Shows Add to folder in the chat selection menu even inside folders",
                     "autodownload_whitelist", "Auto-download media whitelist",
                     "autodownload_whitelist_sub", "Whitelisted channels and chats: %d (tap to clear)",
+                    "autodownload_whitelist_count", "Selected channels and chats: %d",
                     "autodownload_whitelist_empty", "Select a channel in the chat list and tap ⋮ to add it",
                     "autodownload_whitelist_clear_title", "Clear whitelist?",
                     "autodownload_whitelist_clear_msg", "Remove all %d channels and chats from the auto-download whitelist?",
@@ -3073,11 +3093,11 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Auto-download disabled for %d chat(s)",
                     "cyclic_folders", "Cyclic folder switching",
                     "cyclic_folders_sub", "Loops chat folders seamlessly from last to first and back",
-                    m.put("quick_save_button", "Quick Save button on posts");
-                    m.put("quick_save_button_sub", "Shows a cloud button above Share to instantly forward posts to Saved Messages");
-                    m.put("quick_save_saved", "Saved to Saved Messages");
-                    m.put("allow_screenshots", "Allow screenshots everywhere");
-                    m.put("allow_screenshots_sub", "Removes screenshot and screen recording restrictions in protected chats and channels");
+                    "quick_save_button", "Quick Save button on posts",
+                    "quick_save_button_sub", "Shows a cloud button above Share to instantly forward posts to Saved Messages",
+                    "quick_save_saved", "Saved to Saved Messages",
+                    "allow_screenshots", "Allow screenshots everywhere",
+                    "allow_screenshots_sub", "Removes screenshot and screen recording restrictions in protected chats and channels",
                     "autodownload_whitelist_empty_hint", "The whitelist is empty.\nSelect a channel or chat, tap ⋮ and choose \"Auto-download photos & videos\".",
                     "autodownload_whitelist_clear_all", "Clear entire list",
                     "autodownload_whitelist_removed", "Removed from whitelist",
