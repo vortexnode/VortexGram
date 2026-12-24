@@ -147,8 +147,8 @@ private val changePackageAndAppNameResourcePatch = resourcePatch(
 @Suppress("unused")
 val changePackageAndAppNamePatch = bytecodePatch(
     name = "Change package and app name",
-    description = "Changes the package name, custom permissions, provider authorities, internal content:// URIs, and app display name so VortexGram can be installed alongside official Telegram. Disabled by default.",
-    default = false,
+    description = "Changes the package name, custom permissions, provider authorities, internal content:// URIs, and app display name so VortexGram can be installed alongside official Telegram. Enabled by default (dev.vortexnode.gram / VortexGram).",
+    default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
     dependsOn(changePackageAndAppNameResourcePatch)

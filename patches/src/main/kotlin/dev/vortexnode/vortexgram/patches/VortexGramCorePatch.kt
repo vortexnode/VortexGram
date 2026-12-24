@@ -10,6 +10,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -39,7 +40,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test12\n"
+            ?: "version=0.1.0-test13\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -677,8 +678,42 @@ val vortexGramCorePatch = bytecodePatch(
                 themeIsDarkMethod = isDark.name
             }
             if (themeType != null && themeGetColorMethod != null && themeIsDarkMethod != null) {
-                // Register R8-resolved ThemeKeyMap class & lookup method inside ApplicationLoader.onCreate
+                val themeMutable = mutableClassDefBy(themeType!!)
+                val themeGetColorSimple = themeMutable.methods.firstOrNull { m ->
+                    m.parameters.size == 1 &&
+                        m.parameters[0].type == "I" &&
+                        m.returnType == "I" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference
+                            ref is MethodReference &&
+                                ref.definingClass == themeType &&
+                                ref.name == themeGetColorMethod &&
+                                ref.parameterTypes == listOf("[Z", "I", "Z")
+                        } == true &&
+                        m.implementation?.instructions?.none { insn ->
+                            (insn as? WideLiteralInstruction)?.wideLiteral == 1L
+                        } == true
+                }
+                val themeGetColorProvider = themeMutable.methods.firstOrNull { m ->
+                    m.parameters.size == 2 &&
+                        m.parameters[0].type == "I" &&
+                        m.parameters[1].type.startsWith("L") &&
+                        m.returnType == "I"
+                }
+                val themeGetCachedWallpaper = themeMutable.methods.firstOrNull { m ->
+                    if (m.parameters.isNotEmpty() || m.returnType != "Landroid/graphics/drawable/Drawable;") return@firstOrNull false
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val sgetDrawableCount = insns.count { insn ->
+                        insn.opcode == Opcode.SGET_OBJECT &&
+                            ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.type == "Landroid/graphics/drawable/Drawable;"
+                    }
+                    insns.size <= 10 && sgetDrawableCount == 2
+                }
+
+                // Register R8-resolved ThemeKeyMap & Theme accessors inside ApplicationLoader.onCreate
                 val keyClsJava = themeKeyMapType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+                val themeClsJava = themeType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+                val simpleMethodName = themeGetColorSimple?.name ?: ""
                 mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                     it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
                 }?.addInstructions(
@@ -686,10 +721,14 @@ val vortexGramCorePatch = bytecodePatch(
                     """
                     const-string v0, "$keyClsJava"
                     const-string v1, "$themeKeyLookupMethod"
-                    invoke-static {v0, v1}, $HOOKS_CLASS->registerThemeKeyClass(Ljava/lang/String;Ljava/lang/String;)V
+                    const-string v2, "$themeClsJava"
+                    const-string v3, "$simpleMethodName"
+                    const-string v4, "$themeIsDarkMethod"
+                    invoke-static {v0, v1, v2, v3, v4}, $HOOKS_CLASS->registerThemeAccess(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
                     """.trimIndent(),
                 )
-                mutableClassDefBy(themeType!!).methods.firstOrNull {
+                // Hook Theme.getColor(boolean[], int, boolean) -> x0
+                themeMutable.methods.firstOrNull {
                     it.name == themeGetColorMethod &&
                         it.parameters.size == 3 &&
                         it.parameters[0].type == "[Z" &&
@@ -707,6 +746,36 @@ val vortexGramCorePatch = bytecodePatch(
                     if-eqz v0, :vg_amoled_skip
                     return v0
                     :vg_amoled_skip
+                    nop
+                    """.trimIndent(),
+                )
+                // Hook Theme.getColor(int, ResourcesProvider) -> w0 (covers ChatActivity top/bottom bars & sheets)
+                themeGetColorProvider?.addInstructions(
+                    0,
+                    """
+                    invoke-static {}, $themeType->$themeIsDarkMethod()Z
+                    move-result v0
+                    if-eqz v0, :vg_amoled_w0_skip
+                    invoke-static {p0}, $HOOKS_CLASS->getAmoledColor(I)I
+                    move-result v0
+                    if-eqz v0, :vg_amoled_w0_skip
+                    return v0
+                    :vg_amoled_w0_skip
+                    nop
+                    """.trimIndent(),
+                )
+                // Hook Theme.getCachedWallpaper() -> s0 (pure black #000000 wallpaper in chats & channels in dark mode)
+                themeGetCachedWallpaper?.addInstructions(
+                    0,
+                    """
+                    invoke-static {}, $themeType->$themeIsDarkMethod()Z
+                    move-result v0
+                    if-eqz v0, :vg_amoled_wp_skip
+                    invoke-static {}, $HOOKS_CLASS->getAmoledWallpaperDrawable()Landroid/graphics/drawable/Drawable;
+                    move-result-object v0
+                    if-eqz v0, :vg_amoled_wp_skip
+                    return-object v0
+                    :vg_amoled_wp_skip
                     nop
                     """.trimIndent(),
                 )
@@ -796,6 +865,85 @@ val vortexGramCorePatch = bytecodePatch(
                 nop
                 """.trimIndent(),
             )
+
+            // Also suppress the pull-up gesture & "No unread channels" overlay at the bottom of broadcast channels
+            var chatLayoutMgrType: String? = null
+            var scrollVertMethodName: String? = null
+            classDefForEach { cls ->
+                if (chatLayoutMgrType != null) return@classDefForEach
+                val m = cls.methods.firstOrNull { method ->
+                    if (method.parameters.size != 3 || method.parameters[0].type != "I" || method.returnType != "I") {
+                        return@firstOrNull false
+                    }
+                    val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val hasMegagroup = insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is FieldReference &&
+                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" &&
+                            ref.name == "megagroup" &&
+                            ref.type == "Z"
+                    }
+                    val refsPullDrawable = insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        (ref is FieldReference && ref.type == nextChannelType) ||
+                            (ref is MethodReference && ref.definingClass == nextChannelType)
+                    }
+                    hasMegagroup && refsPullDrawable
+                }
+                if (m != null) {
+                    chatLayoutMgrType = cls.type
+                    scrollVertMethodName = m.name
+                }
+            }
+            if (chatLayoutMgrType != null && scrollVertMethodName != null) {
+                val scrollMethod = mutableClassDefBy(chatLayoutMgrType!!).methods.firstOrNull {
+                    it.name == scrollVertMethodName &&
+                        it.parameters.size == 3 &&
+                        it.parameters[0].type == "I" &&
+                        it.returnType == "I"
+                }
+                val insns = scrollMethod?.implementation?.instructions?.toList()
+                if (scrollMethod != null && insns != null) {
+                    val megagroupIdx = insns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is FieldReference &&
+                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" &&
+                            ref.name == "megagroup" &&
+                            ref.type == "Z"
+                    }
+                    if (megagroupIdx > 2) {
+                        // Find move-result right after ChatObject.isChannel(TLRPC$Chat)Z before megagroup check
+                        var insertIdx = -1
+                        var reg = -1
+                        for (i in (megagroupIdx - 1) downTo maxOf(1, megagroupIdx - 8)) {
+                            if (insns[i].opcode == Opcode.MOVE_RESULT) {
+                                val prevRef = (insns[i - 1] as? ReferenceInstruction)?.reference
+                                if (prevRef is MethodReference &&
+                                    prevRef.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC${'$'}Chat;") &&
+                                    prevRef.returnType == "Z"
+                                ) {
+                                    reg = (insns[i] as OneRegisterInstruction).registerA
+                                    insertIdx = i + 1
+                                    break
+                                }
+                            }
+                        }
+                        if (insertIdx > 0 && reg in 0..15) {
+                            scrollMethod.addInstructions(
+                                insertIdx,
+                                """
+                                if-eqz v$reg, :vg_skip_ch_pull
+                                invoke-static {}, $HOOKS_CLASS->shouldDisableNextChannel()Z
+                                move-result v$reg
+                                xor-int/lit8 v$reg, v$reg, 0x1
+                                :vg_skip_ch_pull
+                                nop
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

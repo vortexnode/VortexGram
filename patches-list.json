@@ -9,7 +9,7 @@
     },
     {
       "name": "Change package and app name",
-      "description": "Optional clone patch (disabled by default): changes the package name (org.telegram.messenger.web or dev.vortexnode.gram), app display name (Telegram or VortexGram), permissions, provider authorities, and internal references."
+      "description": "Enabled by default (dev.vortexnode.gram / VortexGram): changes the package name, app display name, permissions, provider authorities, and internal references so VortexGram can be installed alongside official Telegram."
     }
   ]
 }

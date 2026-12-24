@@ -93,29 +93,67 @@ public final class VortexGramHooks {
     private static volatile Field userSelfField;
     private static volatile String themeKeyClassName;
     private static volatile String themeKeyMethodName;
+    private static volatile String themeClassName;
+    private static volatile String themeGetColorMethodName;
+    private static volatile String themeIsDarkMethodName;
+    private static volatile Method cachedThemeKeyLookup;
+    private static volatile Method cachedThemeGetColor;
+    private static volatile Method cachedThemeIsDark;
     private static volatile SparseIntArray amoledColorMap;
     private static volatile boolean amoledMapReady = false;
+    private static volatile android.graphics.drawable.ColorDrawable amoledWallpaperDrawable;
 
     private static final String[] AMOLED_PURE_BLACK_KEYS = new String[] {
         "windowBackgroundWhite",
+        "windowBackgroundGray",
         "actionBarDefault",
+        "actionBarActionModeDefault",
+        "actionBarActionModeDefaultTop",
+        "actionBarDefaultArchived",
+        "actionBarBrowser",
         "dialogBackground",
+        "dialogTopBackground",
         "chat_messagePanelBackground",
         "chat_topPanelBackground",
+        "chat_emojiPanelBackground",
+        "chat_stickersHintPanel",
+        "chat_wallpaper",
+        "chat_wallpaper_gradient_to",
+        "key_chat_wallpaper_gradient_to2",
+        "key_chat_wallpaper_gradient_to3",
+        "chat_compact_background",
+        "chat_compact_backgroundGradient",
+        "chat_compact_fadeEdge",
+        "chat_compact_fadeMiddle",
         "chats_menuBackground",
         "chats_menuTopBackground",
+        "chats_menuTopBackgroundCats",
+        "glass_targetMainTopPanel",
+        "glass_targetMainTabs",
+        "inappPlayerBackground",
+        "iv_background",
+        "iv_navigationBackground",
+        "player_background",
         "profile_actionBackground",
-        "voipgroup_listViewBackground",
         "voipgroup_actionBar",
-        "player_background"
+        "voipgroup_actionBarUnscrolled",
+        "voipgroup_dialogBackground",
+        "voipgroup_listViewBackground",
+        "voipgroup_listViewBackgroundUnscrolled"
     };
 
     private static final String[] AMOLED_DEEP_GRAY_KEYS = new String[] {
-        "windowBackgroundGray",
         "dialogBackgroundGray",
         "graySection",
         "actionBarDefaultSubmenuBackground",
-        "chat_goDownButton"
+        "chat_goDownButton",
+        "chat_serviceBackground",
+        "chat_serviceBackgroundSelected",
+        "chat_emojiSearchBackground",
+        "dialogSearchBackground",
+        "voipgroup_searchBackground",
+        "undo_background",
+        "iv_backgroundGray"
     };
 
     private VortexGramHooks() {}
@@ -331,6 +369,84 @@ public final class VortexGramHooks {
         themeKeyMethodName = methodName;
     }
 
+    public static void registerThemeAccess(
+            String keyClassName,
+            String keyMethodName,
+            String tClassName,
+            String getColorMethod,
+            String isDarkMethod) {
+        themeKeyClassName = keyClassName;
+        themeKeyMethodName = keyMethodName;
+        themeClassName = tClassName;
+        themeGetColorMethodName = getColorMethod;
+        themeIsDarkMethodName = isDarkMethod;
+    }
+
+    public static android.graphics.drawable.Drawable getAmoledWallpaperDrawable() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isAmoledBlack(ctx)) {
+                return null;
+            }
+            android.graphics.drawable.ColorDrawable d = amoledWallpaperDrawable;
+            if (d == null) {
+                d = new android.graphics.drawable.ColorDrawable(0xFF000000);
+                amoledWallpaperDrawable = d;
+            }
+            return d;
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    public static boolean isTelegramThemeDark(Context ctx) {
+        try {
+            if (ctx != null && themeClassName != null && themeIsDarkMethodName != null) {
+                Method m = cachedThemeIsDark;
+                if (m == null) {
+                    Class<?> cls = Class.forName(themeClassName, false, ctx.getClassLoader());
+                    m = cls.getMethod(themeIsDarkMethodName);
+                    cachedThemeIsDark = m;
+                }
+                Object res = m.invoke(null);
+                if (res instanceof Boolean) return (Boolean) res;
+            }
+        } catch (Throwable ignored) {}
+        return VortexGramOneUi.isDark(ctx);
+    }
+
+    public static int getTelegramThemeColor(Context ctx, String keyName, int fallback) {
+        try {
+            if (ctx == null || keyName == null) return fallback;
+            if (themeKeyClassName == null || themeKeyMethodName == null
+                    || themeClassName == null || themeGetColorMethodName == null) {
+                return fallback;
+            }
+            Method keyLookup = cachedThemeKeyLookup;
+            if (keyLookup == null) {
+                Class<?> kCls = Class.forName(themeKeyClassName, false, ctx.getClassLoader());
+                keyLookup = kCls.getMethod(themeKeyMethodName, String.class);
+                cachedThemeKeyLookup = keyLookup;
+            }
+            Object idObj = keyLookup.invoke(null, keyName);
+            if (!(idObj instanceof Integer)) return fallback;
+            int id = (Integer) idObj;
+            if (id < 0) return fallback;
+
+            Method getColor = cachedThemeGetColor;
+            if (getColor == null) {
+                Class<?> tCls = Class.forName(themeClassName, false, ctx.getClassLoader());
+                getColor = tCls.getMethod(themeGetColorMethodName, int.class);
+                cachedThemeGetColor = getColor;
+            }
+            Object colObj = getColor.invoke(null, id);
+            if (colObj instanceof Integer) {
+                int col = (Integer) colObj;
+                if (col != 0) return col;
+            }
+        } catch (Throwable ignored) {}
+        return fallback;
+    }
+
     public static int getAmoledColor(int key) {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
@@ -350,7 +466,7 @@ public final class VortexGramHooks {
 
     private static synchronized SparseIntArray initAmoledColorMap(Context ctx) {
         if (amoledMapReady) return amoledColorMap;
-        SparseIntArray map = new SparseIntArray(24);
+        SparseIntArray map = new SparseIntArray(64);
         try {
             String clsName = themeKeyClassName;
             String mName = themeKeyMethodName;
@@ -368,7 +484,7 @@ public final class VortexGramHooks {
                     Object res = lookup.invoke(null, k);
                     if (res instanceof Integer) {
                         int id = (Integer) res;
-                        if (id >= 0) map.put(id, 0xFF0A0A0A);
+                        if (id >= 0) map.put(id, 0xFF0E0E0E);
                     }
                 }
             }
@@ -536,7 +652,12 @@ public final class VortexGramHooks {
         wrap.setFocusable(true);
         wrap.setOnClickListener(openClick);
 
-        boolean dark = VortexGramOneUi.isDark(ctx);
+        boolean dark = isTelegramThemeDark(ctx);
+        int cardBg = getTelegramThemeColor(ctx, "windowBackgroundWhite", dark ? 0xFF1F2A36 : 0xFFFFFFFF);
+        int titleColor = getTelegramThemeColor(ctx, "windowBackgroundWhiteBlackText", dark ? 0xFFFFFFFF : 0xFF010102);
+        int subColor = getTelegramThemeColor(ctx, "windowBackgroundWhiteGrayText2", dark ? 0xFF8393A3 : 0xFF6B6B73);
+        int chevronColor = getTelegramThemeColor(ctx, "windowBackgroundWhiteGrayIcon", dark ? 0xFF7D90A4 : 0xFF8C8C96);
+
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
@@ -547,7 +668,7 @@ public final class VortexGramHooks {
             VortexGramOneUi.dp(ctx, 14),
             VortexGramOneUi.dp(ctx, 10)
         );
-        card.setBackground(VortexGramOneUi.createRoundedRipple(ctx, dark ? 0xFF1F2A36 : 0xFFFFFFFF, 16f));
+        card.setBackground(VortexGramOneUi.createRoundedRipple(ctx, cardBg, 16f));
         card.setClickable(true);
         card.setFocusable(true);
         card.setOnClickListener(openClick);
@@ -574,7 +695,7 @@ public final class VortexGramHooks {
         title.setText("VortexGram");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setTextColor(dark ? 0xFFFFFFFF : 0xFF010102);
+        title.setTextColor(titleColor);
         title.setClickable(false);
         title.setFocusable(false);
         titleRow.addView(title);
@@ -586,14 +707,14 @@ public final class VortexGramHooks {
         TextView sub = new TextView(ctx);
         sub.setText("v" + VortexGramPrefs.getBuildVersion(ctx) + " \u00B7 " + VortexGramLocales.t(ctx, "title_settings"));
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        sub.setTextColor(dark ? 0xFF8393A3 : 0xFF6B6B73);
+        sub.setTextColor(subColor);
         sub.setPadding(0, VortexGramOneUi.dp(ctx, 1), 0, 0);
         sub.setClickable(false);
         sub.setFocusable(false);
         col.addView(sub);
 
         card.addView(col);
-        View chevron = new VortexGramOneUi.VectorChevron(ctx, false, dark ? 0xFF7D90A4 : 0xFF8C8C96);
+        View chevron = new VortexGramOneUi.VectorChevron(ctx, false, chevronColor);
         chevron.setClickable(false);
         chevron.setFocusable(false);
         card.addView(chevron);
