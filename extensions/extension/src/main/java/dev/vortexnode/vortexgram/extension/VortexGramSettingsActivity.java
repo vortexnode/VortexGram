@@ -517,7 +517,7 @@ public class VortexGramSettingsActivity extends Activity {
                 checked -> {
                     VortexGramPrefs.setLocalPremium(this, checked);
                     VortexGramLogManager.i(this, "local_premium=" + checked);
-                    showRestartRequired();
+                    markRestartNeeded();
                 }
             ));
         }
