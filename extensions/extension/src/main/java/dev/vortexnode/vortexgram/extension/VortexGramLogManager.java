@@ -58,6 +58,9 @@ public final class VortexGramLogManager {
     private static volatile boolean showSecondsLogged = false;
     private static volatile boolean hidePhoneLogged = false;
     private static volatile boolean autoExpandQuotesLogged = false;
+    private static volatile boolean amoledLogged = false;
+    private static volatile boolean disableChatSwipeLogged = false;
+    private static volatile boolean disableNextChannelLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -158,6 +161,27 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordAmoledActive(Context ctx, int keyCount) {
+        if (!amoledLogged) {
+            amoledLogged = true;
+            i(ctx, "AMOLED Black hook active (mapped_keys=" + keyCount + ")");
+        }
+    }
+
+    public static void recordDisableChatSwipeActive(Context ctx) {
+        if (!disableChatSwipeLogged) {
+            disableChatSwipeLogged = true;
+            i(ctx, "Disable chat swipe hook active");
+        }
+    }
+
+    public static void recordDisableNextChannelActive(Context ctx) {
+        if (!disableNextChannelLogged) {
+            disableNextChannelLogged = true;
+            i(ctx, "Disable auto-jump to next channel hook active");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -168,6 +192,9 @@ public final class VortexGramLogManager {
             + " | show_seconds=" + VortexGramPrefs.isShowSeconds(ctx)
             + " | hide_phone=" + VortexGramPrefs.isHidePhoneNumber(ctx)
             + " | auto_expand_quotes=" + VortexGramPrefs.isAutoExpandQuotes(ctx)
+            + " | amoled=" + VortexGramPrefs.isAmoledBlack(ctx)
+            + " | disable_chat_swipe=" + VortexGramPrefs.isDisableChatSwipe(ctx)
+            + " | disable_next_channel=" + VortexGramPrefs.isDisableNextChannel(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

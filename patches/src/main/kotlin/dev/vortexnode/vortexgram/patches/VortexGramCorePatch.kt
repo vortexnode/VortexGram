@@ -39,7 +39,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test11\n"
+            ?: "version=0.1.0-test12\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -595,6 +595,207 @@ val vortexGramCorePatch = bytecodePatch(
                     )
                 }
             }
+        }
+
+        // 14. Appearance: AMOLED Black (Theme.getColor + Theme.isCurrentThemeDark + ThemeKeyMap)
+        var themeKeyMapType: String? = null
+        var themeKeyLookupMethod: String? = null
+        var themeInfoType: String? = null
+        var themeInfoIsDarkMethod: String? = null
+        classDefForEach { cls ->
+            if (themeKeyMapType == null) {
+                val hasKeySparse = cls.methods.any { m ->
+                    m.parameters.isEmpty() &&
+                        m.returnType == "Landroid/util/SparseArray;" &&
+                        m.implementation?.instructions?.any { insn ->
+                            ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "windowBackgroundWhite"
+                        } == true
+                }
+                if (hasKeySparse) {
+                    val lookup = cls.methods.firstOrNull { m ->
+                        m.parameters.size == 1 &&
+                            m.parameters[0].type == "Ljava/lang/String;" &&
+                            m.returnType == "I"
+                    }
+                    if (lookup != null) {
+                        themeKeyMapType = cls.type
+                        themeKeyLookupMethod = lookup.name
+                    }
+                }
+            }
+            if (themeInfoType == null) {
+                val darkMethod = cls.methods.firstOrNull { m ->
+                    if (m.parameters.isNotEmpty() || m.returnType != "Z") return@firstOrNull false
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val hasDarkBlue = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "Dark Blue" }
+                    val hasNight = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "Night" }
+                    val hasArcticBlue = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "Arctic Blue" }
+                    hasDarkBlue && hasNight && hasArcticBlue
+                }
+                if (darkMethod != null) {
+                    themeInfoType = cls.type
+                    themeInfoIsDarkMethod = darkMethod.name
+                }
+            }
+        }
+        if (themeKeyMapType != null && themeKeyLookupMethod != null && themeInfoType != null && themeInfoIsDarkMethod != null) {
+            var themeType: String? = null
+            var themeGetColorMethod: String? = null
+            var themeIsDarkMethod: String? = null
+            classDefForEach { cls ->
+                if (themeType != null) return@classDefForEach
+                val getColor = cls.methods.firstOrNull { m ->
+                    m.parameters.size == 3 &&
+                        m.parameters[0].type == "[Z" &&
+                        m.parameters[1].type == "I" &&
+                        m.parameters[2].type == "Z" &&
+                        m.returnType == "I" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference
+                            ref is MethodReference &&
+                                ref.definingClass == cls.type &&
+                                ref.parameterTypes == listOf("Landroid/util/SparseIntArray;", "I", "[Z") &&
+                                ref.returnType == "I"
+                        } == true
+                } ?: return@classDefForEach
+                val isDark = cls.methods.firstOrNull { m ->
+                    if (m.parameters.isNotEmpty() || m.returnType != "Z") return@firstOrNull false
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val callsInfoDark = insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference &&
+                            ref.definingClass == themeInfoType &&
+                            ref.name == themeInfoIsDarkMethod &&
+                            ref.parameterTypes.isEmpty() &&
+                            ref.returnType == "Z"
+                    }
+                    val hasXor = insns.any { it.opcode == Opcode.XOR_INT_LIT8 }
+                    callsInfoDark && !hasXor
+                } ?: return@classDefForEach
+                themeType = cls.type
+                themeGetColorMethod = getColor.name
+                themeIsDarkMethod = isDark.name
+            }
+            if (themeType != null && themeGetColorMethod != null && themeIsDarkMethod != null) {
+                // Register R8-resolved ThemeKeyMap class & lookup method inside ApplicationLoader.onCreate
+                val keyClsJava = themeKeyMapType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+                mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    """
+                    const-string v0, "$keyClsJava"
+                    const-string v1, "$themeKeyLookupMethod"
+                    invoke-static {v0, v1}, $HOOKS_CLASS->registerThemeKeyClass(Ljava/lang/String;Ljava/lang/String;)V
+                    """.trimIndent(),
+                )
+                mutableClassDefBy(themeType!!).methods.firstOrNull {
+                    it.name == themeGetColorMethod &&
+                        it.parameters.size == 3 &&
+                        it.parameters[0].type == "[Z" &&
+                        it.parameters[1].type == "I" &&
+                        it.parameters[2].type == "Z" &&
+                        it.returnType == "I"
+                }?.addInstructions(
+                    0,
+                    """
+                    invoke-static {}, $themeType->$themeIsDarkMethod()Z
+                    move-result v0
+                    if-eqz v0, :vg_amoled_skip
+                    invoke-static {p1}, $HOOKS_CLASS->getAmoledColor(I)I
+                    move-result v0
+                    if-eqz v0, :vg_amoled_skip
+                    return v0
+                    :vg_amoled_skip
+                    nop
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        // 15. Chat Ergonomics: Disable chat swipe actions (ItemTouchHelper.Callback in DialogsActivity)
+        var swipeCallbackType: String? = null
+        var movementFlagsMethodName: String? = null
+        classDefForEach { cls ->
+            if (swipeCallbackType != null) return@classDefForEach
+            val moveMethod = cls.methods.firstOrNull { m ->
+                m.parameters.size == 2 &&
+                    m.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                    m.returnType == "I" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference && ref.name == "setSliding" && ref.parameterTypes == listOf("Z")
+                    } == true
+            } ?: return@classDefForEach
+            val hasDialogId = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is MethodReference && ref.name == "getDialogId" && ref.returnType == "J"
+                } == true
+            }
+            if (hasDialogId) {
+                swipeCallbackType = cls.type
+                movementFlagsMethodName = moveMethod.name
+            }
+        }
+        if (swipeCallbackType != null && movementFlagsMethodName != null) {
+            mutableClassDefBy(swipeCallbackType!!).methods.firstOrNull {
+                it.name == movementFlagsMethodName &&
+                    it.parameters.size == 2 &&
+                    it.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                    it.returnType == "I"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->shouldDisableChatSwipe()Z
+                move-result v0
+                if-eqz v0, :vg_allow_swipe
+                const/4 v0, 0x0
+                return v0
+                :vg_allow_swipe
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 16. Chat Ergonomics: Disable auto-jump to next channel (ChatPullingDownDrawable.getNextUnreadDialog: static (JIIZ[I)TLRPC$Dialog;)
+        var nextChannelType: String? = null
+        var nextChannelMethodName: String? = null
+        classDefForEach { cls ->
+            if (nextChannelType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                method.parameters.size == 5 &&
+                    method.parameters[0].type == "J" &&
+                    method.parameters[1].type == "I" &&
+                    method.parameters[2].type == "I" &&
+                    method.parameters[3].type == "Z" &&
+                    method.parameters[4].type == "[I" &&
+                    method.returnType == "Lorg/telegram/tgnet/TLRPC${'$'}Dialog;"
+            }
+            if (m != null) {
+                nextChannelType = cls.type
+                nextChannelMethodName = m.name
+            }
+        }
+        if (nextChannelType != null && nextChannelMethodName != null) {
+            mutableClassDefBy(nextChannelType!!).methods.firstOrNull {
+                it.name == nextChannelMethodName &&
+                    it.parameters.size == 5 &&
+                    it.parameters[0].type == "J" &&
+                    it.parameters[4].type == "[I" &&
+                    it.returnType == "Lorg/telegram/tgnet/TLRPC${'$'}Dialog;"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->shouldDisableNextChannel()Z
+                move-result v0
+                if-eqz v0, :vg_allow_next_ch
+                const/4 v0, 0x0
+                return-object v0
+                :vg_allow_next_ch
+                nop
+                """.trimIndent(),
+            )
         }
     }
 }

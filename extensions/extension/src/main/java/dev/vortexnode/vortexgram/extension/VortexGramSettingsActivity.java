@@ -380,7 +380,9 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "sec_interface_sub"),
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CORE_SETTINGS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SWIPE_NEXT),
             v -> showPage(PAGE_UI, true, false)
         ));
         mainCard.addView(VortexGramOneUi.createDivider(this));
@@ -464,6 +466,43 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramPrefs.setAutoExpandQuotes(this, checked);
                 VortexGramLogManager.i(this, "auto_expand_quotes=" + checked);
                 markRestartNeeded();
+            }
+        ));
+        readCard.addView(VortexGramOneUi.createDivider(this));
+        readCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "amoled_black"),
+            VortexGramLocales.t(this, "amoled_black_sub"),
+            VortexGramPrefs.isAmoledBlack(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED),
+            checked -> {
+                VortexGramPrefs.setAmoledBlack(this, checked);
+                VortexGramLogManager.i(this, "amoled=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        readCard.addView(VortexGramOneUi.createDivider(this));
+        readCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "disable_chat_swipe"),
+            VortexGramLocales.t(this, "disable_chat_swipe_sub"),
+            VortexGramPrefs.isDisableChatSwipe(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SWIPE_NEXT),
+            checked -> {
+                VortexGramPrefs.setDisableChatSwipe(this, checked);
+                VortexGramLogManager.i(this, "disable_chat_swipe=" + checked);
+            }
+        ));
+        readCard.addView(VortexGramOneUi.createDivider(this));
+        readCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "disable_next_channel"),
+            VortexGramLocales.t(this, "disable_next_channel_sub"),
+            VortexGramPrefs.isDisableNextChannel(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SWIPE_NEXT),
+            checked -> {
+                VortexGramPrefs.setDisableNextChannel(this, checked);
+                VortexGramLogManager.i(this, "disable_next_channel=" + checked);
             }
         ));
         body.addView(readCard);
@@ -656,6 +695,9 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_UI, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_UI, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
             { PAGE_UI, VortexGramLocales.t(this, "auto_expand_quotes"), "quote quotes expand цитаты разворачивать" },
+            { PAGE_UI, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
+            { PAGE_UI, VortexGramLocales.t(this, "disable_chat_swipe"), "swipe archive chat свайп архив" },
+            { PAGE_UI, VortexGramLocales.t(this, "disable_next_channel"), "next channel pull jump следующий канал автопереход" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_phone_number"), "phone number hide номер телефона скрыть" },
             { PAGE_UI, VortexGramLocales.t(this, "highlight_days"), "highlight dot days подсветка" },
             { PAGE_UI, VortexGramLocales.t(this, "mark_all_viewed"), "clear dots viewed просмотрено" },

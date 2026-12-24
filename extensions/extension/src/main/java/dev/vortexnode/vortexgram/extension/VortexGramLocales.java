@@ -118,7 +118,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Скрыть номер телефона",
                     "hide_phone_number_sub", "Убирает ваш номер из шапки настроек и профиля",
                     "auto_expand_quotes", "Авторазворачивание длинных цитат",
-                    "auto_expand_quotes_sub", "Открывает свернутые блоки цитат сразу полностью"
+                    "auto_expand_quotes_sub", "Открывает свернутые блоки цитат сразу полностью",
+                    "amoled_black", "AMOLED Black (чистый чёрный)",
+                    "amoled_black_sub", "Делает фоны тёмной темы чисто чёрными (#000000), не трогая светлую тему",
+                    "disable_chat_swipe", "Отключить свайп по чатам (архив)",
+                    "disable_chat_swipe_sub", "Блокирует боковой свайп по строкам чатов, удержание работает как обычно",
+                    "disable_next_channel", "Отключить автопереход на следующий канал",
+                    "disable_next_channel_sub", "Убирает переход к следующему каналу при прокрутке вниз"
                 );
             case "uk":
                 return putAll(
@@ -196,7 +202,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Приховати номер телефону",
                     "hide_phone_number_sub", "Прибирає ваш номер із шапки налаштувань і профілю",
                     "auto_expand_quotes", "Авторозгортання довгих цитат",
-                    "auto_expand_quotes_sub", "Відкриває згорнуті блоки цитат одразу повністю"
+                    "auto_expand_quotes_sub", "Відкриває згорнуті блоки цитат одразу повністю",
+                    "amoled_black", "AMOLED Black (чистий чорний)",
+                    "amoled_black_sub", "Робить фони темної теми чисто чорними (#000000), не змінюючи світлу",
+                    "disable_chat_swipe", "Вимкнути свайп по чатах (архів)",
+                    "disable_chat_swipe_sub", "Блокує бічний свайп по рядках чатів, утримання працює як зазвичай",
+                    "disable_next_channel", "Вимкнути автоперехід на наступний канал",
+                    "disable_next_channel_sub", "Прибирає перехід до наступного каналу під час прокрутки вниз"
                 );
             case "es":
                 return putAll(
@@ -274,7 +286,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Ocultar número de teléfono",
                     "hide_phone_number_sub", "Oculta tu número en ajustes y en tu perfil",
                     "auto_expand_quotes", "Expandir citas largas automáticamente",
-                    "auto_expand_quotes_sub", "Muestra completas las citas contraídas"
+                    "auto_expand_quotes_sub", "Muestra completas las citas contraídas",
+                    "amoled_black", "AMOLED Black (negro puro)",
+                    "amoled_black_sub", "Convierte los fondos del tema oscuro en negro puro (#000000) sin afectar al modo claro",
+                    "disable_chat_swipe", "Desactivar deslizamiento en chats",
+                    "disable_chat_swipe_sub", "Evita archivar o silenciar chats por deslizamiento lateral; la pulsación larga sigue igual",
+                    "disable_next_channel", "Desactivar salto al siguiente canal",
+                    "disable_next_channel_sub", "Impide cambiar al siguiente canal al deslizar hacia arriba al final"
                 );
             case "pt":
                 return putAll(
@@ -352,7 +370,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Ocultar número de telefone",
                     "hide_phone_number_sub", "Remove seu número do cabeçalho de ajustes e perfil",
                     "auto_expand_quotes", "Expandir citações longas automaticamente",
-                    "auto_expand_quotes_sub", "Abre blocos de citação recolhidos por completo"
+                    "auto_expand_quotes_sub", "Abre blocos de citação recolhidos por completo",
+                    "amoled_black", "AMOLED Black (preto puro)",
+                    "amoled_black_sub", "Deixa os fundos do tema escuro em preto puro (#000000) sem alterar o modo claro",
+                    "disable_chat_swipe", "Desativar deslize nos chats",
+                    "disable_chat_swipe_sub", "Impede arquivar ou silenciar chats ao deslizar; manter pressionado continua funcionando",
+                    "disable_next_channel", "Desativar avanço para o próximo canal",
+                    "disable_next_channel_sub", "Impede pular para o próximo canal ao puxar para cima no final"
                 );
             case "de":
                 return putAll(
@@ -430,7 +454,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Telefonnummer ausblenden",
                     "hide_phone_number_sub", "Blendet deine Nummer in Einstellungen und Profil aus",
                     "auto_expand_quotes", "Lange Zitate automatisch ausklappen",
-                    "auto_expand_quotes_sub", "Zeigt eingeklappte Zitatblöcke sofort vollständig"
+                    "auto_expand_quotes_sub", "Zeigt eingeklappte Zitatblöcke sofort vollständig",
+                    "amoled_black", "AMOLED Black (Reines Schwarz)",
+                    "amoled_black_sub", "Macht Hintergründe im Dunkelmodus rein schwarz (#000000), ohne den Hellmodus zu ändern",
+                    "disable_chat_swipe", "Chat-Wischgesten deaktivieren",
+                    "disable_chat_swipe_sub", "Verhindert versehentliches Archivieren per Wischen; langes Drücken bleibt aktiv",
+                    "disable_next_channel", "Sprung zum nächsten Kanal deaktivieren",
+                    "disable_next_channel_sub", "Verhindert das Wechseln zum nächsten Kanal beim Hochziehen am Ende"
                 );
             case "fr":
                 return putAll(
@@ -508,7 +538,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Masquer le numéro de téléphone",
                     "hide_phone_number_sub", "Masque votre numéro dans les paramètres et le profil",
                     "auto_expand_quotes", "Déplier automatiquement les longues citations",
-                    "auto_expand_quotes_sub", "Affiche directement les citations réduites en entier"
+                    "auto_expand_quotes_sub", "Affiche directement les citations réduites en entier",
+                    "amoled_black", "AMOLED Black (noir pur)",
+                    "amoled_black_sub", "Rend les fonds du thème sombre noir pur (#000000) sans toucher au mode clair",
+                    "disable_chat_swipe", "Désactiver le balayage des discussions",
+                    "disable_chat_swipe_sub", "Empêche d'archiver par balayage latéral; l'appui long reste disponible",
+                    "disable_next_channel", "Désactiver le passage au canal suivant",
+                    "disable_next_channel_sub", "Empêche de basculer vers le canal suivant en tirant vers le haut"
                 );
             case "it":
                 return putAll(
@@ -586,7 +622,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Nascondi numero di telefono",
                     "hide_phone_number_sub", "Nasconde il tuo numero nelle impostazioni e nel profilo",
                     "auto_expand_quotes", "Espandi automaticamente le citazioni lunghe",
-                    "auto_expand_quotes_sub", "Mostra subito per intero i blocchi citazione ridotti"
+                    "auto_expand_quotes_sub", "Mostra subito per intero i blocchi citazione ridotti",
+                    "amoled_black", "AMOLED Black (nero puro)",
+                    "amoled_black_sub", "Rende gli sfondi del tema scuro nero puro (#000000) senza modificare il tema chiaro",
+                    "disable_chat_swipe", "Disattiva scorrimento sulle chat",
+                    "disable_chat_swipe_sub", "Impedisce di archiviare con lo swipe laterale; la pressione prolungata resta attiva",
+                    "disable_next_channel", "Disattiva passaggio al canale successivo",
+                    "disable_next_channel_sub", "Impedisce di passare al canale successivo trascinando dal fondo"
                 );
             case "pl":
                 return putAll(
@@ -664,7 +706,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Ukryj numer telefonu",
                     "hide_phone_number_sub", "Ukrywa twój numer w ustawieniach i profilu",
                     "auto_expand_quotes", "Automatycznie rozwijaj długie cytaty",
-                    "auto_expand_quotes_sub", "Od razu pokazuje zwinięte bloki cytatów w całości"
+                    "auto_expand_quotes_sub", "Od razu pokazuje zwinięte bloki cytatów w całości",
+                    "amoled_black", "AMOLED Black (czysta czerń)",
+                    "amoled_black_sub", "Zmienia tła ciemnego motywu na czystą czerń (#000000) bez wpływu na jasny motyw",
+                    "disable_chat_swipe", "Wyłącz przesuwanie czatów (archiwum)",
+                    "disable_chat_swipe_sub", "Blokuje boczne przesuwanie wierszy czatu; przytrzymanie działa normalnie",
+                    "disable_next_channel", "Wyłącz przejście do kolejnego kanału",
+                    "disable_next_channel_sub", "Blokuje przełączanie na następny kanał po przeciągnięciu na dole"
                 );
             case "tr":
                 return putAll(
@@ -742,7 +790,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Telefon numarasını gizle",
                     "hide_phone_number_sub", "Numaranızı ayarlar başlığında ve profilde gizler",
                     "auto_expand_quotes", "Uzun alıntıları otomatik genişlet",
-                    "auto_expand_quotes_sub", "Daraltılmış alıntı bloklarını doğrudan tam açar"
+                    "auto_expand_quotes_sub", "Daraltılmış alıntı bloklarını doğrudan tam açar",
+                    "amoled_black", "AMOLED Black (saf siyah)",
+                    "amoled_black_sub", "Koyu tema arka planlarını saf siyah (#000000) yapar, açık temaya dokunmaz",
+                    "disable_chat_swipe", "Sohbet kaydırma hareketlerini kapat",
+                    "disable_chat_swipe_sub", "Yana kaydırarak arşivlemeyi engeller; uzun basma menüsü normal çalışır",
+                    "disable_next_channel", "Sonraki kanala otomatik geçişi kapat",
+                    "disable_next_channel_sub", "Kanalın en altında yukarı çekince sonraki kanala atlamayı durdurur"
                 );
             case "ar":
                 return putAll(
@@ -820,7 +874,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "إخفاء رقم الهاتف",
                     "hide_phone_number_sub", "يخفي رقمك من رأس الإعدادات وملفك الشخصي",
                     "auto_expand_quotes", "توسيع الاقتباسات الطويلة تلقائيا",
-                    "auto_expand_quotes_sub", "يعرض الاقتباسات المطوية كاملة مباشرة"
+                    "auto_expand_quotes_sub", "يعرض الاقتباسات المطوية كاملة مباشرة",
+                    "amoled_black", "AMOLED Black (أسود نقي)",
+                    "amoled_black_sub", "يجعل خلفيات الوضع الداكن سوداء نقية (#000000) دون التأثير على الوضع الفاتح",
+                    "disable_chat_swipe", "تعطيل السحب الجانبي للمحادثات",
+                    "disable_chat_swipe_sub", "يمنع الأرشفة بالسحب الجانبي، ويبقي الضغط المطول كما هو",
+                    "disable_next_channel", "تعطيل الانتقال التلقائي للقناة التالية",
+                    "disable_next_channel_sub", "يمنع الانتقال إلى القناة التالية عند السحب لأسفل القناة"
                 );
             case "fa":
                 return putAll(
@@ -898,7 +958,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "مخفی کردن شماره تلفن",
                     "hide_phone_number_sub", "شماره شما را از بخش تنظیمات و پروفایل مخفی می‌کند",
                     "auto_expand_quotes", "باز کردن خودکار نقل‌قول‌های طولانی",
-                    "auto_expand_quotes_sub", "نقل‌قول‌های جمع‌شده را به‌طور کامل نمایش می‌دهد"
+                    "auto_expand_quotes_sub", "نقل‌قول‌های جمع‌شده را به‌طور کامل نمایش می‌دهد",
+                    "amoled_black", "AMOLED Black (سیاه خالص)",
+                    "amoled_black_sub", "پس‌زمینه‌های تم تیره را کاملاً سیاه (#000000) می‌کند بدون تغییر در تم روشن",
+                    "disable_chat_swipe", "غیرفعال کردن کشیدن چت‌ها (آرشیو)",
+                    "disable_chat_swipe_sub", "از آرشیو شدن با کشیدن به کنار جلوگیری می‌کند؛ لمس طولانی همچنان کار می‌کند",
+                    "disable_next_channel", "غیرفعال کردن رفتن خودکار به کانال بعدی",
+                    "disable_next_channel_sub", "از پرش به کانال بعدی هنگام کشیدن به بالا در انتهای کانال جلوگیری می‌کند"
                 );
             case "hi":
                 return putAll(
@@ -976,7 +1042,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "फ़ोन नंबर छिपाएं",
                     "hide_phone_number_sub", "सेटिंग्स हेडर और प्रोफ़ाइल से आपका नंबर छिपाता है",
                     "auto_expand_quotes", "लंबे कोट्स अपने-आप खोलें",
-                    "auto_expand_quotes_sub", "सिमटे हुए कोट ब्लॉक सीधे पूरे दिखाता है"
+                    "auto_expand_quotes_sub", "सिमटे हुए कोट ब्लॉक सीधे पूरे दिखाता है",
+                    "amoled_black", "AMOLED Black (शुद्ध काला)",
+                    "amoled_black_sub", "डार्क थीम के बैकग्राउंड को शुद्ध काला (#000000) बनाता है, लाइट थीम नहीं बदलती",
+                    "disable_chat_swipe", "चैट स्वाइप क्रियाएं बंद करें",
+                    "disable_chat_swipe_sub", "साइड स्वाइप से आर्काइव होना रोकता है; लॉन्ग प्रेस पहले जैसा काम करता है",
+                    "disable_next_channel", "अगले चैनल पर ऑटो-जंप बंद करें",
+                    "disable_next_channel_sub", "चैनल के नीचे से ऊपर खींचने पर अगले चैनल पर जाना रोकता है"
                 );
             case "zh":
                 return putAll(
@@ -1054,7 +1126,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "隐藏手机号",
                     "hide_phone_number_sub", "在设置页顶部和个人资料中隐藏您的号码",
                     "auto_expand_quotes", "自动展开长引用",
-                    "auto_expand_quotes_sub", "直接完整显示折叠的引用块"
+                    "auto_expand_quotes_sub", "直接完整显示折叠的引用块",
+                    "amoled_black", "AMOLED 纯黑主题",
+                    "amoled_black_sub", "将深色主题背景改为纯黑 (#000000)，不影响浅色模式",
+                    "disable_chat_swipe", "禁用聊天列表滑动操作",
+                    "disable_chat_swipe_sub", "阻止侧滑归档或静音聊天，长按菜单保持不变",
+                    "disable_next_channel", "禁用自动跳转下一个频道",
+                    "disable_next_channel_sub", "阻止在频道底部上拉时切换到下一个频道"
                 );
             case "ja":
                 return putAll(
@@ -1132,7 +1210,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "電話番号を非表示",
                     "hide_phone_number_sub", "設定ヘッダーとプロフィールから番号を隠します",
                     "auto_expand_quotes", "長い引用を自動展開",
-                    "auto_expand_quotes_sub", "折りたたまれた引用ブロックを最初から全文表示します"
+                    "auto_expand_quotes_sub", "折りたたまれた引用ブロックを最初から全文表示します",
+                    "amoled_black", "AMOLED ブラック (完全な黒)",
+                    "amoled_black_sub", "ダークテーマの背景を純黒 (#000000) にします (ライトテーマには影響しません)",
+                    "disable_chat_swipe", "チャットのスワイプ操作を無効化",
+                    "disable_chat_swipe_sub", "横スワイプでのアーカイブを防ぎます (長押しメニューはそのまま)",
+                    "disable_next_channel", "次のチャンネルへの自動移動を無効化",
+                    "disable_next_channel_sub", "チャンネル最下部で引き上げても次のチャンネルへ移動しません"
                 );
             case "ko":
                 return putAll(
@@ -1210,7 +1294,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "전화번호 숨기기",
                     "hide_phone_number_sub", "설정 상단과 내 프로필에서 전화번호를 숨깁니다",
                     "auto_expand_quotes", "긴 인용문 자동 펼치기",
-                    "auto_expand_quotes_sub", "접힌 인용 블록을 바로 전체 표시합니다"
+                    "auto_expand_quotes_sub", "접힌 인용 블록을 바로 전체 표시합니다",
+                    "amoled_black", "AMOLED 블랙 (순수 검정)",
+                    "amoled_black_sub", "다크 테마 배경을 순수 검정(#000000)으로 바꾸며 라이트 테마는 유지합니다",
+                    "disable_chat_swipe", "채팅 스와이프 동작 비활성화",
+                    "disable_chat_swipe_sub", "옆으로 밀어 보관하는 동작을 막고 길게 누르기 메뉴는 유지합니다",
+                    "disable_next_channel", "다음 채널 자동 이동 비활성화",
+                    "disable_next_channel_sub", "채널 맨 아래에서 끌어올려도 다음 채널로 넘어가지 않습니다"
                 );
             case "id":
                 return putAll(
@@ -1288,7 +1378,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Sembunyikan nomor telepon",
                     "hide_phone_number_sub", "Menyembunyikan nomor Anda di pengaturan dan profil",
                     "auto_expand_quotes", "Buka kutipan panjang otomatis",
-                    "auto_expand_quotes_sub", "Langsung menampilkan blok kutipan terlipat secara penuh"
+                    "auto_expand_quotes_sub", "Langsung menampilkan blok kutipan terlipat secara penuh",
+                    "amoled_black", "AMOLED Black (hitam pekat)",
+                    "amoled_black_sub", "Mengubah latar tema gelap menjadi hitam pekat (#000000) tanpa mengubah tema terang",
+                    "disable_chat_swipe", "Nonaktifkan geser obrolan (arsip)",
+                    "disable_chat_swipe_sub", "Mencegah arsip lewat geser samping; tekan lama tetap berfungsi normal",
+                    "disable_next_channel", "Nonaktifkan lompat ke saluran berikutnya",
+                    "disable_next_channel_sub", "Menghentikan perpindahan ke saluran berikutnya saat menarik di bagian bawah"
                 );
             case "vi":
                 return putAll(
@@ -1366,7 +1462,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Ẩn số điện thoại",
                     "hide_phone_number_sub", "Ẩn số của bạn trong tiêu đề cài đặt và hồ sơ",
                     "auto_expand_quotes", "Tự động mở rộng trích dẫn dài",
-                    "auto_expand_quotes_sub", "Hiển thị đầy đủ các khối trích dẫn thu gọn"
+                    "auto_expand_quotes_sub", "Hiển thị đầy đủ các khối trích dẫn thu gọn",
+                    "amoled_black", "AMOLED Black (đen thuần)",
+                    "amoled_black_sub", "Chuyển nền giao diện tối sang đen thuần (#000000), không ảnh hưởng giao diện sáng",
+                    "disable_chat_swipe", "Tắt vuốt trên danh sách trò chuyện",
+                    "disable_chat_swipe_sub", "Ngăn lưu trữ khi vuốt ngang; nhấn giữ vẫn hoạt động bình thường",
+                    "disable_next_channel", "Tắt tự chuyển sang kênh tiếp theo",
+                    "disable_next_channel_sub", "Ngăn chuyển sang kênh tiếp theo khi kéo lên ở cuối kênh"
                 );
             case "nl":
                 return putAll(
@@ -1444,7 +1546,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Telefoonnummer verbergen",
                     "hide_phone_number_sub", "Verbergt je nummer in instellingen en profiel",
                     "auto_expand_quotes", "Lange citaten automatisch uitklappen",
-                    "auto_expand_quotes_sub", "Toont ingeklapte citaatblokken direct volledig"
+                    "auto_expand_quotes_sub", "Toont ingeklapte citaatblokken direct volledig",
+                    "amoled_black", "AMOLED Black (puur zwart)",
+                    "amoled_black_sub", "Maakt achtergronden in donkere modus puur zwart (#000000) zonder de lichte modus te raken",
+                    "disable_chat_swipe", "Chat-veegacties uitschakelen",
+                    "disable_chat_swipe_sub", "Voorkomt archiveren via zijwaarts vegen; lang indrukken blijft werken",
+                    "disable_next_channel", "Automatisch naar volgend kanaal uitschakelen",
+                    "disable_next_channel_sub", "Voorkomt overschakelen naar het volgende kanaal door onderaan omhoog te trekken"
                 );
             case "sw":
                 return putAll(
@@ -1522,7 +1630,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Ficha namba ya simu",
                     "hide_phone_number_sub", "Huficha namba yako kwenye mipangilio na wasifu",
                     "auto_expand_quotes", "Fungua nukuu ndefu kiotomatiki",
-                    "auto_expand_quotes_sub", "Huonyesha nukuu zilizokunjwa zote moja kwa moja"
+                    "auto_expand_quotes_sub", "Huonyesha nukuu zilizokunjwa zote moja kwa moja",
+                    "amoled_black", "AMOLED Black (nyeusi halisi)",
+                    "amoled_black_sub", "Hufanya mandharinyuma ya hali ya giza kuwa nyeusi halisi (#000000) bila kubadili hali ya mwanga",
+                    "disable_chat_swipe", "Zima kutelezesha gumzo (kuhifadhi)",
+                    "disable_chat_swipe_sub", "Huzuia kuhifadhi kwa kutelezesha pembeni; kubonyeza kwa muda mrefu bado kunafanya kazi",
+                    "disable_next_channel", "Zima kuruka hadi chaneli inayofuata",
+                    "disable_next_channel_sub", "Huzuia kuhamia chaneli inayofuata unapovuta juu chini ya chaneli"
                 );
             case "en":
             default:
@@ -1601,7 +1715,13 @@ public final class VortexGramLocales {
                     "hide_phone_number", "Hide phone number",
                     "hide_phone_number_sub", "Hides your phone number in Settings header and Profile",
                     "auto_expand_quotes", "Auto-expand long quotes",
-                    "auto_expand_quotes_sub", "Shows collapsed quote blocks fully expanded"
+                    "auto_expand_quotes_sub", "Shows collapsed quote blocks fully expanded",
+                    "amoled_black", "AMOLED Black (pure black)",
+                    "amoled_black_sub", "Turns dark theme backgrounds pure black (#000000) without affecting light mode",
+                    "disable_chat_swipe", "Disable chat swipe actions",
+                    "disable_chat_swipe_sub", "Stops sideways swipe from archiving chats; long press still works",
+                    "disable_next_channel", "Disable auto-jump to next channel",
+                    "disable_next_channel_sub", "Stops pulling up at the bottom of a channel from jumping to the next one"
                 );
         }
     }

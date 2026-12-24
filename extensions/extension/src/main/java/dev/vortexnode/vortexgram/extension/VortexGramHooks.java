@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -90,6 +91,32 @@ public final class VortexGramHooks {
     private static volatile Method fastDateGetLocale;
     private static volatile Method fastDateGetInstance;
     private static volatile Field userSelfField;
+    private static volatile String themeKeyClassName;
+    private static volatile String themeKeyMethodName;
+    private static volatile SparseIntArray amoledColorMap;
+    private static volatile boolean amoledMapReady = false;
+
+    private static final String[] AMOLED_PURE_BLACK_KEYS = new String[] {
+        "windowBackgroundWhite",
+        "actionBarDefault",
+        "dialogBackground",
+        "chat_messagePanelBackground",
+        "chat_topPanelBackground",
+        "chats_menuBackground",
+        "chats_menuTopBackground",
+        "profile_actionBackground",
+        "voipgroup_listViewBackground",
+        "voipgroup_actionBar",
+        "player_background"
+    };
+
+    private static final String[] AMOLED_DEEP_GRAY_KEYS = new String[] {
+        "windowBackgroundGray",
+        "dialogBackgroundGray",
+        "graySection",
+        "actionBarDefaultSubmenuBackground",
+        "chat_goDownButton"
+    };
 
     private VortexGramHooks() {}
 
@@ -293,6 +320,84 @@ public final class VortexGramHooks {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx != null && VortexGramPrefs.isAutoExpandQuotes(ctx)) {
                 VortexGramLogManager.recordAutoExpandQuotesActive(ctx);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static void registerThemeKeyClass(String className, String methodName) {
+        themeKeyClassName = className;
+        themeKeyMethodName = methodName;
+    }
+
+    public static int getAmoledColor(int key) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isAmoledBlack(ctx)) {
+                return 0;
+            }
+            SparseIntArray map = amoledColorMap;
+            if (!amoledMapReady) {
+                map = initAmoledColorMap(ctx);
+            }
+            if (map != null) {
+                return map.get(key, 0);
+            }
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
+    private static synchronized SparseIntArray initAmoledColorMap(Context ctx) {
+        if (amoledMapReady) return amoledColorMap;
+        SparseIntArray map = new SparseIntArray(24);
+        try {
+            String clsName = themeKeyClassName;
+            String mName = themeKeyMethodName;
+            if (clsName != null && mName != null) {
+                Class<?> cls = Class.forName(clsName, false, ctx.getClassLoader());
+                Method lookup = cls.getMethod(mName, String.class);
+                for (String k : AMOLED_PURE_BLACK_KEYS) {
+                    Object res = lookup.invoke(null, k);
+                    if (res instanceof Integer) {
+                        int id = (Integer) res;
+                        if (id >= 0) map.put(id, 0xFF000000);
+                    }
+                }
+                for (String k : AMOLED_DEEP_GRAY_KEYS) {
+                    Object res = lookup.invoke(null, k);
+                    if (res instanceof Integer) {
+                        int id = (Integer) res;
+                        if (id >= 0) map.put(id, 0xFF0A0A0A);
+                    }
+                }
+            }
+            amoledColorMap = map;
+            amoledMapReady = true;
+            VortexGramLogManager.recordAmoledActive(ctx, map.size());
+        } catch (Throwable t) {
+            amoledMapReady = true;
+            VortexGramLogManager.e(ctx, "initAmoledColorMap failed", t);
+        }
+        return amoledColorMap;
+    }
+
+    public static boolean shouldDisableChatSwipe() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isDisableChatSwipe(ctx)) {
+                VortexGramLogManager.recordDisableChatSwipeActive(ctx);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static boolean shouldDisableNextChannel() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isDisableNextChannel(ctx)) {
+                VortexGramLogManager.recordDisableNextChannelActive(ctx);
                 return true;
             }
         } catch (Throwable ignored) {}
