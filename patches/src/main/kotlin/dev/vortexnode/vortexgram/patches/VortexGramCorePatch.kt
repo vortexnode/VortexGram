@@ -38,7 +38,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test10\n"
+            ?: "version=0.1.0-test10b\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -262,7 +262,7 @@ val vortexGramCorePatch = bytecodePatch(
             if (cls.superclass != "Lorg/telegram/ui/ActionBar/e;") return@classDefForEach
             for (m in cls.methods) {
                 if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") continue
-                val insns = m.implementation?.instructions ?: continue
+                val insns = m.implementation?.instructions?.toList() ?: continue
                 val hasStoryViewer = insns.any { insn ->
                     val ref = (insn as? ReferenceInstruction)?.reference
                     ref is MethodReference && ref.name == "getLastStoryViewer"
