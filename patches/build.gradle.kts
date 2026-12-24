@@ -12,17 +12,8 @@ patches {
     }
 }
 
-kotlin {
-    compilerOptions {
-        freeCompilerArgs.add("-Xcontext-parameters")
-    }
-}
-
-dependencies {
-    implementation(libs.gson)
-}
-
 val generatedMetaDir = layout.buildDirectory.dir("generated/vortexgramMeta")
+val generatedMetaKtDir = layout.buildDirectory.dir("generated/vortexgramMetaKt")
 
 val generateVortexGramBuildMeta = tasks.register("generateVortexGramBuildMeta") {
     val ver = project.version.toString()
@@ -34,6 +25,35 @@ val generateVortexGramBuildMeta = tasks.register("generateVortexGramBuildMeta") 
         dir.mkdirs()
         dir.resolve("vortexgram_build_meta.properties").writeText("version=$ver\n", Charsets.UTF_8)
     }
+}
+
+val generateVortexGramBuildMetaKt = tasks.register("generateVortexGramBuildMetaKt") {
+    val ver = project.version.toString()
+    val outDir = generatedMetaKtDir
+    inputs.property("version", ver)
+    outputs.dir(outDir)
+    doLast {
+        val pkgDir = outDir.get().asFile.resolve("dev/vortexnode/vortexgram/patches")
+        pkgDir.mkdirs()
+        pkgDir.resolve("VortexGramBuildMeta.kt").writeText(
+            "package dev.vortexnode.vortexgram.patches\n\n" +
+                "internal const val VORTEXGRAM_BUILD_VERSION: String = \"$ver\"\n",
+            Charsets.UTF_8,
+        )
+    }
+}
+
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xcontext-parameters")
+    }
+    sourceSets.named("main") {
+        kotlin.srcDir(generateVortexGramBuildMetaKt)
+    }
+}
+
+dependencies {
+    implementation(libs.gson)
 }
 
 sourceSets.named("main") {

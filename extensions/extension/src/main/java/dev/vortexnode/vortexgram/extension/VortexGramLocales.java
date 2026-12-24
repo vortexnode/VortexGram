@@ -126,7 +126,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Отключить автопереход на следующий канал",
                     "disable_next_channel_sub", "Убирает переход к следующему каналу при прокрутке вниз",
                     "local_premium", "Локальный Telegram Premium",
-                    "local_premium_sub", "Открывает автоперевод чатов движком Telegram, иконки и локальные функции (нужен перезапуск)"
+                    "local_premium_sub", "Открывает автоперевод чатов движком Telegram, иконки и локальные функции (нужен перезапуск)",
+                    "forward_no_author", "Пересылка без автора",
+                    "forward_no_author_sub", "Скрывает имя отправителя при пересылке сообщений",
+                    "rear_camera_video_notes", "Задняя камера для видеокружков",
+                    "rear_camera_video_notes_sub", "Начинает запись видеосообщений с основной камеры (можно переключить)",
+                    "original_filename", "Сохранять документы с оригинальным именем",
+                    "original_filename_sub", "Использует исходное имя файла вместо числового ID Telegram",
+                    "voice_in_full_player", "Голосовые в полном плеере",
+                    "voice_in_full_player_sub", "Открывает полноэкранный аудиоплеер по нажатию на панель голосового",
+                    "faster_downloads", "Ускорение загрузок (512 КБ x 8)",
+                    "faster_downloads_sub", "Увеличивает размер блока до 512 КБ и число потоков до 8"
                 );
             case "uk":
                 return putAll(
@@ -212,7 +222,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Вимкнути автоперехід на наступний канал",
                     "disable_next_channel_sub", "Прибирає перехід до наступного каналу під час прокрутки вниз",
                     "local_premium", "Локальний Telegram Premium",
-                    "local_premium_sub", "Відкриває автопереклад чатів рушієм Telegram, іконки та локальні функції (потрібен перезапуск)"
+                    "local_premium_sub", "Відкриває автопереклад чатів рушієм Telegram, іконки та локальні функції (потрібен перезапуск)",
+                    "forward_no_author", "Пересилання без автора",
+                    "forward_no_author_sub", "Приховує ім'я відправника під час пересилання повідомлень",
+                    "rear_camera_video_notes", "Задня камера для відеокружечків",
+                    "rear_camera_video_notes_sub", "Починає запис відеоповідомлень з основної камери (можна перемкнути)",
+                    "original_filename", "Зберігати документи з оригінальною назвою",
+                    "original_filename_sub", "Використовує вихідну назву файлу замість числового ID Telegram",
+                    "voice_in_full_player", "Голосові у повному плеєрі",
+                    "voice_in_full_player_sub", "Відкриває повноекранний аудіоплеєр при натисканні на панель голосового",
+                    "faster_downloads", "Прискорення завантажень (512 КБ x 8)",
+                    "faster_downloads_sub", "Збільшує розмір блоку до 512 КБ та кількість потоків до 8"
                 );
             case "es":
                 return putAll(
@@ -298,7 +318,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Desactivar salto al siguiente canal",
                     "disable_next_channel_sub", "Impide cambiar al siguiente canal al deslizar hacia arriba al final",
                     "local_premium", "Telegram Premium local",
-                    "local_premium_sub", "Desbloquea la traducción automática nativa de chats, iconos y opciones locales (requiere reiniciar)"
+                    "local_premium_sub", "Desbloquea la traducción automática nativa de chats, iconos y opciones locales (requiere reiniciar)",
+                    "forward_no_author", "Reenviar sin autor",
+                    "forward_no_author_sub", "Oculta el nombre del remitente al reenviar mensajes",
+                    "rear_camera_video_notes", "Cámara trasera para videomensajes",
+                    "rear_camera_video_notes_sub", "Inicia la grabación de videomensajes con la cámara trasera (se puede cambiar)",
+                    "original_filename", "Guardar documentos con nombre original",
+                    "original_filename_sub", "Usa el nombre original del archivo en lugar del ID numérico de Telegram",
+                    "voice_in_full_player", "Notas de voz en el reproductor completo",
+                    "voice_in_full_player_sub", "Abre el reproductor completo al tocar la barra de nota de voz",
+                    "faster_downloads", "Descargas más rápidas (512 KB x 8)",
+                    "faster_downloads_sub", "Aumenta el bloque de descarga a 512 KB y 8 conexiones paralelas"
                 );
             case "pt":
                 return putAll(
@@ -384,7 +414,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Desativar avanço para o próximo canal",
                     "disable_next_channel_sub", "Impede pular para o próximo canal ao puxar para cima no final",
                     "local_premium", "Telegram Premium local",
-                    "local_premium_sub", "Desbloqueia a tradução automática nativa de chats, ícones e opções locais (requer reiniciar)"
+                    "local_premium_sub", "Desbloqueia a tradução automática nativa de chats, ícones e opções locais (requer reiniciar)",
+                    "forward_no_author", "Encaminhar sem autor",
+                    "forward_no_author_sub", "Oculta o nome do remetente ao encaminhar mensagens",
+                    "rear_camera_video_notes", "Câmera traseira para mensagens de vídeo",
+                    "rear_camera_video_notes_sub", "Inicia a gravação de vídeos redondos com a câmera traseira (alternável)",
+                    "original_filename", "Salvar documentos com nome original",
+                    "original_filename_sub", "Usa o nome original do arquivo em vez do ID numérico do Telegram",
+                    "voice_in_full_player", "Mensagens de voz no player completo",
+                    "voice_in_full_player_sub", "Abre o player completo ao tocar na barra de mensagem de voz",
+                    "faster_downloads", "Downloads mais rápidos (512 KB x 8)",
+                    "faster_downloads_sub", "Aumenta o bloco de download para 512 KB e 8 conexões paralelas"
                 );
             case "de":
                 return putAll(
@@ -470,7 +510,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Sprung zum nächsten Kanal deaktivieren",
                     "disable_next_channel_sub", "Verhindert das Wechseln zum nächsten Kanal beim Hochziehen am Ende",
                     "local_premium", "Lokales Telegram Premium",
-                    "local_premium_sub", "Schaltet native Chat-Autoübersetzung, App-Symbole und lokale Optionen frei (Neustart nötig)"
+                    "local_premium_sub", "Schaltet native Chat-Autoübersetzung, App-Symbole und lokale Optionen frei (Neustart nötig)",
+                    "forward_no_author", "Weiterleiten ohne Absender",
+                    "forward_no_author_sub", "Blendet den Absendernamen beim Weiterleiten von Nachrichten aus",
+                    "rear_camera_video_notes", "Rückkamera für Videonachrichten",
+                    "rear_camera_video_notes_sub", "Startet runde Videonachrichten mit der Rückkamera (wechselbar)",
+                    "original_filename", "Dokumente mit Originalnamen speichern",
+                    "original_filename_sub", "Verwendet den originalen Dateinamen statt der numerischen Telegram-ID",
+                    "voice_in_full_player", "Sprachnachrichten im vollen Player",
+                    "voice_in_full_player_sub", "Öffnet beim Tippen auf die Sprachleiste den Vollbild-Audioplayer",
+                    "faster_downloads", "Schnellere Downloads (512 KB x 8)",
+                    "faster_downloads_sub", "Erhöht die Download-Blockgröße auf 512 KB und 8 parallele Verbindungen"
                 );
             case "fr":
                 return putAll(
@@ -556,7 +606,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Désactiver le passage au canal suivant",
                     "disable_next_channel_sub", "Empêche de basculer vers le canal suivant en tirant vers le haut",
                     "local_premium", "Telegram Premium local",
-                    "local_premium_sub", "Débloque la traduction auto native des chats, les icônes et les options locales (redémarrage requis)"
+                    "local_premium_sub", "Débloque la traduction auto native des chats, les icônes et les options locales (redémarrage requis)",
+                    "forward_no_author", "Transférer sans auteur",
+                    "forward_no_author_sub", "Masque le nom de l'expéditeur lors du transfert de messages",
+                    "rear_camera_video_notes", "Caméra arrière pour les messages vidéo",
+                    "rear_camera_video_notes_sub", "Démarre les vidéos rondes avec la caméra arrière (commutable)",
+                    "original_filename", "Enregistrer avec le nom d'origine",
+                    "original_filename_sub", "Utilise le nom original du document au lieu de l'ID numérique Telegram",
+                    "voice_in_full_player", "Vocaux dans le lecteur complet",
+                    "voice_in_full_player_sub", "Ouvre le lecteur audio complet en appuyant sur la barre vocale",
+                    "faster_downloads", "Téléchargements plus rapides (512 Ko x 8)",
+                    "faster_downloads_sub", "Augmente la taille de bloc à 512 Ko et 8 connexions parallèles"
                 );
             case "it":
                 return putAll(
@@ -642,7 +702,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Disattiva passaggio al canale successivo",
                     "disable_next_channel_sub", "Impedisce di passare al canale successivo trascinando dal fondo",
                     "local_premium", "Telegram Premium locale",
-                    "local_premium_sub", "Sblocca la traduzione automatica nativa delle chat, le icone e le opzioni locali (riavvio richiesto)"
+                    "local_premium_sub", "Sblocca la traduzione automatica nativa delle chat, le icone e le opzioni locali (riavvio richiesto)",
+                    "forward_no_author", "Inoltra senza autore",
+                    "forward_no_author_sub", "Nasconde il nome del mittente quando inoltri i messaggi",
+                    "rear_camera_video_notes", "Fotocamera posteriore per videomessaggi",
+                    "rear_camera_video_notes_sub", "Avvia la registrazione dei videomessaggi dalla fotocamera posteriore",
+                    "original_filename", "Salva documenti con nome originale",
+                    "original_filename_sub", "Usa il nome originale del file invece dell'ID numerico di Telegram",
+                    "voice_in_full_player", "Vocali nel lettore completo",
+                    "voice_in_full_player_sub", "Apre il lettore audio completo toccando la barra del messaggio vocale",
+                    "faster_downloads", "Download più veloci (512 KB x 8)",
+                    "faster_downloads_sub", "Aumenta il blocco di download a 512 KB e 8 connessioni parallele"
                 );
             case "pl":
                 return putAll(
@@ -728,7 +798,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Wyłącz przejście do kolejnego kanału",
                     "disable_next_channel_sub", "Blokuje przełączanie na następny kanał po przeciągnięciu na dole",
                     "local_premium", "Lokalny Telegram Premium",
-                    "local_premium_sub", "Odblokowuje natywne autotłumaczenie czatów, ikony i opcje lokalne (wymagany restart)"
+                    "local_premium_sub", "Odblokowuje natywne autotłumaczenie czatów, ikony i opcje lokalne (wymagany restart)",
+                    "forward_no_author", "Przekaż bez autora",
+                    "forward_no_author_sub", "Ukrywa nazwę nadawcy podczas przekazywania wiadomości",
+                    "rear_camera_video_notes", "Tylny aparat dla notatek wideo",
+                    "rear_camera_video_notes_sub", "Rozpoczyna nagrywanie kółek wideo tylnym aparatem (można przełączyć)",
+                    "original_filename", "Zapisuj dokumenty z oryginalną nazwą",
+                    "original_filename_sub", "Używa oryginalnej nazwy pliku zamiast liczbowego ID Telegrama",
+                    "voice_in_full_player", "Wiadomości głosowe w pełnym odtwarzaczu",
+                    "voice_in_full_player_sub", "Otwiera pełny odtwarzacz audio po stuknięciu paska głosówki",
+                    "faster_downloads", "Szybsze pobieranie (512 KB x 8)",
+                    "faster_downloads_sub", "Zwiększa rozmiar bloku do 512 KB i liczbę równoległych wątków do 8"
                 );
             case "tr":
                 return putAll(
@@ -814,7 +894,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Sonraki kanala otomatik geçişi kapat",
                     "disable_next_channel_sub", "Kanalın en altında yukarı çekince sonraki kanala atlamayı durdurur",
                     "local_premium", "Yerel Telegram Premium",
-                    "local_premium_sub", "Yerel sohbet otomatik çevirisini, simgeleri ve yerel seçenekleri açar (yeniden başlatma gerekir)"
+                    "local_premium_sub", "Yerel sohbet otomatik çevirisini, simgeleri ve yerel seçenekleri açar (yeniden başlatma gerekir)",
+                    "forward_no_author", "Yazar olmadan ilet",
+                    "forward_no_author_sub", "Mesajları iletirken gönderen adını gizler",
+                    "rear_camera_video_notes", "Video notları için arka kamera",
+                    "rear_camera_video_notes_sub", "Yuvarlak video kaydını arka kamerayla başlatır (değiştirilebilir)",
+                    "original_filename", "Belgeleri orijinal adıyla kaydet",
+                    "original_filename_sub", "Sayısal Telegram kimliği yerine dosyanın orijinal adını kullanır",
+                    "voice_in_full_player", "Sesli mesajları tam oynatıcıda aç",
+                    "voice_in_full_player_sub", "Sesli mesaj çubuğuna dokununca tam müzik oynatıcıyı açar",
+                    "faster_downloads", "Daha hızlı indirmeler (512 KB x 8)",
+                    "faster_downloads_sub", "İndirme parça boyutunu 512 KB ve paralel bağlantıyı 8 yapar"
                 );
             case "ar":
                 return putAll(
@@ -900,7 +990,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "تعطيل الانتقال التلقائي للقناة التالية",
                     "disable_next_channel_sub", "يمنع الانتقال إلى القناة التالية عند السحب لأسفل القناة",
                     "local_premium", "تيليجرام بريميوم محلي",
-                    "local_premium_sub", "يفتح الترجمة التلقائية الأصلية للمحادثات والأيقونات والميزات المحلية (يتطلب إعادة التشغيل)"
+                    "local_premium_sub", "يفتح الترجمة التلقائية الأصلية للمحادثات والأيقونات والميزات المحلية (يتطلب إعادة التشغيل)",
+                    "forward_no_author", "إعادة توجيه بدون اسم المرسل",
+                    "forward_no_author_sub", "يخفي اسم المرسل تلقائياً عند إعادة توجيه الرسائل",
+                    "rear_camera_video_notes", "الكاميرا الخلفية لرسائل الفيديو",
+                    "rear_camera_video_notes_sub", "يبدأ تسجيل رسائل الفيديو الدائرية بالكاميرا الخلفية مع إمكانية التبديل",
+                    "original_filename", "حفظ المستندات بالاسم الأصلي",
+                    "original_filename_sub", "يستخدم اسم الملف الأصلي بدلاً من المعرف الرقمي لتيليجرام",
+                    "voice_in_full_player", "الرسائل الصوتية في المشغل الكامل",
+                    "voice_in_full_player_sub", "يفتح مشغل الصوت الكامل عند الضغط على شريط الرسالة الصوتية",
+                    "faster_downloads", "تسريع التنزيلات (512 كيلوبايت x 8)",
+                    "faster_downloads_sub", "يرفع حجم الجزء إلى 512 كيلوبايت وعدد الاتصالات المتوازية إلى 8"
                 );
             case "fa":
                 return putAll(
@@ -986,7 +1086,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "غیرفعال کردن رفتن خودکار به کانال بعدی",
                     "disable_next_channel_sub", "از پرش به کانال بعدی هنگام کشیدن به بالا در انتهای کانال جلوگیری می‌کند",
                     "local_premium", "تلگرام پرمیوم محلی",
-                    "local_premium_sub", "ترجمه خودکار بومی چت‌ها، آیکون‌ها و قابلیت‌های محلی را باز می‌کند (نیاز به راه‌اندازی مجدد)"
+                    "local_premium_sub", "ترجمه خودکار بومی چت‌ها، آیکون‌ها و قابلیت‌های محلی را باز می‌کند (نیاز به راه‌اندازی مجدد)",
+                    "forward_no_author", "فوروارد بدون نام فرستنده",
+                    "forward_no_author_sub", "نام فرستنده را هنگام فوروارد پیام‌ها مخفی می‌کند",
+                    "rear_camera_video_notes", "دوربین پشت برای پیام‌های ویدیویی",
+                    "rear_camera_video_notes_sub", "ضبط ویدیوهای دایره‌ای را با دوربین پشت شروع می‌کند (قابل تغییر)",
+                    "original_filename", "ذخیره فایل‌ها با نام اصلی",
+                    "original_filename_sub", "به‌جای شناسه عددی تلگرام از نام اصلی فایل استفاده می‌کند",
+                    "voice_in_full_player", "ویس‌ها در پخش‌کننده کامل",
+                    "voice_in_full_player_sub", "با لمس نوار ویس، پخش‌کننده کامل صوتی را باز می‌کند",
+                    "faster_downloads", "دانلود سریع‌تر (512 کیلوبایت x 8)",
+                    "faster_downloads_sub", "اندازه قطعه دانلود را به 512 کیلوبایت و اتصالات هم‌زمان را به 8 افزایش می‌دهد"
                 );
             case "hi":
                 return putAll(
@@ -1072,7 +1182,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "अगले चैनल पर ऑटो-जंप बंद करें",
                     "disable_next_channel_sub", "चैनल के नीचे से ऊपर खींचने पर अगले चैनल पर जाना रोकता है",
                     "local_premium", "लोकल Telegram Premium",
-                    "local_premium_sub", "नेटिव चैट ऑटो-अनुवाद, ऐप आइकन और लोकल विकल्प अनलॉक करता है (रीस्टार्ट ज़रूरी)"
+                    "local_premium_sub", "नेटिव चैट ऑटो-अनुवाद, ऐप आइकन और लोकल विकल्प अनलॉक करता है (रीस्टार्ट ज़रूरी)",
+                    "forward_no_author", "बिना लेखक के फॉरवर्ड करें",
+                    "forward_no_author_sub", "मैसेज फॉरवर्ड करते समय भेजने वाले का नाम छिपाता है",
+                    "rear_camera_video_notes", "वीडियो नोट्स के लिए रियर कैमरा",
+                    "rear_camera_video_notes_sub", "गोल वीडियो मैसेज की रिकॉर्डिंग रियर कैमरे से शुरू करता है",
+                    "original_filename", "दस्तावेज़ मूल नाम से सहेजें",
+                    "original_filename_sub", "Telegram संख्यात्मक ID के बजाय मूल फ़ाइल नाम का उपयोग करता है",
+                    "voice_in_full_player", "पूर्ण प्लेयर में वॉइस मैसेज",
+                    "voice_in_full_player_sub", "वॉइस बार पर टैप करने पर पूर्ण ऑडियो प्लेयर खोलता है",
+                    "faster_downloads", "तेज़ डाउनलोड (512 KB x 8)",
+                    "faster_downloads_sub", "डाउनलोड ब्लॉक आकार को 512 KB और समानांतर कनेक्शन को 8 करता है"
                 );
             case "zh":
                 return putAll(
@@ -1158,7 +1278,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "禁用自动跳转下一个频道",
                     "disable_next_channel_sub", "阻止在频道底部上拉时切换到下一个频道",
                     "local_premium", "本地 Telegram Premium",
-                    "local_premium_sub", "解锁原生整聊自动翻译、应用图标和本地功能（需要重启）"
+                    "local_premium_sub", "解锁原生整聊自动翻译、应用图标和本地功能（需要重启）",
+                    "forward_no_author", "无来源转发",
+                    "forward_no_author_sub", "转发消息时自动隐藏原作者名称",
+                    "rear_camera_video_notes", "视频消息默认使用后置摄像头",
+                    "rear_camera_video_notes_sub", "录制圆形视频消息时默认开启后置摄像头（可随时切换）",
+                    "original_filename", "以原始文件名保存文档",
+                    "original_filename_sub", "使用文档原始文件名而不是 Telegram 数字 ID",
+                    "voice_in_full_player", "在完整播放器中打开语音",
+                    "voice_in_full_player_sub", "点击顶部语音播放栏时打开完整音频播放器",
+                    "faster_downloads", "下载加速 (512 KB x 8)",
+                    "faster_downloads_sub", "将下载分块提升至 512 KB 并启用 8 路并行请求"
                 );
             case "ja":
                 return putAll(
@@ -1244,7 +1374,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "次のチャンネルへの自動移動を無効化",
                     "disable_next_channel_sub", "チャンネル最下部で引き上げても次のチャンネルへ移動しません",
                     "local_premium", "ローカル Telegram Premium",
-                    "local_premium_sub", "ネイティブのチャット自動翻訳、アプリアイコン、ローカル機能を有効化（再起動が必要）"
+                    "local_premium_sub", "ネイティブのチャット自動翻訳、アプリアイコン、ローカル機能を有効化（再起動が必要）",
+                    "forward_no_author", "送信者名なしで転送",
+                    "forward_no_author_sub", "メッセージ転送時に元の送信者名を自動で非表示にします",
+                    "rear_camera_video_notes", "ビデオメッセージで背面カメラを使用",
+                    "rear_camera_video_notes_sub", "丸型ビデオメッセージの録画を背面カメラで開始します（切替可）",
+                    "original_filename", "ドキュメントを元のファイル名で保存",
+                    "original_filename_sub", "Telegramの数値IDではなく元のファイル名を使用します",
+                    "voice_in_full_player", "ボイスメッセージをフルプレーヤーで開く",
+                    "voice_in_full_player_sub", "上部バーをタップするとフル画面のオーディオプレーヤーを開きます",
+                    "faster_downloads", "ダウンロード高速化 (512 KB x 8)",
+                    "faster_downloads_sub", "チャンクサイズを512 KB、並列リクエスト数を8に引き上げます"
                 );
             case "ko":
                 return putAll(
@@ -1330,7 +1470,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "다음 채널 자동 이동 비활성화",
                     "disable_next_channel_sub", "채널 맨 아래에서 끌어올려도 다음 채널로 넘어가지 않습니다",
                     "local_premium", "로컬 Telegram Premium",
-                    "local_premium_sub", "네이티브 채팅 자동 번역, 앱 아이콘 및 로컬 기능을 잠금 해제합니다 (재시작 필요)"
+                    "local_premium_sub", "네이티브 채팅 자동 번역, 앱 아이콘 및 로컬 기능을 잠금 해제합니다 (재시작 필요)",
+                    "forward_no_author", "작성자 없이 전달",
+                    "forward_no_author_sub", "메시지 전달 시 보낸 사람 이름을 자동으로 숨깁니다",
+                    "rear_camera_video_notes", "비디오 메시지 후면 카메라 사용",
+                    "rear_camera_video_notes_sub", "원형 비디오 메시지 녹화를 후면 카메라로 시작합니다 (전환 가능)",
+                    "original_filename", "원본 파일명으로 문서 저장",
+                    "original_filename_sub", "Telegram 숫자 ID 대신 원본 파일 이름을 사용합니다",
+                    "voice_in_full_player", "전체 플레이어에서 음성 메시지 열기",
+                    "voice_in_full_player_sub", "음성 메시지 바를 누르면 전체 오디오 플레이어를 엽니다",
+                    "faster_downloads", "다운로드 가속 (512 KB x 8)",
+                    "faster_downloads_sub", "다운로드 청크 크기를 512 KB, 병렬 요청을 8개로 늘립니다"
                 );
             case "id":
                 return putAll(
@@ -1416,7 +1566,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Nonaktifkan lompat ke saluran berikutnya",
                     "disable_next_channel_sub", "Menghentikan perpindahan ke saluran berikutnya saat menarik di bagian bawah",
                     "local_premium", "Telegram Premium lokal",
-                    "local_premium_sub", "Membuka terjemahan otomatis chat bawaan, ikon aplikasi, dan fitur lokal (perlu mulai ulang)"
+                    "local_premium_sub", "Membuka terjemahan otomatis chat bawaan, ikon aplikasi, dan fitur lokal (perlu mulai ulang)",
+                    "forward_no_author", "Teruskan tanpa pengirim",
+                    "forward_no_author_sub", "Menyembunyikan nama pengirim saat meneruskan pesan",
+                    "rear_camera_video_notes", "Kamera belakang untuk pesan video",
+                    "rear_camera_video_notes_sub", "Memulai rekaman video bulat dengan kamera belakang (bisa diganti)",
+                    "original_filename", "Simpan dokumen dengan nama asli",
+                    "original_filename_sub", "Menggunakan nama file asli alih-alih ID angka Telegram",
+                    "voice_in_full_player", "Pesan suara di pemutar penuh",
+                    "voice_in_full_player_sub", "Membuka pemutar audio penuh saat mengetuk bilah pesan suara",
+                    "faster_downloads", "Unduhan lebih cepat (512 KB x 8)",
+                    "faster_downloads_sub", "Meningkatkan ukuran blok ke 512 KB dan 8 koneksi paralel"
                 );
             case "vi":
                 return putAll(
@@ -1502,7 +1662,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Tắt tự chuyển sang kênh tiếp theo",
                     "disable_next_channel_sub", "Ngăn chuyển sang kênh tiếp theo khi kéo lên ở cuối kênh",
                     "local_premium", "Telegram Premium cục bộ",
-                    "local_premium_sub", "Mở khóa tự động dịch trò chuyện gốc, biểu tượng ứng dụng và tính năng cục bộ (cần khởi động lại)"
+                    "local_premium_sub", "Mở khóa tự động dịch trò chuyện gốc, biểu tượng ứng dụng và tính năng cục bộ (cần khởi động lại)",
+                    "forward_no_author", "Chuyển tiếp không kèm tác giả",
+                    "forward_no_author_sub", "Ẩn tên người gửi khi chuyển tiếp tin nhắn",
+                    "rear_camera_video_notes", "Camera sau cho tin nhắn video",
+                    "rear_camera_video_notes_sub", "Bắt đầu quay video tròn bằng camera sau (có thể đổi)",
+                    "original_filename", "Lưu tài liệu với tên tệp gốc",
+                    "original_filename_sub", "Dùng tên tệp gốc thay vì ID số của Telegram",
+                    "voice_in_full_player", "Tin nhắn thoại trong trình phát đầy đủ",
+                    "voice_in_full_player_sub", "Mở trình phát âm thanh đầy đủ khi chạm vào thanh tin nhắn thoại",
+                    "faster_downloads", "Tăng tốc tải xuống (512 KB x 8)",
+                    "faster_downloads_sub", "Tăng kích thước khối tải lên 512 KB và 8 luồng song song"
                 );
             case "nl":
                 return putAll(
@@ -1588,7 +1758,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Automatisch naar volgend kanaal uitschakelen",
                     "disable_next_channel_sub", "Voorkomt overschakelen naar het volgende kanaal door onderaan omhoog te trekken",
                     "local_premium", "Lokale Telegram Premium",
-                    "local_premium_sub", "Ontgrendelt native automatische chatvertaling, pictogrammen en lokale opties (herstart vereist)"
+                    "local_premium_sub", "Ontgrendelt native automatische chatvertaling, pictogrammen en lokale opties (herstart vereist)",
+                    "forward_no_author", "Doorsturen zonder afzender",
+                    "forward_no_author_sub", "Verbergt de naam van de afzender bij het doorsturen van berichten",
+                    "rear_camera_video_notes", "Achtercamera voor videoberichten",
+                    "rear_camera_video_notes_sub", "Start ronde videoberichten met de achtercamera (wisselbaar)",
+                    "original_filename", "Documenten met originele bestandsnaam",
+                    "original_filename_sub", "Gebruikt de originele bestandsnaam in plaats van de numerieke Telegram-ID",
+                    "voice_in_full_player", "Spraakberichten in volledige speler",
+                    "voice_in_full_player_sub", "Opent de volledige audiospeler bij tikken op de spraakbalk",
+                    "faster_downloads", "Snellere downloads (512 KB x 8)",
+                    "faster_downloads_sub", "Verhoogt de downloadblokgrootte naar 512 KB en 8 parallelle verbindingen"
                 );
             case "sw":
                 return putAll(
@@ -1674,7 +1854,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Zima kuruka hadi chaneli inayofuata",
                     "disable_next_channel_sub", "Huzuia kuhamia chaneli inayofuata unapovuta juu chini ya chaneli",
                     "local_premium", "Telegram Premium ya ndani",
-                    "local_premium_sub", "Hufungua tafsiri ya kiotomatiki ya gumzo, aikoni za programu na chaguo za ndani (kuanzisha upya kunahitajika)"
+                    "local_premium_sub", "Hufungua tafsiri ya kiotomatiki ya gumzo, aikoni za programu na chaguo za ndani (kuanzisha upya kunahitajika)",
+                    "forward_no_author", "Sambaza bila jina la mtumaji",
+                    "forward_no_author_sub", "Huficha jina la mtumaji unaposambaza ujumbe",
+                    "rear_camera_video_notes", "Kamera ya nyuma kwa ujumbe wa video",
+                    "rear_camera_video_notes_sub", "Huanza kurekodi video za duara kwa kamera ya nyuma (inaweza kubadilishwa)",
+                    "original_filename", "Hifadhi hati kwa jina asili",
+                    "original_filename_sub", "Hutumia jina asili la faili badala ya nambari ya ID ya Telegram",
+                    "voice_in_full_player", "Ujumbe wa sauti katika kichezaji kamili",
+                    "voice_in_full_player_sub", "Hufungua kichezaji kamili cha sauti unapogusa upau wa sauti",
+                    "faster_downloads", "Upakuaji wa haraka (512 KB x 8)",
+                    "faster_downloads_sub", "Huongeza ukubwa wa kipande hadi 512 KB na miunganisho 8 sambamba"
                 );
             case "en":
             default:
@@ -1761,7 +1951,17 @@ public final class VortexGramLocales {
                     "disable_next_channel", "Disable auto-jump to next channel",
                     "disable_next_channel_sub", "Stops pulling up at the bottom of a channel from jumping to the next one",
                     "local_premium", "Local Telegram Premium",
-                    "local_premium_sub", "Unlocks native whole-chat auto-translation, Premium app icons, and local UI options (restart required)"
+                    "local_premium_sub", "Unlocks native whole-chat auto-translation, Premium app icons, and local UI options (restart required)",
+                    "forward_no_author", "Forward without author",
+                    "forward_no_author_sub", "Hides the original sender name when forwarding messages",
+                    "rear_camera_video_notes", "Rear camera for video notes",
+                    "rear_camera_video_notes_sub", "Starts round video recording with the rear camera (still switchable)",
+                    "original_filename", "Save documents with original filename",
+                    "original_filename_sub", "Uses the original document name instead of Telegram numeric IDs",
+                    "voice_in_full_player", "Voice messages in full music player",
+                    "voice_in_full_player_sub", "Opens the full audio player when tapping the voice message bar",
+                    "faster_downloads", "Faster downloads (512 KB x 8)",
+                    "faster_downloads_sub", "Increases download chunk size to 512 KB with 8 concurrent requests"
                 );
         }
     }

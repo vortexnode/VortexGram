@@ -25,6 +25,11 @@ public final class VortexGramPrefs {
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
     public static final String KEY_LOCAL_PREMIUM = "vg_local_premium";
+    public static final String KEY_FORWARD_NO_AUTHOR = "vg_forward_no_author";
+    public static final String KEY_REAR_CAMERA_VIDEO_NOTES = "vg_rear_camera_video_notes";
+    public static final String KEY_ORIGINAL_FILENAME = "vg_original_filename";
+    public static final String KEY_VOICE_IN_FULL_PLAYER = "vg_voice_in_full_player";
+    public static final String KEY_FASTER_DOWNLOADS = "vg_faster_downloads";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -42,6 +47,8 @@ public final class VortexGramPrefs {
     public static final String FEATURE_AMOLED = "feat_amoled_012";
     public static final String FEATURE_SWIPE_NEXT = "feat_swipe_next_012";
     public static final String FEATURE_LOCAL_PREMIUM = "feat_local_premium_014";
+    public static final String FEATURE_FORWARD_NO_AUTHOR = "feat_forward_no_author_015";
+    public static final String FEATURE_MEDIA_BLOCK3 = "feat_media_block3_015";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -54,7 +61,9 @@ public final class VortexGramPrefs {
         FEATURE_CHAT_ERGONOMICS,
         FEATURE_AMOLED,
         FEATURE_SWIPE_NEXT,
-        FEATURE_LOCAL_PREMIUM
+        FEATURE_LOCAL_PREMIUM,
+        FEATURE_FORWARD_NO_AUTHOR,
+        FEATURE_MEDIA_BLOCK3
     };
 
     private static volatile Context appContext;
@@ -191,6 +200,41 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_LOCAL_PREMIUM, v).apply();
     }
 
+    public static boolean isForwardNoAuthor(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_FORWARD_NO_AUTHOR, false);
+    }
+    public static void setForwardNoAuthor(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_FORWARD_NO_AUTHOR, v).apply();
+    }
+
+    public static boolean isRearCameraVideoNotes(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_REAR_CAMERA_VIDEO_NOTES, false);
+    }
+    public static void setRearCameraVideoNotes(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_REAR_CAMERA_VIDEO_NOTES, v).apply();
+    }
+
+    public static boolean isOriginalFilename(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ORIGINAL_FILENAME, false);
+    }
+    public static void setOriginalFilename(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_ORIGINAL_FILENAME, v).apply();
+    }
+
+    public static boolean isVoiceInFullPlayer(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_VOICE_IN_FULL_PLAYER, false);
+    }
+    public static void setVoiceInFullPlayer(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_VOICE_IN_FULL_PLAYER, v).apply();
+    }
+
+    public static boolean isFasterDownloads(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_FASTER_DOWNLOADS, false);
+    }
+    public static void setFasterDownloads(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_FASTER_DOWNLOADS, v).apply();
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -256,7 +300,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test14";
+        cachedVersion = "0.1.0-test15";
         return cachedVersion;
     }
 

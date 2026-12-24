@@ -777,5 +777,101 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) {}
     }
 
+
+    public static boolean isForwardNoAuthor() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isForwardNoAuthor(ctx);
+            if (enabled) VortexGramLogManager.recordForwardNoAuthorActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean isRearCameraVideoNotes() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isRearCameraVideoNotes(ctx);
+            if (enabled) VortexGramLogManager.recordRearCameraActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean isOriginalFilename() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            return ctx != null && VortexGramPrefs.isOriginalFilename(ctx);
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static String resolveOriginalDocumentFileName(Object document, String rawName) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isOriginalFilename(ctx)) return null;
+            if (document == null || rawName == null) return null;
+            String name = rawName.trim();
+            if (name.isEmpty() || name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.contains("..")) {
+                return null;
+            }
+            if (name.indexOf('.') <= 0 || name.endsWith(".")) {
+                return null;
+            }
+            // Skip stickers, animated GIFs, custom emojis, voice notes, and round videos to avoid cache collisions
+            Field attrsField = document.getClass().getField("attributes");
+            Object attrsObj = attrsField.get(document);
+            if (attrsObj instanceof java.util.List) {
+                java.util.List<?> attrs = (java.util.List<?>) attrsObj;
+                for (int i = 0; i < attrs.size(); i++) {
+                    Object attr = attrs.get(i);
+                    if (attr == null) continue;
+                    String cn = attr.getClass().getName();
+                    if (cn.contains("DocumentAttributeSticker")
+                        || cn.contains("documentAttributeSticker")
+                        || cn.contains("documentAttributeAnimated")
+                        || cn.contains("documentAttributeCustomEmoji")) {
+                        return null;
+                    }
+                    if (cn.contains("documentAttributeAudio")) {
+                        try {
+                            if (attr.getClass().getField("voice").getBoolean(attr)) return null;
+                        } catch (Throwable ignored) {}
+                    }
+                    if (cn.contains("documentAttributeVideo")) {
+                        try {
+                            if (attr.getClass().getField("round_message").getBoolean(attr)) return null;
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            if (name.length() > 120) {
+                int dot = name.lastIndexOf('.');
+                String ext = dot > 0 ? name.substring(dot) : "";
+                int maxBase = Math.max(1, 120 - ext.length());
+                name = name.substring(0, Math.min(dot > 0 ? dot : name.length(), maxBase)) + ext;
+            }
+            VortexGramLogManager.recordOriginalFilenameActive(ctx);
+            return name;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static boolean isVoiceInFullPlayer() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isVoiceInFullPlayer(ctx);
+            if (enabled) VortexGramLogManager.recordVoiceFullPlayerActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean isFasterDownloads() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isFasterDownloads(ctx);
+            if (enabled) VortexGramLogManager.recordFasterDownloadsActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
     public static void onProfileResume(Object profileActivity) {}
 }

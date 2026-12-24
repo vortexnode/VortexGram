@@ -36,11 +36,7 @@ private val vortexGramResourcePatch = resourcePatch(
     compatibleWith(TELEGRAM_COMPAT)
 
     execute {
-        val metaText = javaClass.classLoader
-            ?.getResourceAsStream("vortexgram_build_meta.properties")
-            ?.bufferedReader(Charsets.UTF_8)
-            ?.use { it.readText() }
-            ?: "version=0.1.0-test13\n"
+        val metaText = "version=$VORTEXGRAM_BUILD_VERSION\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -945,5 +941,408 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
         }
+
+        // 17. Privacy: Forward without author (TLRPC$TL_messages_forwardMessages.serializeToStream -> drop_author = true)
+        var fwdReqType: String? = null
+        classDefForEach { cls ->
+            if (cls.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_forwardMessages;") {
+                fwdReqType = cls.type
+            }
+        }
+        if (fwdReqType != null) {
+            mutableClassDefBy(fwdReqType!!).methods.firstOrNull {
+                it.name == "serializeToStream" &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Lorg/telegram/tgnet/OutputSerializedData;" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->isForwardNoAuthor()Z
+                move-result v0
+                if-eqz v0, :vg_keep_fwd_author
+                const/4 v0, 0x1
+                iput-boolean v0, p0, Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_forwardMessages;->drop_author:Z
+                :vg_keep_fwd_author
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 18. Media: Rear camera for video notes (Camera2 round-video recorder initial facing FRONT -> BACK)
+        var facingEnumType: String? = null
+        var backEnumFieldName: String? = null
+        classDefForEach { cls ->
+            if (facingEnumType != null || cls.superclass != "Ljava/lang/Enum;") return@classDefForEach
+            val clinit = cls.methods.firstOrNull { it.name == "<clinit>" } ?: return@classDefForEach
+            val insns = clinit.implementation?.instructions?.toList() ?: return@classDefForEach
+            var hasFront = false
+            var backStrIdx = -1
+            for (i in insns.indices) {
+                val ref = (insns[i] as? ReferenceInstruction)?.reference
+                if (ref is StringReference) {
+                    if (ref.string == "FRONT") hasFront = true
+                    if (ref.string == "BACK") backStrIdx = i
+                }
+            }
+            if (hasFront && backStrIdx >= 0) {
+                for (i in (backStrIdx + 1) until minOf(insns.size, backStrIdx + 8)) {
+                    val ref = (insns[i] as? ReferenceInstruction)?.reference
+                    if (insns[i].opcode == Opcode.SPUT_OBJECT && ref is FieldReference && ref.definingClass == cls.type && ref.type == cls.type) {
+                        facingEnumType = cls.type
+                        backEnumFieldName = ref.name
+                        break
+                    }
+                }
+            }
+        }
+        if (facingEnumType != null && backEnumFieldName != null) {
+            var recorderType: String? = null
+            var recorderFacingField: String? = null
+            classDefForEach { cls ->
+                if (recorderType != null) return@classDefForEach
+                val initMethod = cls.methods.firstOrNull { it.name == "<init>" && it.parameters.size == 1 } ?: return@classDefForEach
+                val insns = initMethod.implementation?.instructions?.toList() ?: return@classDefForEach
+                val isRoundRecorder = insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is StringReference && ref.string.contains("maxDurationMs=60000")
+                }
+                if (!isRoundRecorder) return@classDefForEach
+                val facingPut = insns.firstOrNull { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    insn.opcode == Opcode.IPUT_OBJECT && ref is FieldReference && ref.definingClass == cls.type && ref.type == facingEnumType
+                }
+                if (facingPut != null) {
+                    recorderType = cls.type
+                    recorderFacingField = ((facingPut as ReferenceInstruction).reference as FieldReference).name
+                }
+            }
+            if (recorderType != null && recorderFacingField != null) {
+                val initMethod = mutableClassDefBy(recorderType!!).methods.firstOrNull { it.name == "<init>" && it.parameters.size == 1 }
+                val insns = initMethod?.implementation?.instructions?.toList()
+                if (initMethod != null && insns != null) {
+                    val putIdx = insns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        insn.opcode == Opcode.IPUT_OBJECT && ref is FieldReference && ref.definingClass == recorderType && ref.name == recorderFacingField
+                    }
+                    if (putIdx >= 0) {
+                        val reg = (insns[putIdx] as TwoRegisterInstruction).registerA
+                        if (reg in 0..15) {
+                            initMethod.addInstructions(
+                                putIdx + 1,
+                                """
+                                invoke-static {}, $HOOKS_CLASS->isRearCameraVideoNotes()Z
+                                move-result v$reg
+                                if-eqz v$reg, :vg_keep_cam_facing
+                                sget-object v$reg, $facingEnumType->$backEnumFieldName:$facingEnumType
+                                iput-object v$reg, p0, $recorderType->$recorderFacingField:$facingEnumType
+                                :vg_keep_cam_facing
+                                iget-object v$reg, p0, $recorderType->$recorderFacingField:$facingEnumType
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 19. Media: Save documents with original filename (FileLoader.getAttachFileName(String, TLObject))
+        var fileLoaderType: String? = null
+        var attachFileNameMethod: String? = null
+        var docFileNameMethod: String? = null
+        classDefForEach { cls ->
+            if (fileLoaderType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                if (method.parameters.size != 2 ||
+                    method.parameters[0].type != "Ljava/lang/String;" ||
+                    method.parameters[1].type != "Lorg/telegram/tgnet/TLObject;" ||
+                    method.returnType != "Ljava/lang/String;"
+                ) {
+                    return@firstOrNull false
+                }
+                val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                val hasDocCheck = insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    insn.opcode == Opcode.INSTANCE_OF && ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}Document;"
+                }
+                val hasDcId = insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is FieldReference && ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Document;" && ref.name == "dc_id"
+                }
+                hasDocCheck && hasDcId
+            } ?: return@classDefForEach
+            val insns = m.implementation?.instructions?.toList() ?: return@classDefForEach
+            val docNameCall = insns.firstOrNull { insn ->
+                val ref = (insn as? ReferenceInstruction)?.reference
+                insn.opcode == Opcode.INVOKE_STATIC &&
+                    ref is MethodReference &&
+                    ref.definingClass == cls.type &&
+                    ref.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC${'$'}Document;") &&
+                    ref.returnType == "Ljava/lang/String;"
+            } ?: return@classDefForEach
+            fileLoaderType = cls.type
+            attachFileNameMethod = m.name
+            docFileNameMethod = ((docNameCall as ReferenceInstruction).reference as MethodReference).name
+        }
+        if (fileLoaderType != null && attachFileNameMethod != null && docFileNameMethod != null) {
+            mutableClassDefBy(fileLoaderType!!).methods.firstOrNull {
+                it.name == attachFileNameMethod &&
+                    it.parameters.size == 2 &&
+                    it.parameters[0].type == "Ljava/lang/String;" &&
+                    it.parameters[1].type == "Lorg/telegram/tgnet/TLObject;" &&
+                    it.returnType == "Ljava/lang/String;"
+            }?.addInstructions(
+                0,
+                """
+                instance-of v0, p1, Lorg/telegram/tgnet/TLRPC${'$'}Document;
+                if-eqz v0, :vg_orig_fn_skip
+                invoke-static {}, $HOOKS_CLASS->isOriginalFilename()Z
+                move-result v0
+                if-eqz v0, :vg_orig_fn_skip
+                move-object v0, p1
+                check-cast v0, Lorg/telegram/tgnet/TLRPC${'$'}Document;
+                invoke-static {v0}, $fileLoaderType->$docFileNameMethod(Lorg/telegram/tgnet/TLRPC${'$'}Document;)Ljava/lang/String;
+                move-result-object v1
+                invoke-static {v0, v1}, $HOOKS_CLASS->resolveOriginalDocumentFileName(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;
+                move-result-object v0
+                if-eqz v0, :vg_orig_fn_skip
+                return-object v0
+                :vg_orig_fn_skip
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 20. Media: Voice messages in full music player (FragmentContextView click listener + AudioPlayerAlert)
+        var ctxClickType: String? = null
+        var msgObjType: String? = null
+        var isMusicMethodName: String? = null
+        var audioAlertType: String? = null
+        classDefForEach { cls ->
+            if (ctxClickType != null) return@classDefForEach
+            if (!cls.interfaces.contains("Landroid/view/View${'$'}OnClickListener;")) return@classDefForEach
+            val hasCtxField = cls.fields.any { it.type == "Lorg/telegram/ui/Components/FragmentContextView;" }
+            if (!hasCtxField) return@classDefForEach
+            val onClick = cls.methods.firstOrNull {
+                it.name == "onClick" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/view/View;"
+            } ?: return@classDefForEach
+            val insns = onClick.implementation?.instructions?.toList() ?: return@classDefForEach
+            for (i in 0 until insns.size - 10) {
+                val ref = (insns[i] as? ReferenceInstruction)?.reference
+                if (insns[i].opcode == Opcode.INVOKE_VIRTUAL &&
+                    ref is MethodReference &&
+                    ref.parameterTypes.isEmpty() &&
+                    ref.returnType == "Z" &&
+                    insns[i + 1].opcode == Opcode.MOVE_RESULT &&
+                    insns[i + 2].opcode == Opcode.IF_EQZ
+                ) {
+                    // Check for LaunchActivity instance-of and AudioPlayerAlert new-instance right after
+                    var foundLaunch = false
+                    var foundAlert: String? = null
+                    for (j in (i + 3) until minOf(insns.size, i + 16)) {
+                        val jRef = (insns[j] as? ReferenceInstruction)?.reference
+                        if (insns[j].opcode == Opcode.INSTANCE_OF && jRef is TypeReference && jRef.type == "Lorg/telegram/ui/LaunchActivity;") {
+                            foundLaunch = true
+                        }
+                        if (foundLaunch && insns[j].opcode == Opcode.NEW_INSTANCE && jRef is TypeReference) {
+                            foundAlert = jRef.type
+                            break
+                        }
+                    }
+                    if (foundLaunch && foundAlert != null) {
+                        ctxClickType = cls.type
+                        msgObjType = ref.definingClass
+                        isMusicMethodName = ref.name
+                        audioAlertType = foundAlert
+                        break
+                    }
+                }
+            }
+        }
+        if (ctxClickType != null && msgObjType != null && isMusicMethodName != null && audioAlertType != null) {
+            // Find MessageObject.isVoice()Z cleanly via TL_documentAttributeAudio.voice
+            var isVoiceMethodName: String? = null
+            classDefForEach { cls ->
+                if (cls.type != msgObjType) return@classDefForEach
+                val isVoiceDoc = cls.methods.firstOrNull { method ->
+                    if (method.parameters.size != 1 || method.parameters[0].type != "Lorg/telegram/tgnet/TLRPC${'$'}Document;" || method.returnType != "Z") {
+                        return@firstOrNull false
+                    }
+                    val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val hasVoiceField = insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is FieldReference && ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}DocumentAttribute;" && ref.name == "voice"
+                    }
+                    val hasXor = insns.any { it.opcode == Opcode.XOR_INT_2ADDR || it.opcode == Opcode.XOR_INT_LIT8 }
+                    hasVoiceField && !hasXor
+                }?.name ?: return@classDefForEach
+                val isVoiceMsg = cls.methods.firstOrNull { method ->
+                    if (method.parameters.size != 1 || method.parameters[0].type != "Lorg/telegram/tgnet/TLRPC${'$'}Message;" || method.returnType != "Z") {
+                        return@firstOrNull false
+                    }
+                    val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference && ref.definingClass == cls.type && ref.name == isVoiceDoc
+                    }
+                }?.name ?: return@classDefForEach
+                isVoiceMethodName = cls.methods.firstOrNull { method ->
+                    if (method.parameters.isNotEmpty() || method.returnType != "Z") return@firstOrNull false
+                    val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    insns.size <= 10 && insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference && ref.definingClass == cls.type && ref.name == isVoiceMsg
+                    }
+                }?.name
+            }
+
+            if (isVoiceMethodName != null) {
+                // 20a. Hook FragmentContextView click listener so tapping a voice bar opens AudioPlayerAlert
+                val onClick = mutableClassDefBy(ctxClickType!!).methods.firstOrNull {
+                    it.name == "onClick" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/view/View;"
+                }
+                val clickInsns = onClick?.implementation?.instructions?.toList()
+                if (onClick != null && clickInsns != null) {
+                    val callIdx = clickInsns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        insn.opcode == Opcode.INVOKE_VIRTUAL &&
+                            ref is MethodReference &&
+                            ref.definingClass == msgObjType &&
+                            ref.name == isMusicMethodName &&
+                            ref.parameterTypes.isEmpty() &&
+                            ref.returnType == "Z"
+                    }
+                    if (callIdx >= 0 && callIdx + 1 < clickInsns.size && clickInsns[callIdx + 1].opcode == Opcode.MOVE_RESULT) {
+                        val objReg = (clickInsns[callIdx] as FiveRegisterInstruction).registerC
+                        val resReg = (clickInsns[callIdx + 1] as OneRegisterInstruction).registerA
+                        if (objReg in 0..15 && resReg in 0..15 && objReg != resReg) {
+                            onClick.addInstructions(
+                                callIdx + 2,
+                                """
+                                if-nez v$resReg, :vg_voice_click_skip
+                                invoke-static {}, $HOOKS_CLASS->isVoiceInFullPlayer()Z
+                                move-result v$resReg
+                                if-eqz v$resReg, :vg_voice_click_skip
+                                invoke-virtual {v$objReg}, $msgObjType->$isVoiceMethodName()Z
+                                move-result v$resReg
+                                :vg_voice_click_skip
+                                nop
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+
+                // 20b. Hook AudioPlayerAlert so it does not auto-dismiss or skip UI updates for voice messages
+                mutableClassDefBy(audioAlertType!!).methods.forEach { method ->
+                    val insns = method.implementation?.instructions?.toList() ?: return@forEach
+                    val targets = mutableListOf<Triple<Int, Int, Int>>() // (insertIdx, objReg, resReg)
+                    for (i in 0 until insns.size - 1) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference
+                        if (insns[i].opcode == Opcode.INVOKE_VIRTUAL &&
+                            ref is MethodReference &&
+                            ref.definingClass == msgObjType &&
+                            ref.name == isMusicMethodName &&
+                            ref.parameterTypes.isEmpty() &&
+                            ref.returnType == "Z" &&
+                            insns[i + 1].opcode == Opcode.MOVE_RESULT
+                        ) {
+                            val objReg = (insns[i] as FiveRegisterInstruction).registerC
+                            val resReg = (insns[i + 1] as OneRegisterInstruction).registerA
+                            if (resReg in 0..15) {
+                                targets.add(Triple(i + 2, objReg, resReg))
+                            }
+                        }
+                    }
+                    for ((insertIdx, objReg, resReg) in targets.asReversed()) {
+                        val lbl = ":vg_voice_alert_$insertIdx"
+                        if (objReg in 0..15 && objReg != resReg) {
+                            method.addInstructions(
+                                insertIdx,
+                                """
+                                if-nez v$resReg, $lbl
+                                invoke-static {}, $HOOKS_CLASS->isVoiceInFullPlayer()Z
+                                move-result v$resReg
+                                if-eqz v$resReg, $lbl
+                                invoke-virtual {v$objReg}, $msgObjType->$isVoiceMethodName()Z
+                                move-result v$resReg
+                                $lbl
+                                nop
+                                """.trimIndent(),
+                            )
+                        } else {
+                            method.addInstructions(
+                                insertIdx,
+                                """
+                                if-nez v$resReg, $lbl
+                                invoke-static {}, $HOOKS_CLASS->isVoiceInFullPlayer()Z
+                                move-result v$resReg
+                                $lbl
+                                nop
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 21. Media: Faster downloads 512 KB x 8 (FileLoadOperation.updateParams)
+        var fileLoadOpType: String? = null
+        var updateParamsMethodName: String? = null
+        classDefForEach { cls ->
+            if (fileLoadOpType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                if (method.parameters.isNotEmpty() || method.returnType != "V") return@firstOrNull false
+                val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                var has128k = false
+                var has512k = false
+                var has2000m = false
+                for (insn in insns) {
+                    if (insn is WideLiteralInstruction) {
+                        when (insn.wideLiteral) {
+                            0x20000L -> has128k = true
+                            0x80000L -> has512k = true
+                            0x7d000000L -> has2000m = true
+                        }
+                    }
+                }
+                has128k && has512k && has2000m
+            }
+            if (m != null) {
+                fileLoadOpType = cls.type
+                updateParamsMethodName = m.name
+            }
+        }
+        if (fileLoadOpType != null && updateParamsMethodName != null) {
+            val updMethod = mutableClassDefBy(fileLoadOpType!!).methods.firstOrNull {
+                it.name == updateParamsMethodName && it.parameters.isEmpty() && it.returnType == "V"
+            }
+            val insns = updMethod?.implementation?.instructions?.toList()
+            if (updMethod != null && insns != null) {
+                val idx512k = insns.indexOfFirst { it is WideLiteralInstruction && it.wideLiteral == 0x80000L }
+                if (idx512k > 2) {
+                    for (i in (idx512k - 1) downTo maxOf(1, idx512k - 10)) {
+                        if (insns[i].opcode == Opcode.IF_EQZ && insns[i - 1].opcode == Opcode.IGET_BOOLEAN) {
+                            val reg = (insns[i] as OneRegisterInstruction).registerA
+                            if (reg in 0..15) {
+                                updMethod.addInstructions(
+                                    i,
+                                    """
+                                    if-nez v$reg, :vg_fast_dl_skip
+                                    invoke-static {}, $HOOKS_CLASS->isFasterDownloads()Z
+                                    move-result v$reg
+                                    :vg_fast_dl_skip
+                                    nop
+                                    """.trimIndent(),
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
     }
 }

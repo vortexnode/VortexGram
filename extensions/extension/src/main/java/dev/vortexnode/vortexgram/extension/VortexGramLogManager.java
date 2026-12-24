@@ -62,6 +62,11 @@ public final class VortexGramLogManager {
     private static volatile boolean disableChatSwipeLogged = false;
     private static volatile boolean disableNextChannelLogged = false;
     private static volatile boolean localPremiumLogged = false;
+    private static volatile boolean forwardNoAuthorLogged = false;
+    private static volatile boolean rearCameraLogged = false;
+    private static volatile boolean originalFilenameLogged = false;
+    private static volatile boolean voiceFullPlayerLogged = false;
+    private static volatile boolean fasterDownloadsLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -190,6 +195,41 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordForwardNoAuthorActive(Context ctx) {
+        if (!forwardNoAuthorLogged) {
+            forwardNoAuthorLogged = true;
+            i(ctx, "Forward without author hook active");
+        }
+    }
+
+    public static void recordRearCameraActive(Context ctx) {
+        if (!rearCameraLogged) {
+            rearCameraLogged = true;
+            i(ctx, "Rear camera for video notes hook active");
+        }
+    }
+
+    public static void recordOriginalFilenameActive(Context ctx) {
+        if (!originalFilenameLogged) {
+            originalFilenameLogged = true;
+            i(ctx, "Original document filename hook active");
+        }
+    }
+
+    public static void recordVoiceFullPlayerActive(Context ctx) {
+        if (!voiceFullPlayerLogged) {
+            voiceFullPlayerLogged = true;
+            i(ctx, "Voice in full player hook active");
+        }
+    }
+
+    public static void recordFasterDownloadsActive(Context ctx) {
+        if (!fasterDownloadsLogged) {
+            fasterDownloadsLogged = true;
+            i(ctx, "Faster downloads (512 KB x 8) hook active");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -203,6 +243,11 @@ public final class VortexGramLogManager {
             + " | amoled=" + VortexGramPrefs.isAmoledBlack(ctx)
             + " | disable_chat_swipe=" + VortexGramPrefs.isDisableChatSwipe(ctx)
             + " | disable_next_channel=" + VortexGramPrefs.isDisableNextChannel(ctx)
+            + " | forward_no_author=" + VortexGramPrefs.isForwardNoAuthor(ctx)
+            + " | rear_camera_video_notes=" + VortexGramPrefs.isRearCameraVideoNotes(ctx)
+            + " | original_filename=" + VortexGramPrefs.isOriginalFilename(ctx)
+            + " | voice_in_full_player=" + VortexGramPrefs.isVoiceInFullPlayer(ctx)
+            + " | faster_downloads=" + VortexGramPrefs.isFasterDownloads(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
