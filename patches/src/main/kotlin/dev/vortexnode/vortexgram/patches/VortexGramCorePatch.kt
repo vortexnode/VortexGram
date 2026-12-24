@@ -35,7 +35,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test7\n"
+            ?: "version=0.1.0-test8\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()

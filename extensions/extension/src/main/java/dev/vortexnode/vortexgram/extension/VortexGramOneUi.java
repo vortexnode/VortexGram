@@ -6,6 +6,8 @@ import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -13,6 +15,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -554,15 +560,11 @@ public final class VortexGramOneUi {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView tvTitle = new TextView(ctx);
-        tvTitle.setText(title);
+        tvTitle.setText(titleWithOptionalDot(title, isNew));
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvTitle.setTextColor(textPrimary(ctx));
-        titleRow.addView(tvTitle);
-        if (isNew) {
-            titleRow.addView(createTealDot(ctx));
-        }
-        textCol.addView(titleRow);
+        textCol.addView(tvTitle);
 
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView tvSub = new TextView(ctx);
@@ -669,5 +671,72 @@ public final class VortexGramOneUi {
         });
         wrap.addView(slider);
         return wrap;
+    }
+
+    /** Fixed-brand Telegram-style rounded squircle badge with subtle gradient (never Material You tinted). */
+    public static class VortexSquircleBadge extends View {
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Path path = new Path();
+        private Shader grad;
+
+        public VortexSquircleBadge(Context ctx) {
+            super(ctx);
+            fgPaint.setColor(Color.WHITE);
+            fgPaint.setStyle(Paint.Style.STROKE);
+            fgPaint.setStrokeCap(Paint.Cap.ROUND);
+            fgPaint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (w > 0 && h > 0) {
+                grad = new LinearGradient(
+                    0f, 0f, w, h,
+                    new int[] { 0xFF28B5FF, 0xFF0088E8 },
+                    null,
+                    Shader.TileMode.CLAMP
+                );
+                bgPaint.setShader(grad);
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float r = dpf(getContext(), 8.5f);
+            rect.set(0f, 0f, w, h);
+            canvas.drawRoundRect(rect, r, r, bgPaint);
+
+            // Clean geometric Vortex 'V' mark inside squircle
+            fgPaint.setStrokeWidth(dpf(getContext(), 2.5f));
+            path.reset();
+            path.moveTo(w * 0.28f, h * 0.30f);
+            path.lineTo(w * 0.50f, h * 0.71f);
+            path.lineTo(w * 0.72f, h * 0.30f);
+            canvas.drawPath(path, fgPaint);
+        }
+    }
+
+    public static View createVortexSquircleIcon(Context ctx, int sizeDp, int marginEndDp) {
+        VortexSquircleBadge badge = new VortexSquircleBadge(ctx);
+        int size = dp(ctx, sizeDp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.setMarginEnd(dp(ctx, marginEndDp));
+        badge.setLayoutParams(lp);
+        return badge;
+    }
+
+    private static CharSequence titleWithOptionalDot(String title, boolean isNew) {
+        if (!isNew) return title;
+        String full = title + "  \u2022";
+        SpannableString ss = new SpannableString(full);
+        int dotIdx = full.length() - 1;
+        ss.setSpan(new ForegroundColorSpan(TEAL_DOT_COLOR), dotIdx, full.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        ss.setSpan(new RelativeSizeSpan(1.25f), dotIdx, full.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return ss;
     }
 }

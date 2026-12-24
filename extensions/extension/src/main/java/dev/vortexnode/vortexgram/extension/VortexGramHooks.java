@@ -13,13 +13,76 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.Locale;
 
 public final class VortexGramHooks {
     private static final String OFFICIAL_CERT_SHA256 = "49C1522548EBACD46CE322B6FD47F6092BB745D0F88082145CAF35E14DCC38E1";
     private static final String CARD_TAG = "vortexgram_native_settings_card";
+
+    private static final String[] UPSELL_KEYWORDS = new String[] {
+        "telegram premium",
+        "telegram stars",
+        "звёзды telegram",
+        "звезды telegram",
+        "зірки telegram",
+        "estrellas de telegram",
+        "estrelas do telegram",
+        "telegram-sterne",
+        "étoiles telegram",
+        "stelle telegram",
+        "gwiazdki telegram",
+        "telegram yıldızları",
+        "نجوم تيليجرام",
+        "ستاره‌های تلگرام",
+        "telegram 星星",
+        "telegram スター",
+        "telegram 별",
+        "bintang telegram",
+        "sao telegram",
+        "telegram-sterren",
+        "nyota za telegram",
+        "telegram business",
+        "telegram для бизнеса",
+        "telegram для бізнесу",
+        "telegram para empresas",
+        "telegram für unternehmen",
+        "telegram pour entreprises",
+        "telegram per aziende",
+        "telegram dla firm",
+        "telegram işletme",
+        "تيليجرام للأعمال",
+        "تلگرام برای کسب‌وکار",
+        "telegram 商业版",
+        "telegram ビジネス",
+        "telegram 비즈니스",
+        "telegram bisnis",
+        "telegram doanh nghiệp",
+        "telegram voor bedrijven",
+        "send a gift",
+        "отправить подарок",
+        "надіслати подарунок",
+        "enviar un regalo",
+        "enviar presente",
+        "geschenk senden",
+        "envoyer un cadeau",
+        "invia un regalo",
+        "wyślij prezent",
+        "hediye gönder",
+        "إرسال هدية",
+        "ارسال هدیه",
+        "उपहार भेजें",
+        "发送礼物",
+        "ギフトを贈る",
+        "선물 보내기",
+        "kirim hadiah",
+        "gửi quà",
+        "cadeau sturen",
+        "tuma zawadi"
+    };
 
     private VortexGramHooks() {}
 
@@ -64,7 +127,7 @@ public final class VortexGramHooks {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             boolean enabled = ctx == null || VortexGramPrefs.isDisableAnalytics(ctx);
-            if (enabled) VortexGramLogManager.recordAnalyticsBlocked("TL_help_saveAppLog");
+            if (enabled) VortexGramLogManager.recordAnalyticsBlocked("saveAppLog");
             return enabled;
         } catch (Throwable ignored) { return true; }
     }
@@ -97,9 +160,7 @@ public final class VortexGramHooks {
     public static boolean isHideUpsellsEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            boolean enabled = ctx != null && VortexGramPrefs.isHideUpsells(ctx);
-            if (enabled) VortexGramLogManager.recordUpsellBlocked("Settings");
-            return enabled;
+            return ctx != null && VortexGramPrefs.isHideUpsells(ctx);
         } catch (Throwable ignored) { return false; }
     }
 
@@ -115,8 +176,9 @@ public final class VortexGramHooks {
     }
 
     /**
-     * Injects a standalone rounded VortexGram card at the top of Telegram's Settings tab (above Account).
-     * Styled and aligned to match Telegram 13.4.6 native settings rows.
+     * Injects a standalone VortexGram card at the top of Telegram's Settings tab (above Account),
+     * aligned with Telegram 13.4.6 native rows and using a fixed-brand Telegram-style squircle icon.
+     * Also removes Premium / Stars / Business / Gift promo items when hide_upsells is enabled.
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static void injectSettingsCard(Object settingsActivity, ArrayList items) {
@@ -131,6 +193,10 @@ public final class VortexGramHooks {
             if (ctx == null) ctx = VortexGramPrefs.getAppContext();
             if (ctx == null) return;
 
+            if (VortexGramPrefs.isHideUpsells(ctx)) {
+                filterUpsellItems(ctx, items);
+            }
+
             View cardView = buildNativeTopCard(ctx);
             Class<?> uItemClass = Class.forName("g4c", false, settingsActivity.getClass().getClassLoader());
             Method asCustom = uItemClass.getMethod("k", View.class);
@@ -144,6 +210,75 @@ public final class VortexGramHooks {
         }
     }
 
+    @SuppressWarnings({"rawtypes"})
+    private static void filterUpsellItems(Context ctx, ArrayList items) {
+        int removed = 0;
+        Field titleField = null;
+        Field subField = null;
+        Field viewTypeField = null;
+        try {
+            Iterator it = items.iterator();
+            while (it.hasNext()) {
+                Object item = it.next();
+                if (item == null) continue;
+                if (titleField == null) {
+                    try { titleField = item.getClass().getField("m"); } catch (Throwable ignored) {}
+                    try { subField = item.getClass().getField("n"); } catch (Throwable ignored) {}
+                    try { viewTypeField = item.getClass().getField("a"); } catch (Throwable ignored) {}
+                }
+                String title = null;
+                if (titleField != null) {
+                    Object tv = titleField.get(item);
+                    if (tv != null) title = tv.toString();
+                }
+                if (title == null && subField != null) {
+                    Object sv = subField.get(item);
+                    if (sv != null) title = sv.toString();
+                }
+                if (title != null && isUpsellTitle(title)) {
+                    it.remove();
+                    removed++;
+                    VortexGramLogManager.recordUpsellBlocked(title);
+                }
+            }
+            // Collapse adjacent shadow/divider items left behind after removing the promo block
+            if (removed > 0 && viewTypeField != null) {
+                Object prev = null;
+                Iterator it2 = items.iterator();
+                while (it2.hasNext()) {
+                    Object cur = it2.next();
+                    if (cur != null && prev != null) {
+                        int vtPrev = viewTypeField.getInt(prev);
+                        int vtCur = viewTypeField.getInt(cur);
+                        // In UItem, shadow/divider items have null title and identical viewType
+                        Object tPrev = titleField != null ? titleField.get(prev) : null;
+                        Object tCur = titleField != null ? titleField.get(cur) : null;
+                        if (vtPrev == vtCur && tPrev == null && tCur == null) {
+                            it2.remove();
+                            continue;
+                        }
+                    }
+                    prev = cur;
+                }
+            }
+            if (removed > 0) {
+                VortexGramLogManager.i(ctx, "Filtered " + removed + " promo rows from Settings");
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, "filterUpsellItems failed", t);
+        }
+    }
+
+    private static boolean isUpsellTitle(String raw) {
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        for (String kw : UPSELL_KEYWORDS) {
+            if (low.equals(kw) || low.startsWith(kw + " ") || low.startsWith(kw + "\n")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static View buildNativeTopCard(Context ctx) {
         final View.OnClickListener openClick = v -> openSettings(v.getContext());
 
@@ -152,11 +287,12 @@ public final class VortexGramHooks {
         wrap.setLayoutParams(new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
+        // Outer horizontal margin aligned with native Telegram Settings card
         wrap.setPadding(
             VortexGramOneUi.dp(ctx, 12),
             VortexGramOneUi.dp(ctx, 6),
             VortexGramOneUi.dp(ctx, 12),
-            VortexGramOneUi.dp(ctx, 10)
+            VortexGramOneUi.dp(ctx, 8)
         );
         wrap.setClickable(true);
         wrap.setFocusable(true);
@@ -166,19 +302,20 @@ public final class VortexGramHooks {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
+        // Inner padding tuned to align the 28dp squircle strictly above Telegram's native icons
         card.setPadding(
-            VortexGramOneUi.dp(ctx, 16),
-            VortexGramOneUi.dp(ctx, 11),
-            VortexGramOneUi.dp(ctx, 16),
-            VortexGramOneUi.dp(ctx, 11)
+            VortexGramOneUi.dp(ctx, 10),
+            VortexGramOneUi.dp(ctx, 10),
+            VortexGramOneUi.dp(ctx, 14),
+            VortexGramOneUi.dp(ctx, 10)
         );
         card.setBackground(VortexGramOneUi.createRoundedRipple(ctx, dark ? 0xFF1F2A36 : 0xFFFFFFFF, 16f));
         card.setClickable(true);
         card.setFocusable(true);
         card.setOnClickListener(openClick);
 
-        // 30dp circular badge aligned with Telegram native 30dp circular icons below
-        View badge = VortexGramOneUi.createCircularMonogram(ctx, "V", VortexGramOneUi.getAccentColor(ctx), 30, 18);
+        // Fixed-brand Telegram-style squircle icon (28dp, blue-cyan gradient, never Material You tinted)
+        View badge = VortexGramOneUi.createVortexSquircleIcon(ctx, 28, 16);
         badge.setClickable(false);
         badge.setFocusable(false);
         card.addView(badge);
