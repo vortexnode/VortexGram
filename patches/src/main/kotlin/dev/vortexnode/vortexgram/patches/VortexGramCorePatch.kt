@@ -1968,37 +1968,45 @@ val vortexGramCorePatch = bytecodePatch(
                             }
                         }
                         val ifNe = wInsns[idx6d + 1] as? TwoRegisterInstruction
-                        // Next invoke-direct is FolderBottomSheet.<init>(DialogsActivity, ArrayList)
+                        val idReg = ifNe?.registerA ?: -1
+                        // Find straight-line entry of DialogsActivity case:
+                        // check-cast v14, Lgf3; followed immediately by iget-object v1, v14, Lgf3;->K2:Ljava/util/ArrayList;
+                        var insertAt = -1
                         var dialogsReg = -1
                         var listReg = -1
-                        for (k in (idx6d + 2) until minOf(wInsns.size, idx6d + 6)) {
-                            val ref = (wInsns[k] as? ReferenceInstruction)?.reference
-                            if (ref is MethodReference &&
-                                ref.name == "<init>" &&
-                                ref.parameterTypes == listOf(dialogsActType, "Ljava/util/ArrayList;")
+                        var tmpReg = -1
+                        for (k in 0 until (wInsns.size - 2)) {
+                            if (wInsns[k].opcode == Opcode.CHECK_CAST &&
+                                ((wInsns[k] as? ReferenceInstruction)?.reference as? TypeReference)?.type == dialogsActType &&
+                                wInsns[k + 1].opcode == Opcode.IGET_OBJECT
                             ) {
-                                val fi = wInsns[k] as FiveRegisterInstruction
-                                dialogsReg = fi.registerD
-                                listReg = fi.registerE
-                                break
+                                val fld = (wInsns[k + 1] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fld != null && fld.definingClass == dialogsActType && fld.type == "Ljava/util/ArrayList;") {
+                                    val ccReg = (wInsns[k] as OneRegisterInstruction).registerA
+                                    val igetInsn = wInsns[k + 1] as TwoRegisterInstruction
+                                    val nextConst = wInsns[k + 2] as? OneRegisterInstruction
+                                    if (ccReg == igetInsn.registerB && ccReg in 0..15 && igetInsn.registerA in 0..15 && nextConst != null && nextConst.registerA in 0..15) {
+                                        insertAt = k + 2
+                                        dialogsReg = ccReg
+                                        listReg = igetInsn.registerA
+                                        tmpReg = nextConst.registerA
+                                        break
+                                    }
+                                }
                             }
                         }
-                        if (ifNe != null && dialogsReg in 0..15 && listReg in 0..15) {
-                            val idReg = ifNe.registerA
-                            val tmpReg = ifNe.registerB
-                            if (idReg in 0..15 && tmpReg in 0..15) {
-                                clickM.addInstructions(
-                                    idx6d,
-                                    """
-                                    const/16 v$tmpReg, 0x77
-                                    if-ne v$idReg, v$tmpReg, :vg_not_autodl_menu
-                                    invoke-static {v$dialogsReg, v$listReg}, $HOOKS_CLASS->onToggleAutoDownloadWhitelist(Ljava/lang/Object;Ljava/util/ArrayList;)V
-                                    return-void
-                                    :vg_not_autodl_menu
-                                    nop
-                                    """.trimIndent(),
-                                )
-                            }
+                        if (insertAt > 0 && idReg in 0..15 && tmpReg in 0..15 && tmpReg != idReg && tmpReg != dialogsReg && tmpReg != listReg) {
+                            clickM.addInstructions(
+                                insertAt,
+                                """
+                                const/16 v$tmpReg, 0x77
+                                if-ne v$idReg, v$tmpReg, :vg_not_autodl_menu
+                                invoke-static {v$dialogsReg, v$listReg}, $HOOKS_CLASS->onToggleAutoDownloadWhitelist(Ljava/lang/Object;Ljava/util/ArrayList;)V
+                                return-void
+                                :vg_not_autodl_menu
+                                nop
+                                """.trimIndent(),
+                            )
                         }
                     }
                 }

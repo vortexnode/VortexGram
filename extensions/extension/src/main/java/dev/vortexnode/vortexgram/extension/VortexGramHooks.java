@@ -1177,6 +1177,109 @@ public final class VortexGramHooks {
         dialogsHideActionModeMethodName = hideActionModeMethod;
     }
 
+    private static android.graphics.drawable.Drawable createAutoDownloadIconDrawable(Context ctx, boolean active) {
+        final float d = ctx.getResources().getDisplayMetrics().density;
+        final int sizePx = Math.max(1, Math.round(24f * d));
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(android.graphics.Paint.Style.STROKE);
+        p.setColor(0xFFFFFFFF);
+        p.setStrokeWidth(1.85f * d);
+        p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+        p.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+
+        return new android.graphics.drawable.Drawable() {
+            @Override
+            public void draw(android.graphics.Canvas canvas) {
+                android.graphics.Rect b = getBounds();
+                float w = b.width() > 0 ? b.width() : sizePx;
+                float h = b.height() > 0 ? b.height() : sizePx;
+                float s = Math.min(w, h) / 24f;
+                float ox = b.left + (w - 24f * s) * 0.5f;
+                float oy = b.top + (h - 24f * s) * 0.5f;
+
+                canvas.save();
+                canvas.translate(ox, oy);
+                p.setStrokeWidth(1.85f * s);
+
+                // Downward arrow shaft + head (matching Telegram 24dp outline icon geometry)
+                canvas.drawLine(12f * s, 4f * s, 12f * s, 14.5f * s, p);
+                android.graphics.Path arrow = new android.graphics.Path();
+                arrow.moveTo(8.2f * s, 11.2f * s);
+                arrow.lineTo(12f * s, 15.0f * s);
+                arrow.lineTo(15.8f * s, 11.2f * s);
+                canvas.drawPath(arrow, p);
+
+                // Rounded bottom tray
+                android.graphics.Path tray = new android.graphics.Path();
+                tray.moveTo(4.5f * s, 15.5f * s);
+                tray.lineTo(4.5f * s, 17.5f * s);
+                tray.quadTo(4.5f * s, 19.5f * s, 6.5f * s, 19.5f * s);
+                tray.lineTo(17.5f * s, 19.5f * s);
+                tray.quadTo(19.5f * s, 19.5f * s, 19.5f * s, 17.5f * s);
+                tray.lineTo(19.5f * s, 15.5f * s);
+                canvas.drawPath(tray, p);
+
+                // Diagonal slash when already enabled (tap will disable)
+                if (active) {
+                    canvas.drawLine(4.5f * s, 4.5f * s, 19.5f * s, 19.5f * s, p);
+                }
+
+                canvas.restore();
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                p.setAlpha(alpha);
+                invalidateSelf();
+            }
+
+            @Override
+            public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+                p.setColorFilter(colorFilter);
+                invalidateSelf();
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public int getOpacity() {
+                return android.graphics.PixelFormat.TRANSLUCENT;
+            }
+
+            @Override
+            public int getIntrinsicWidth() {
+                return sizePx;
+            }
+
+            @Override
+            public int getIntrinsicHeight() {
+                return sizePx;
+            }
+        };
+    }
+
+    private static void applyAutoDownloadSubItemVisual(Context ctx, Object subItem, String title, boolean active) {
+        if (subItem == null || ctx == null) return;
+        android.graphics.drawable.Drawable icon = createAutoDownloadIconDrawable(ctx, active);
+        try {
+            // Find ActionBarMenuSubItem.setTextAndIcon(CharSequence, int, Drawable) dynamically (R8-safe)
+            for (Method m : subItem.getClass().getDeclaredMethods()) {
+                Class<?>[] pts = m.getParameterTypes();
+                if (pts.length == 3
+                        && pts[0] == CharSequence.class
+                        && pts[1] == int.class
+                        && pts[2] == android.graphics.drawable.Drawable.class) {
+                    m.setAccessible(true);
+                    m.invoke(subItem, title, 0, icon);
+                    return;
+                }
+            }
+            Method setText = subItem.getClass().getMethod("setText", CharSequence.class);
+            setText.invoke(subItem, title);
+            Method setIcon = subItem.getClass().getMethod("setIcon", android.graphics.drawable.Drawable.class);
+            setIcon.invoke(subItem, icon);
+        } catch (Throwable ignored) {}
+    }
+
     public static void attachAutoDownloadMenuItem(Object menuItemObj) {
         if (menuItemObj == null) return;
         try {
@@ -1184,11 +1287,11 @@ public final class VortexGramHooks {
             if (ctx == null) return;
             String addMethod = menuAddSubItemMethodName;
             if (addMethod == null) return;
-            int iconRes = ctx.getResources().getIdentifier("msg_download", "drawable", ctx.getPackageName());
             String title = VortexGramLocales.t(ctx, "autodownload_menu_enable");
             Method m = menuItemObj.getClass().getMethod(addMethod, int.class, int.class, String.class);
-            Object subItem = m.invoke(menuItemObj, 0x77, iconRes, title);
+            Object subItem = m.invoke(menuItemObj, 0x77, 0, title);
             if (subItem != null) {
+                applyAutoDownloadSubItemVisual(ctx, subItem, title, false);
                 autoDownloadMenuSubItemRef = new java.lang.ref.WeakReference<>(subItem);
             }
         } catch (Throwable t) {
@@ -1213,8 +1316,7 @@ public final class VortexGramHooks {
                 }
             }
             String label = VortexGramLocales.t(ctx, allWhitelisted ? "autodownload_menu_disable" : "autodownload_menu_enable");
-            Method setText = subItem.getClass().getMethod("setText", CharSequence.class);
-            setText.invoke(subItem, label);
+            applyAutoDownloadSubItemVisual(ctx, subItem, label, allWhitelisted);
         } catch (Throwable ignored) {}
     }
 
@@ -1307,6 +1409,13 @@ public final class VortexGramHooks {
                 VortexGramLogManager.recordAutoDownloadWhitelistActive(ctx, dialogId);
                 return true;
             }
+            try {
+                Object photoObj = media.getClass().getField("photo").get(media);
+                if (photoObj != null) {
+                    VortexGramLogManager.recordAutoDownloadWhitelistActive(ctx, dialogId);
+                    return true;
+                }
+            } catch (Throwable ignored) {}
             if (mediaCls.contains("TL_messageMediaDocument")) {
                 Object doc = media.getClass().getField("document").get(media);
                 if (doc != null) {
