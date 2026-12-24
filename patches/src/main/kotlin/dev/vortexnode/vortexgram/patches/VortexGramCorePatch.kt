@@ -1344,5 +1344,210 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
+
+        // 22. Chats: Disable double-tap reactions (ChatActivity delegate canPerformDoubleTap & didPressDoubleTap)
+        var mediaDataCtrlType: String? = null
+        var getDoubleTapMethodName: String? = null
+        classDefForEach { cls ->
+            if (mediaDataCtrlType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                method.parameters.isEmpty() &&
+                    method.returnType == "Ljava/lang/String;" &&
+                    method.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "reaction_on_double_tap"
+                    } == true
+            }
+            if (m != null) {
+                mediaDataCtrlType = cls.type
+                getDoubleTapMethodName = m.name
+            }
+        }
+        if (mediaDataCtrlType != null && getDoubleTapMethodName != null) {
+            var dtDelegateType: String? = null
+            var canDtMethodName: String? = null
+            var doDtMethodName: String? = null
+            classDefForEach { cls ->
+                if (dtDelegateType != null) return@classDefForEach
+                val canM = cls.methods.firstOrNull { method ->
+                    method.parameters.size == 1 &&
+                        method.parameters[0].type == "Landroid/view/View;" &&
+                        method.returnType == "Z" &&
+                        method.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference
+                            ref is MethodReference &&
+                                ref.definingClass == mediaDataCtrlType &&
+                                ref.name == getDoubleTapMethodName &&
+                                ref.parameterTypes.isEmpty()
+                        } == true
+                } ?: return@classDefForEach
+                val doM = cls.methods.firstOrNull { method ->
+                    method.parameters.size == 3 &&
+                        method.parameters[0].type == "Landroid/view/View;" &&
+                        method.parameters[1].type == "F" &&
+                        method.parameters[2].type == "F" &&
+                        method.returnType == "V" &&
+                        method.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference
+                            ref is MethodReference &&
+                                ref.definingClass == mediaDataCtrlType &&
+                                ref.name == getDoubleTapMethodName &&
+                                ref.parameterTypes.isEmpty()
+                        } == true
+                } ?: return@classDefForEach
+                dtDelegateType = cls.type
+                canDtMethodName = canM.name
+                doDtMethodName = doM.name
+            }
+            if (dtDelegateType != null && canDtMethodName != null && doDtMethodName != null) {
+                val delCls = mutableClassDefBy(dtDelegateType!!)
+                delCls.methods.firstOrNull {
+                    it.name == canDtMethodName &&
+                        it.parameters.size == 1 &&
+                        it.parameters[0].type == "Landroid/view/View;" &&
+                        it.returnType == "Z"
+                }?.addInstructions(
+                    0,
+                    """
+                    invoke-static {}, $HOOKS_CLASS->shouldDisableDoubleTapReaction()Z
+                    move-result v0
+                    if-eqz v0, :vg_allow_dt_w
+                    const/4 v0, 0x0
+                    return v0
+                    :vg_allow_dt_w
+                    nop
+                    """.trimIndent(),
+                )
+                delCls.methods.firstOrNull {
+                    it.name == doDtMethodName &&
+                        it.parameters.size == 3 &&
+                        it.parameters[0].type == "Landroid/view/View;" &&
+                        it.parameters[1].type == "F" &&
+                        it.parameters[2].type == "F" &&
+                        it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    """
+                    invoke-static {}, $HOOKS_CLASS->shouldDisableDoubleTapReaction()Z
+                    move-result v0
+                    if-eqz v0, :vg_allow_dt_u
+                    return-void
+                    :vg_allow_dt_u
+                    nop
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        // 23. Media: Disable auto-next voice message (MediaController.cleanupPlayer(Z, Z, Z, Z)V -> clear byVoiceEnd p3)
+        val mediaCtrlDef = classDefByOrNull("Lorg/telegram/messenger/MediaController;")
+        if (mediaCtrlDef != null) {
+            val cleanupMethod = mutableClassDefBy(mediaCtrlDef).methods.firstOrNull { method ->
+                method.parameters.size == 4 &&
+                    method.parameters[0].type == "Z" &&
+                    method.parameters[1].type == "Z" &&
+                    method.parameters[2].type == "Z" &&
+                    method.parameters[3].type == "Z" &&
+                    method.returnType == "V" &&
+                    method.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference &&
+                            ref.definingClass == "Ljava/util/ArrayList;" &&
+                            ref.name == "indexOf"
+                    } == true
+            }
+            cleanupMethod?.addInstructions(
+                0,
+                """
+                if-eqz p3, :vg_keep_voice_next
+                invoke-static {}, $HOOKS_CLASS->shouldDisableAutoNextVoice()Z
+                move-result v0
+                if-eqz v0, :vg_keep_voice_next
+                const/4 v0, 0x0
+                move/from16 p3, v0
+                :vg_keep_voice_next
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 24. Privacy: Disable screenshot notifications (SendMessagesHelper.sendScreenshotMessage)
+        var screenshotHelperType: String? = null
+        var screenshotMethodName: String? = null
+        classDefForEach { cls ->
+            if (screenshotHelperType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                method.parameters.size == 3 &&
+                    method.parameters[0].type == "J" &&
+                    method.parameters[2].type == "Z" &&
+                    method.returnType == "Z" &&
+                    method.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_sendScreenshotNotification;"
+                    } == true
+            }
+            if (m != null) {
+                screenshotHelperType = cls.type
+                screenshotMethodName = m.name
+            }
+        }
+        if (screenshotHelperType != null && screenshotMethodName != null) {
+            mutableClassDefBy(screenshotHelperType!!).methods.firstOrNull {
+                it.name == screenshotMethodName &&
+                    it.parameters.size == 3 &&
+                    it.parameters[0].type == "J" &&
+                    it.parameters[2].type == "Z" &&
+                    it.returnType == "Z"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->shouldBlockScreenshotNotification()Z
+                move-result v0
+                if-eqz v0, :vg_allow_ss
+                const/4 v0, 0x0
+                return v0
+                :vg_allow_ss
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 25. Privacy: Clean URL trackers & UTM parameters before opening links (Browser.openUrl)
+        var browserType: String? = null
+        var openUrlMethodName: String? = null
+        var openUrlParamCount = 0
+        classDefForEach { cls ->
+            if (browserType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                method.parameters.size >= 4 &&
+                    method.parameters[0].type == "Landroid/content/Context;" &&
+                    method.parameters[1].type == "Landroid/net/Uri;" &&
+                    method.returnType == "V" &&
+                    method.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "android.support.customtabs.extra.SESSION"
+                    } == true
+            }
+            if (m != null) {
+                browserType = cls.type
+                openUrlMethodName = m.name
+                openUrlParamCount = m.parameters.size
+            }
+        }
+        if (browserType != null && openUrlMethodName != null) {
+            mutableClassDefBy(browserType!!).methods.firstOrNull {
+                it.name == openUrlMethodName &&
+                    it.parameters.size == openUrlParamCount &&
+                    it.parameters[0].type == "Landroid/content/Context;" &&
+                    it.parameters[1].type == "Landroid/net/Uri;" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static/range {p1 .. p1}, $HOOKS_CLASS->cleanUrlTrackers(Landroid/net/Uri;)Landroid/net/Uri;
+                move-result-object v0
+                move-object/from16 p1, v0
+                """.trimIndent(),
+            )
+        }
+
     }
 }

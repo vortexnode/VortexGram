@@ -30,6 +30,10 @@ public final class VortexGramPrefs {
     public static final String KEY_ORIGINAL_FILENAME = "vg_original_filename";
     public static final String KEY_VOICE_IN_FULL_PLAYER = "vg_voice_in_full_player";
     public static final String KEY_FASTER_DOWNLOADS = "vg_faster_downloads";
+    public static final String KEY_DISABLE_DOUBLE_TAP_REACTION = "vg_disable_double_tap_reaction";
+    public static final String KEY_DISABLE_AUTO_NEXT_VOICE = "vg_disable_auto_next_voice";
+    public static final String KEY_DISABLE_SCREENSHOT_NOTIFICATION = "vg_disable_screenshot_notification";
+    public static final String KEY_CLEAN_URL_TRACKERS = "vg_clean_url_trackers";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -49,6 +53,9 @@ public final class VortexGramPrefs {
     public static final String FEATURE_LOCAL_PREMIUM = "feat_local_premium_014";
     public static final String FEATURE_FORWARD_NO_AUTHOR = "feat_forward_no_author_015";
     public static final String FEATURE_MEDIA_BLOCK3 = "feat_media_block3_015";
+    public static final String FEATURE_WAVE2_CHATS = "feat_wave2_chats_016";
+    public static final String FEATURE_WAVE2_MEDIA = "feat_wave2_media_016";
+    public static final String FEATURE_WAVE2_PRIVACY = "feat_wave2_privacy_016";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -63,7 +70,10 @@ public final class VortexGramPrefs {
         FEATURE_SWIPE_NEXT,
         FEATURE_LOCAL_PREMIUM,
         FEATURE_FORWARD_NO_AUTHOR,
-        FEATURE_MEDIA_BLOCK3
+        FEATURE_MEDIA_BLOCK3,
+        FEATURE_WAVE2_CHATS,
+        FEATURE_WAVE2_MEDIA,
+        FEATURE_WAVE2_PRIVACY
     };
 
     private static volatile Context appContext;
@@ -235,6 +245,34 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_FASTER_DOWNLOADS, v).apply();
     }
 
+    public static boolean isDisableDoubleTapReaction(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_DISABLE_DOUBLE_TAP_REACTION, false);
+    }
+    public static void setDisableDoubleTapReaction(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_DISABLE_DOUBLE_TAP_REACTION, v).apply();
+    }
+
+    public static boolean isDisableAutoNextVoice(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_DISABLE_AUTO_NEXT_VOICE, false);
+    }
+    public static void setDisableAutoNextVoice(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_DISABLE_AUTO_NEXT_VOICE, v).apply();
+    }
+
+    public static boolean isDisableScreenshotNotification(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_DISABLE_SCREENSHOT_NOTIFICATION, false);
+    }
+    public static void setDisableScreenshotNotification(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_DISABLE_SCREENSHOT_NOTIFICATION, v).apply();
+    }
+
+    public static boolean isCleanUrlTrackers(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_CLEAN_URL_TRACKERS, false);
+    }
+    public static void setCleanUrlTrackers(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_CLEAN_URL_TRACKERS, v).apply();
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -300,7 +338,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test15";
+        cachedVersion = "0.1.0-test16";
         return cachedVersion;
     }
 

@@ -873,5 +873,105 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) { return false; }
     }
 
+    public static boolean shouldDisableDoubleTapReaction() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isDisableDoubleTapReaction(ctx);
+            if (enabled) VortexGramLogManager.recordDisableDoubleTapActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean shouldDisableAutoNextVoice() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isDisableAutoNextVoice(ctx);
+            if (enabled) VortexGramLogManager.recordDisableAutoNextVoiceActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean shouldBlockScreenshotNotification() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isDisableScreenshotNotification(ctx);
+            if (enabled) VortexGramLogManager.recordDisableScreenshotNoticeActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private static boolean isTrackingQueryParam(String host, String key) {
+        if (key == null || key.isEmpty()) return false;
+        String k = key.toLowerCase(java.util.Locale.ROOT);
+        if (k.startsWith("utm_")) return true;
+        if (k.equals("fbclid") || k.equals("gclid") || k.equals("dclid")
+            || k.equals("gbraid") || k.equals("wbraid")
+            || k.equals("yclid") || k.equals("ysclid")
+            || k.equals("igshid") || k.equals("igsh")
+            || k.equals("mc_cid") || k.equals("mc_eid")
+            || k.equals("rb_clickid") || k.equals("mkt_tok")
+            || k.equals("_hsenc") || k.equals("_hsmi")
+            || k.equals("ref_src") || k.equals("ref_url")
+            || k.equals("spm") || k.equals("scm")
+            || k.equals("tracking_id") || k.equals("tt_medium") || k.equals("tt_content")) {
+            return true;
+        }
+        if (host != null) {
+            if ((host.endsWith("youtu.be") || host.endsWith("youtube.com") || host.endsWith("spotify.com"))
+                && (k.equals("si") || k.equals("feature"))) {
+                return true;
+            }
+            if ((host.equals("x.com") || host.endsWith(".x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com"))
+                && (k.equals("s") || k.equals("t"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static android.net.Uri cleanUrlTrackers(android.net.Uri uri) {
+        if (uri == null) return null;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCleanUrlTrackers(ctx)) return uri;
+            String scheme = uri.getScheme();
+            if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+                return uri;
+            }
+            String host = uri.getHost();
+            if (host != null) {
+                String h = host.toLowerCase(java.util.Locale.ROOT);
+                if (h.equals("t.me") || h.endsWith(".t.me") || h.equals("telegram.me") || h.equals("telegram.dog")) {
+                    return uri;
+                }
+            }
+            String rawQuery = uri.getEncodedQuery();
+            if (rawQuery == null || rawQuery.isEmpty()) return uri;
+            String hostLower = host != null ? host.toLowerCase(java.util.Locale.ROOT) : null;
+            String[] pairs = rawQuery.split("&");
+            StringBuilder cleaned = new StringBuilder(rawQuery.length());
+            int removed = 0;
+            for (String pair : pairs) {
+                if (pair.isEmpty()) continue;
+                int eq = pair.indexOf('=');
+                String key = eq >= 0 ? android.net.Uri.decode(pair.substring(0, eq)) : android.net.Uri.decode(pair);
+                if (isTrackingQueryParam(hostLower, key)) {
+                    removed++;
+                } else {
+                    if (cleaned.length() > 0) cleaned.append('&');
+                    cleaned.append(pair);
+                }
+            }
+            if (removed == 0) return uri;
+            android.net.Uri.Builder builder = uri.buildUpon();
+            builder.encodedQuery(cleaned.length() > 0 ? cleaned.toString() : null);
+            android.net.Uri result = builder.build();
+            VortexGramLogManager.recordCleanUrlTrackersActive(ctx, removed);
+            return result;
+        } catch (Throwable ignored) {
+            return uri;
+        }
+    }
+
     public static void onProfileResume(Object profileActivity) {}
 }

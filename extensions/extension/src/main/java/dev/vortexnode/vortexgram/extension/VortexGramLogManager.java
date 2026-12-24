@@ -67,6 +67,10 @@ public final class VortexGramLogManager {
     private static volatile boolean originalFilenameLogged = false;
     private static volatile boolean voiceFullPlayerLogged = false;
     private static volatile boolean fasterDownloadsLogged = false;
+    private static volatile boolean disableDoubleTapLogged = false;
+    private static volatile boolean disableAutoNextVoiceLogged = false;
+    private static volatile boolean disableScreenshotNoticeLogged = false;
+    private static volatile boolean cleanUrlTrackersLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -230,6 +234,36 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordDisableDoubleTapActive(Context ctx) {
+        if (!disableDoubleTapLogged) {
+            disableDoubleTapLogged = true;
+            i(ctx, "Disable double-tap reaction hook active");
+        }
+    }
+
+    public static void recordDisableAutoNextVoiceActive(Context ctx) {
+        if (!disableAutoNextVoiceLogged) {
+            disableAutoNextVoiceLogged = true;
+            i(ctx, "Disable auto-next voice hook active");
+        }
+    }
+
+    public static void recordDisableScreenshotNoticeActive(Context ctx) {
+        if (!disableScreenshotNoticeLogged) {
+            disableScreenshotNoticeLogged = true;
+            i(ctx, "Disable screenshot notification hook active");
+        }
+    }
+
+    public static void recordCleanUrlTrackersActive(Context ctx, int removedCount) {
+        if (!cleanUrlTrackersLogged) {
+            cleanUrlTrackersLogged = true;
+            i(ctx, "Clean URL trackers hook active (removed=" + removedCount + ")");
+        } else {
+            d(ctx, "Cleaned URL trackers (removed=" + removedCount + ")");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -248,6 +282,10 @@ public final class VortexGramLogManager {
             + " | original_filename=" + VortexGramPrefs.isOriginalFilename(ctx)
             + " | voice_in_full_player=" + VortexGramPrefs.isVoiceInFullPlayer(ctx)
             + " | faster_downloads=" + VortexGramPrefs.isFasterDownloads(ctx)
+            + " | disable_double_tap=" + VortexGramPrefs.isDisableDoubleTapReaction(ctx)
+            + " | disable_auto_next_voice=" + VortexGramPrefs.isDisableAutoNextVoice(ctx)
+            + " | disable_screenshot_notice=" + VortexGramPrefs.isDisableScreenshotNotification(ctx)
+            + " | clean_url_trackers=" + VortexGramPrefs.isCleanUrlTrackers(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

@@ -136,7 +136,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Голосовые в полном плеере",
                     "voice_in_full_player_sub", "Открывает полноэкранный аудиоплеер по нажатию на панель голосового",
                     "faster_downloads", "Ускорение загрузок (512 КБ x 8)",
-                    "faster_downloads_sub", "Увеличивает размер блока до 512 КБ и число потоков до 8"
+                    "faster_downloads_sub", "Увеличивает размер блока до 512 КБ и число потоков до 8",
+                    "sec_appearance", "Внешний вид",
+                    "sec_appearance_sub", "AMOLED Black, счётчики, секунды, метки",
+                    "sec_chats", "Чаты и сообщения",
+                    "sec_chats_sub", "Цитаты, свайпы, реакции, пересылка",
+                    "sec_media", "Медиа и загрузки",
+                    "sec_media_sub", "Кружки, файлы, голосовой плеер, скорость",
+                    "grp_visual", "Оформление и отображение",
+                    "grp_highlights", "Метки новизны",
+                    "grp_ads_clean", "Реклама и чистота интерфейса",
+                    "grp_privacy_guard", "Приватность и защита",
+                    "disable_double_tap", "Отключить реакции по двойному тапу",
+                    "disable_double_tap_sub", "Убирает случайную реакцию при двойном нажатии на сообщение",
+                    "disable_auto_next_voice", "Отключить автопереход голосовых",
+                    "disable_auto_next_voice_sub", "Останавливает воспроизведение после окончания голосового сообщения",
+                    "disable_screenshot_notice", "Отключить уведомления о скриншотах",
+                    "disable_screenshot_notice_sub", "Не отправляет собеседнику уведомление о сделанном скриншоте",
+                    "clean_url_trackers", "Очистка трекеров и UTM в ссылках",
+                    "clean_url_trackers_sub", "Удаляет параметры отслеживания (utm, fbclid, gclid и др.) перед открытием"
                 );
             case "uk":
                 return putAll(
@@ -232,7 +250,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Голосові у повному плеєрі",
                     "voice_in_full_player_sub", "Відкриває повноекранний аудіоплеєр при натисканні на панель голосового",
                     "faster_downloads", "Прискорення завантажень (512 КБ x 8)",
-                    "faster_downloads_sub", "Збільшує розмір блоку до 512 КБ та кількість потоків до 8"
+                    "faster_downloads_sub", "Збільшує розмір блоку до 512 КБ та кількість потоків до 8",
+                    "sec_appearance", "Зовнішній вигляд",
+                    "sec_appearance_sub", "AMOLED Black, лічильники, секунди, мітки",
+                    "sec_chats", "Чати та повідомлення",
+                    "sec_chats_sub", "Цитати, свайпи, реакції, пересилання",
+                    "sec_media", "Медіа та завантаження",
+                    "sec_media_sub", "Кружечки, файли, аудіоплеєр, швидкість",
+                    "grp_visual", "Оформлення та відображення",
+                    "grp_highlights", "Мітки новизни",
+                    "grp_ads_clean", "Реклама та чистота інтерфейсу",
+                    "grp_privacy_guard", "Приватність і захист",
+                    "disable_double_tap", "Вимкнути реакції подвійним дотиком",
+                    "disable_double_tap_sub", "Прибирає випадкову реакцію при подвійному натисканні на повідомлення",
+                    "disable_auto_next_voice", "Вимкнути автоперехід голосових",
+                    "disable_auto_next_voice_sub", "Зупиняє відтворення після завершення голосового повідомлення",
+                    "disable_screenshot_notice", "Вимкнути сповіщення про скріншоти",
+                    "disable_screenshot_notice_sub", "Не надсилає співрозмовнику сповіщення про зроблений скріншот",
+                    "clean_url_trackers", "Очищення трекерів і UTM у посиланнях",
+                    "clean_url_trackers_sub", "Видаляє параметри відстеження (utm, fbclid, gclid тощо) перед відкриттям"
                 );
             case "es":
                 return putAll(
@@ -328,7 +364,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Notas de voz en el reproductor completo",
                     "voice_in_full_player_sub", "Abre el reproductor completo al tocar la barra de nota de voz",
                     "faster_downloads", "Descargas más rápidas (512 KB x 8)",
-                    "faster_downloads_sub", "Aumenta el bloque de descarga a 512 KB y 8 conexiones paralelas"
+                    "faster_downloads_sub", "Aumenta el bloque de descarga a 512 KB y 8 conexiones paralelas",
+                    "sec_appearance", "Apariencia",
+                    "sec_appearance_sub", "AMOLED Black, contadores, segundos, marcas",
+                    "sec_chats", "Chats y mensajes",
+                    "sec_chats_sub", "Citas, gestos, reacciones, reenvío",
+                    "sec_media", "Multimedia y descargas",
+                    "sec_media_sub", "Videomensajes, archivos, reproductor, velocidad",
+                    "grp_visual", "Tema y visualización",
+                    "grp_highlights", "Marcas de novedades",
+                    "grp_ads_clean", "Anuncios y limpieza",
+                    "grp_privacy_guard", "Privacidad y protección",
+                    "disable_double_tap", "Desactivar reacciones con doble toque",
+                    "disable_double_tap_sub", "Evita reacciones accidentales al tocar dos veces un mensaje",
+                    "disable_auto_next_voice", "Desactivar avance automático de voz",
+                    "disable_auto_next_voice_sub", "Detiene la reproducción al terminar la nota de voz actual",
+                    "disable_screenshot_notice", "Desactivar avisos de captura de pantalla",
+                    "disable_screenshot_notice_sub", "No envía alertas al hacer capturas de pantalla",
+                    "clean_url_trackers", "Limpiar rastreadores y UTM en enlaces",
+                    "clean_url_trackers_sub", "Elimina parámetros de seguimiento (utm, fbclid, gclid, etc.) al abrir enlaces"
                 );
             case "pt":
                 return putAll(
@@ -424,7 +478,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Mensagens de voz no player completo",
                     "voice_in_full_player_sub", "Abre o player completo ao tocar na barra de mensagem de voz",
                     "faster_downloads", "Downloads mais rápidos (512 KB x 8)",
-                    "faster_downloads_sub", "Aumenta o bloco de download para 512 KB e 8 conexões paralelas"
+                    "faster_downloads_sub", "Aumenta o bloco de download para 512 KB e 8 conexões paralelas",
+                    "sec_appearance", "Aparência",
+                    "sec_appearance_sub", "AMOLED Black, contadores, segundos, marcas",
+                    "sec_chats", "Conversas e mensagens",
+                    "sec_chats_sub", "Citações, gestos, reações, encaminhamento",
+                    "sec_media", "Mídia e downloads",
+                    "sec_media_sub", "Recados de vídeo, arquivos, player, velocidade",
+                    "grp_visual", "Tema e exibição",
+                    "grp_highlights", "Destaques de novidades",
+                    "grp_ads_clean", "Anúncios e limpeza",
+                    "grp_privacy_guard", "Privacidade e proteção",
+                    "disable_double_tap", "Desativar reações com toque duplo",
+                    "disable_double_tap_sub", "Evita reações acidentais ao tocar duas vezes em uma mensagem",
+                    "disable_auto_next_voice", "Desativar próxima mensagem de voz automática",
+                    "disable_auto_next_voice_sub", "Para a reprodução quando a mensagem de voz atual termina",
+                    "disable_screenshot_notice", "Desativar avisos de captura de tela",
+                    "disable_screenshot_notice_sub", "Impede o envio de alertas de captura de tela",
+                    "clean_url_trackers", "Limpar rastreadores e UTM nos links",
+                    "clean_url_trackers_sub", "Remove parâmetros de rastreamento (utm, fbclid, gclid, etc.) antes de abrir"
                 );
             case "de":
                 return putAll(
@@ -520,7 +592,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Sprachnachrichten im vollen Player",
                     "voice_in_full_player_sub", "Öffnet beim Tippen auf die Sprachleiste den Vollbild-Audioplayer",
                     "faster_downloads", "Schnellere Downloads (512 KB x 8)",
-                    "faster_downloads_sub", "Erhöht die Download-Blockgröße auf 512 KB und 8 parallele Verbindungen"
+                    "faster_downloads_sub", "Erhöht die Download-Blockgröße auf 512 KB und 8 parallele Verbindungen",
+                    "sec_appearance", "Erscheinungsbild",
+                    "sec_appearance_sub", "AMOLED Black, Zähler, Sekunden, Markierungen",
+                    "sec_chats", "Chats & Nachrichten",
+                    "sec_chats_sub", "Zitate, Wischgesten, Reaktionen, Weiterleiten",
+                    "sec_media", "Medien & Downloads",
+                    "sec_media_sub", "Videonachrichten, Dateien, Player, Tempo",
+                    "grp_visual", "Design & Anzeige",
+                    "grp_highlights", "Neuheiten-Markierungen",
+                    "grp_ads_clean", "Werbung & Oberfläche",
+                    "grp_privacy_guard", "Datenschutz & Schutz",
+                    "disable_double_tap", "Reaktionen per Doppeltipp deaktivieren",
+                    "disable_double_tap_sub", "Verhindert versehentliche Reaktionen beim Doppeltippen auf Nachrichten",
+                    "disable_auto_next_voice", "Auto-Weiter bei Sprachnachrichten deaktivieren",
+                    "disable_auto_next_voice_sub", "Stoppt die Wiedergabe nach dem Ende der aktuellen Sprachnachricht",
+                    "disable_screenshot_notice", "Screenshot-Benachrichtigungen deaktivieren",
+                    "disable_screenshot_notice_sub", "Sendet keine Warnung mehr bei Bildschirmfotos",
+                    "clean_url_trackers", "Tracker und UTM aus Links entfernen",
+                    "clean_url_trackers_sub", "Entfernt Tracking-Parameter (utm, fbclid, gclid usw.) vor dem Öffnen"
                 );
             case "fr":
                 return putAll(
@@ -616,7 +706,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Vocaux dans le lecteur complet",
                     "voice_in_full_player_sub", "Ouvre le lecteur audio complet en appuyant sur la barre vocale",
                     "faster_downloads", "Téléchargements plus rapides (512 Ko x 8)",
-                    "faster_downloads_sub", "Augmente la taille de bloc à 512 Ko et 8 connexions parallèles"
+                    "faster_downloads_sub", "Augmente la taille de bloc à 512 Ko et 8 connexions parallèles",
+                    "sec_appearance", "Apparence",
+                    "sec_appearance_sub", "AMOLED Black, compteurs, secondes, pastilles",
+                    "sec_chats", "Discussions et messages",
+                    "sec_chats_sub", "Citations, balayages, réactions, transfert",
+                    "sec_media", "Médias et téléchargements",
+                    "sec_media_sub", "Notes vidéo, fichiers, lecteur vocal, vitesse",
+                    "grp_visual", "Thème et affichage",
+                    "grp_highlights", "Indicateurs de nouveautés",
+                    "grp_ads_clean", "Publicités et nettoyage",
+                    "grp_privacy_guard", "Confidentialité et protection",
+                    "disable_double_tap", "Désactiver les réactions au double appui",
+                    "disable_double_tap_sub", "Évite les réactions accidentelles en appuyant deux fois sur un message",
+                    "disable_auto_next_voice", "Désactiver la lecture vocale enchaînée",
+                    "disable_auto_next_voice_sub", "Arrête la lecture à la fin du message vocal actuel",
+                    "disable_screenshot_notice", "Désactiver les alertes de capture d'écran",
+                    "disable_screenshot_notice_sub", "Empêche l'envoi de notifications de capture d'écran",
+                    "clean_url_trackers", "Nettoyer les traceurs et UTM des liens",
+                    "clean_url_trackers_sub", "Supprime les paramètres de suivi (utm, fbclid, gclid, etc.) avant ouverture"
                 );
             case "it":
                 return putAll(
@@ -712,7 +820,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Vocali nel lettore completo",
                     "voice_in_full_player_sub", "Apre il lettore audio completo toccando la barra del messaggio vocale",
                     "faster_downloads", "Download più veloci (512 KB x 8)",
-                    "faster_downloads_sub", "Aumenta il blocco di download a 512 KB e 8 connessioni parallele"
+                    "faster_downloads_sub", "Aumenta il blocco di download a 512 KB e 8 connessioni parallele",
+                    "sec_appearance", "Aspetto",
+                    "sec_appearance_sub", "AMOLED Black, contatori, secondi, indicatori",
+                    "sec_chats", "Chat e messaggi",
+                    "sec_chats_sub", "Citazioni, scorrimenti, reazioni, inoltro",
+                    "sec_media", "Media e download",
+                    "sec_media_sub", "Videomessaggi, file, player vocale, velocità",
+                    "grp_visual", "Tema e visualizzazione",
+                    "grp_highlights", "Indicatori novità",
+                    "grp_ads_clean", "Pubblicità e pulizia",
+                    "grp_privacy_guard", "Privacy e protezione",
+                    "disable_double_tap", "Disattiva reazioni con doppio tocco",
+                    "disable_double_tap_sub", "Evita reazioni accidentali toccando due volte un messaggio",
+                    "disable_auto_next_voice", "Disattiva riproduzione vocale automatica",
+                    "disable_auto_next_voice_sub", "Ferma la riproduzione al termine del messaggio vocale corrente",
+                    "disable_screenshot_notice", "Disattiva notifiche screenshot",
+                    "disable_screenshot_notice_sub", "Non invia avvisi quando fai uno screenshot",
+                    "clean_url_trackers", "Rimuovi tracker e UTM dai link",
+                    "clean_url_trackers_sub", "Elimina i parametri di tracciamento (utm, fbclid, gclid, ecc.) prima di aprire"
                 );
             case "pl":
                 return putAll(
@@ -808,7 +934,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Wiadomości głosowe w pełnym odtwarzaczu",
                     "voice_in_full_player_sub", "Otwiera pełny odtwarzacz audio po stuknięciu paska głosówki",
                     "faster_downloads", "Szybsze pobieranie (512 KB x 8)",
-                    "faster_downloads_sub", "Zwiększa rozmiar bloku do 512 KB i liczbę równoległych wątków do 8"
+                    "faster_downloads_sub", "Zwiększa rozmiar bloku do 512 KB i liczbę równoległych wątków do 8",
+                    "sec_appearance", "Wygląd",
+                    "sec_appearance_sub", "AMOLED Black, liczniki, sekundy, oznaczenia",
+                    "sec_chats", "Czaty i wiadomości",
+                    "sec_chats_sub", "Cytaty, gesty, reakcje, przekazywanie",
+                    "sec_media", "Media i pobieranie",
+                    "sec_media_sub", "Wideo-notatki, pliki, odtwarzacz, prędkość",
+                    "grp_visual", "Motyw i wyświetlanie",
+                    "grp_highlights", "Oznaczenia nowości",
+                    "grp_ads_clean", "Reklamy i porządek",
+                    "grp_privacy_guard", "Prywatność i ochrona",
+                    "disable_double_tap", "Wyłącz reakcje podwójnym stuknięciem",
+                    "disable_double_tap_sub", "Zapobiega przypadkowym reakcjom po dwukrotnym dotknięciu wiadomości",
+                    "disable_auto_next_voice", "Wyłącz autoodtwarzanie kolejnych głosówek",
+                    "disable_auto_next_voice_sub", "Zatrzymuje odtwarzanie po zakończeniu bieżącej wiadomości głosowej",
+                    "disable_screenshot_notice", "Wyłącz powiadomienia o zrzutach ekranu",
+                    "disable_screenshot_notice_sub", "Nie wysyła rozmówcy powiadomienia o wykonaniu zrzutu ekranu",
+                    "clean_url_trackers", "Usuwaj trackery i UTM z linków",
+                    "clean_url_trackers_sub", "Czyści parametry śledzące (utm, fbclid, gclid itp.) przed otwarciem"
                 );
             case "tr":
                 return putAll(
@@ -904,7 +1048,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Sesli mesajları tam oynatıcıda aç",
                     "voice_in_full_player_sub", "Sesli mesaj çubuğuna dokununca tam müzik oynatıcıyı açar",
                     "faster_downloads", "Daha hızlı indirmeler (512 KB x 8)",
-                    "faster_downloads_sub", "İndirme parça boyutunu 512 KB ve paralel bağlantıyı 8 yapar"
+                    "faster_downloads_sub", "İndirme parça boyutunu 512 KB ve paralel bağlantıyı 8 yapar",
+                    "sec_appearance", "Görünüm",
+                    "sec_appearance_sub", "AMOLED Black, sayaçlar, saniye, işaretler",
+                    "sec_chats", "Sohbetler ve mesajlar",
+                    "sec_chats_sub", "Alıntılar, kaydırma, tepkiler, iletme",
+                    "sec_media", "Medya ve indirmeler",
+                    "sec_media_sub", "Video notlar, dosyalar, ses oynatıcı, hız",
+                    "grp_visual", "Tema ve görünüm",
+                    "grp_highlights", "Yeni özellik işaretleri",
+                    "grp_ads_clean", "Reklamlar ve temizlik",
+                    "grp_privacy_guard", "Gizlilik ve koruma",
+                    "disable_double_tap", "Çift dokunuş tepkilerini kapat",
+                    "disable_double_tap_sub", "Mesaja çift dokunurken yanlışlıkla tepki vermeyi önler",
+                    "disable_auto_next_voice", "Sesli mesaj otomatik geçişini kapat",
+                    "disable_auto_next_voice_sub", "Mevcut sesli mesaj bitince oynatmayı durdurur",
+                    "disable_screenshot_notice", "Ekran görüntüsü bildirimlerini kapat",
+                    "disable_screenshot_notice_sub", "Karşı tarafa ekran görüntüsü uyarısı göndermez",
+                    "clean_url_trackers", "Bağlantılardan izleyici ve UTM temizle",
+                    "clean_url_trackers_sub", "Açmadan önce izleme parametrelerini (utm, fbclid, gclid vb.) kaldırır"
                 );
             case "ar":
                 return putAll(
@@ -1000,7 +1162,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "الرسائل الصوتية في المشغل الكامل",
                     "voice_in_full_player_sub", "يفتح مشغل الصوت الكامل عند الضغط على شريط الرسالة الصوتية",
                     "faster_downloads", "تسريع التنزيلات (512 كيلوبايت x 8)",
-                    "faster_downloads_sub", "يرفع حجم الجزء إلى 512 كيلوبايت وعدد الاتصالات المتوازية إلى 8"
+                    "faster_downloads_sub", "يرفع حجم الجزء إلى 512 كيلوبايت وعدد الاتصالات المتوازية إلى 8",
+                    "sec_appearance", "المظهر",
+                    "sec_appearance_sub", "AMOLED Black، العدادات، الثواني، العلامات",
+                    "sec_chats", "المحادثات والرسائل",
+                    "sec_chats_sub", "الاقتباسات، السحب، التفاعلات، إعادة التوجيه",
+                    "sec_media", "الوسائط والتنزيلات",
+                    "sec_media_sub", "رسائل الفيديو، الملفات، مشغل الصوت، السرعة",
+                    "grp_visual", "السمة والعرض",
+                    "grp_highlights", "تمييز الميزات الجديدة",
+                    "grp_ads_clean", "الإعلانات وتنظيف الواجهة",
+                    "grp_privacy_guard", "الخصوصية والحماية",
+                    "disable_double_tap", "تعطيل التفاعل بالنقر المزدوج",
+                    "disable_double_tap_sub", "يمنع التفاعلات العرضية عند النقر المزدوج على الرسالة",
+                    "disable_auto_next_voice", "تعطيل الانتقال التلقائي للرسائل الصوتية",
+                    "disable_auto_next_voice_sub", "يوقف التشغيل بعد انتهاء الرسالة الصوتية الحالية",
+                    "disable_screenshot_notice", "تعطيل إشعارات لقطة الشاشة",
+                    "disable_screenshot_notice_sub", "يمنع إرسال تنبيه عند أخذ لقطة شاشة",
+                    "clean_url_trackers", "إزالة متتبعات الروابط وUTM",
+                    "clean_url_trackers_sub", "يحذف معاملات التتبع (utm وfbclid وgclid وغيرها) قبل فتح الروابط"
                 );
             case "fa":
                 return putAll(
@@ -1096,7 +1276,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "ویس‌ها در پخش‌کننده کامل",
                     "voice_in_full_player_sub", "با لمس نوار ویس، پخش‌کننده کامل صوتی را باز می‌کند",
                     "faster_downloads", "دانلود سریع‌تر (512 کیلوبایت x 8)",
-                    "faster_downloads_sub", "اندازه قطعه دانلود را به 512 کیلوبایت و اتصالات هم‌زمان را به 8 افزایش می‌دهد"
+                    "faster_downloads_sub", "اندازه قطعه دانلود را به 512 کیلوبایت و اتصالات هم‌زمان را به 8 افزایش می‌دهد",
+                    "sec_appearance", "ظاهر",
+                    "sec_appearance_sub", "AMOLED Black، شمارنده‌ها، ثانیه، نشانگرها",
+                    "sec_chats", "گفتگوها و پیام‌ها",
+                    "sec_chats_sub", "نقل‌قول، کشیدن، واکنش‌ها، فوروارد",
+                    "sec_media", "رسانه و دانلودها",
+                    "sec_media_sub", "پیام ویدیویی، فایل‌ها، پخش‌کننده صوتی، سرعت",
+                    "grp_visual", "پوسته و نمایش",
+                    "grp_highlights", "نشانگر ویژگی‌های جدید",
+                    "grp_ads_clean", "تبلیغات و پاکسازی",
+                    "grp_privacy_guard", "حریم خصوصی و محافظت",
+                    "disable_double_tap", "غیرفعال کردن واکنش با دو ضربه",
+                    "disable_double_tap_sub", "از واکنش تصادفی هنگام دو ضربه روی پیام جلوگیری می‌کند",
+                    "disable_auto_next_voice", "توقف پخش خودکار پیام صوتی بعدی",
+                    "disable_auto_next_voice_sub", "پس از پایان پیام صوتی فعلی پخش را متوقف می‌کند",
+                    "disable_screenshot_notice", "غیرفعال کردن اعلان اسکرین‌شات",
+                    "disable_screenshot_notice_sub", "اعلان گرفتن اسکرین‌شات را برای طرف مقابل ارسال نمی‌کند",
+                    "clean_url_trackers", "حذف ردیاب‌ها و UTM از لینک‌ها",
+                    "clean_url_trackers_sub", "پارامترهای ردیابی (utm، fbclid، gclid و غیره) را پیش از باز کردن حذف می‌کند"
                 );
             case "hi":
                 return putAll(
@@ -1192,7 +1390,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "पूर्ण प्लेयर में वॉइस मैसेज",
                     "voice_in_full_player_sub", "वॉइस बार पर टैप करने पर पूर्ण ऑडियो प्लेयर खोलता है",
                     "faster_downloads", "तेज़ डाउनलोड (512 KB x 8)",
-                    "faster_downloads_sub", "डाउनलोड ब्लॉक आकार को 512 KB और समानांतर कनेक्शन को 8 करता है"
+                    "faster_downloads_sub", "डाउनलोड ब्लॉक आकार को 512 KB और समानांतर कनेक्शन को 8 करता है",
+                    "sec_appearance", "रूप और दिखावट",
+                    "sec_appearance_sub", "AMOLED Black, काउंटर, सेकंड, बैज",
+                    "sec_chats", "चैट और संदेश",
+                    "sec_chats_sub", "उद्धरण, स्वाइप, रिएक्शन, फॉरवर्ड",
+                    "sec_media", "मीडिया और डाउनलोड",
+                    "sec_media_sub", "वीडियो नोट्स, फ़ाइलें, ऑडियो प्लेयर, गति",
+                    "grp_visual", "थीम और डिस्प्ले",
+                    "grp_highlights", "नए फ़ीचर हाइलाइट",
+                    "grp_ads_clean", "विज्ञापन और सफ़ाई",
+                    "grp_privacy_guard", "गोपनीयता और सुरक्षा",
+                    "disable_double_tap", "डबल-टैप रिएक्शन बंद करें",
+                    "disable_double_tap_sub", "संदेश पर डबल-टैप करने पर गलती से रिएक्शन लगने से रोकता है",
+                    "disable_auto_next_voice", "अगले वॉइस संदेश का ऑटो-प्ले बंद करें",
+                    "disable_auto_next_voice_sub", "मौजूदा वॉइस संदेश खत्म होने पर प्लेबैक रोक देता है",
+                    "disable_screenshot_notice", "स्क्रीनशॉट सूचनाएं बंद करें",
+                    "disable_screenshot_notice_sub", "स्क्रीनशॉट लेने पर दूसरे व्यक्ति को अलर्ट नहीं भेजता",
+                    "clean_url_trackers", "लिंक से ट्रैकर और UTM हटाएं",
+                    "clean_url_trackers_sub", "लिंक खोलने से पहले ट्रैकिंग पैरामीटर (utm, fbclid, gclid आदि) हटाता है"
                 );
             case "zh":
                 return putAll(
@@ -1288,7 +1504,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "在完整播放器中打开语音",
                     "voice_in_full_player_sub", "点击顶部语音播放栏时打开完整音频播放器",
                     "faster_downloads", "下载加速 (512 KB x 8)",
-                    "faster_downloads_sub", "将下载分块提升至 512 KB 并启用 8 路并行请求"
+                    "faster_downloads_sub", "将下载分块提升至 512 KB 并启用 8 路并行请求",
+                    "sec_appearance", "外观",
+                    "sec_appearance_sub", "AMOLED 纯黑、精确计数、秒数、标记",
+                    "sec_chats", "聊天与消息",
+                    "sec_chats_sub", "引用、滑动、双击回应、转发",
+                    "sec_media", "媒体与下载",
+                    "sec_media_sub", "视频消息、文件名、语音播放器、加速",
+                    "grp_visual", "主题与显示",
+                    "grp_highlights", "新功能标记",
+                    "grp_ads_clean", "广告与界面清理",
+                    "grp_privacy_guard", "隐私与保护",
+                    "disable_double_tap", "禁用双击消息回应",
+                    "disable_double_tap_sub", "防止双击消息时误触表情回应",
+                    "disable_auto_next_voice", "禁用语音消息自动连播",
+                    "disable_auto_next_voice_sub", "当前语音播放结束后自动停止",
+                    "disable_screenshot_notice", "禁用截屏通知",
+                    "disable_screenshot_notice_sub", "截屏时不向对方发送提醒",
+                    "clean_url_trackers", "清理链接跟踪参数与 UTM",
+                    "clean_url_trackers_sub", "打开链接前自动移除 utm、fbclid、gclid 等跟踪参数"
                 );
             case "ja":
                 return putAll(
@@ -1384,7 +1618,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "ボイスメッセージをフルプレーヤーで開く",
                     "voice_in_full_player_sub", "上部バーをタップするとフル画面のオーディオプレーヤーを開きます",
                     "faster_downloads", "ダウンロード高速化 (512 KB x 8)",
-                    "faster_downloads_sub", "チャンクサイズを512 KB、並列リクエスト数を8に引き上げます"
+                    "faster_downloads_sub", "チャンクサイズを512 KB、並列リクエスト数を8に引き上げます",
+                    "sec_appearance", "外観",
+                    "sec_appearance_sub", "AMOLED Black、正確な数値、秒表示、バッジ",
+                    "sec_chats", "チャットとメッセージ",
+                    "sec_chats_sub", "引用、スワイプ、リアクション、転送",
+                    "sec_media", "メディアとダウンロード",
+                    "sec_media_sub", "ビデオメッセージ、ファイル名、音声プレーヤー、高速化",
+                    "grp_visual", "テーマと表示",
+                    "grp_highlights", "新機能ハイライト",
+                    "grp_ads_clean", "広告と表示整理",
+                    "grp_privacy_guard", "プライバシーと保護",
+                    "disable_double_tap", "ダブルタップのリアクションを無効化",
+                    "disable_double_tap_sub", "メッセージのダブルタップによる誤リアクションを防ぎます",
+                    "disable_auto_next_voice", "音声メッセージの自動連続再生を無効化",
+                    "disable_auto_next_voice_sub", "現在の音声メッセージ終了後に再生を停止します",
+                    "disable_screenshot_notice", "スクリーンショット通知を無効化",
+                    "disable_screenshot_notice_sub", "スクリーンショット撮影時の相手への通知を防ぎます",
+                    "clean_url_trackers", "リンクのトラッカーとUTMを削除",
+                    "clean_url_trackers_sub", "リンクを開く前にutm、fbclid、gclidなどの追跡パラメータを削除します"
                 );
             case "ko":
                 return putAll(
@@ -1480,7 +1732,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "전체 플레이어에서 음성 메시지 열기",
                     "voice_in_full_player_sub", "음성 메시지 바를 누르면 전체 오디오 플레이어를 엽니다",
                     "faster_downloads", "다운로드 가속 (512 KB x 8)",
-                    "faster_downloads_sub", "다운로드 청크 크기를 512 KB, 병렬 요청을 8개로 늘립니다"
+                    "faster_downloads_sub", "다운로드 청크 크기를 512 KB, 병렬 요청을 8개로 늘립니다",
+                    "sec_appearance", "화면 스타일",
+                    "sec_appearance_sub", "AMOLED Black, 정확한 숫자, 초 표시, 배지",
+                    "sec_chats", "채팅 및 메시지",
+                    "sec_chats_sub", "인용구, 스와이프, 반응, 전달",
+                    "sec_media", "미디어 및 다운로드",
+                    "sec_media_sub", "동영상 메시지, 파일명, 음성 플레이어, 속도",
+                    "grp_visual", "테마 및 표시",
+                    "grp_highlights", "새 기능 표시",
+                    "grp_ads_clean", "광고 및 화면 정리",
+                    "grp_privacy_guard", "개인정보 및 보호",
+                    "disable_double_tap", "두 번 탭 반응 끄기",
+                    "disable_double_tap_sub", "메시지를 두 번 탭할 때 실수로 반응이 남는 것을 방지합니다",
+                    "disable_auto_next_voice", "음성 메시지 자동 연속 재생 끄기",
+                    "disable_auto_next_voice_sub", "현재 음성 메시지가 끝나면 재생을 멈춥니다",
+                    "disable_screenshot_notice", "스크린샷 알림 끄기",
+                    "disable_screenshot_notice_sub", "스크린샷을 찍어도 상대방에게 알림을 보내지 않습니다",
+                    "clean_url_trackers", "링크 추적기 및 UTM 제거",
+                    "clean_url_trackers_sub", "링크를 열기 전에 추적 매개변수(utm, fbclid, gclid 등)를 제거합니다"
                 );
             case "id":
                 return putAll(
@@ -1576,7 +1846,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Pesan suara di pemutar penuh",
                     "voice_in_full_player_sub", "Membuka pemutar audio penuh saat mengetuk bilah pesan suara",
                     "faster_downloads", "Unduhan lebih cepat (512 KB x 8)",
-                    "faster_downloads_sub", "Meningkatkan ukuran blok ke 512 KB dan 8 koneksi paralel"
+                    "faster_downloads_sub", "Meningkatkan ukuran blok ke 512 KB dan 8 koneksi paralel",
+                    "sec_appearance", "Tampilan",
+                    "sec_appearance_sub", "AMOLED Black, penghitung, detik, tanda",
+                    "sec_chats", "Obrolan & pesan",
+                    "sec_chats_sub", "Kutipan, geser, reaksi, teruskan",
+                    "sec_media", "Media & unduhan",
+                    "sec_media_sub", "Catatan video, berkas, pemutar suara, kecepatan",
+                    "grp_visual", "Tema & tampilan",
+                    "grp_highlights", "Sorotan fitur baru",
+                    "grp_ads_clean", "Iklan & kebersihan antarmuka",
+                    "grp_privacy_guard", "Privasi & perlindungan",
+                    "disable_double_tap", "Nonaktifkan reaksi ketuk ganda",
+                    "disable_double_tap_sub", "Mencegah reaksi tidak sengaja saat mengetuk pesan dua kali",
+                    "disable_auto_next_voice", "Nonaktifkan putar otomatis pesan suara berikutnya",
+                    "disable_auto_next_voice_sub", "Menghentikan pemutaran setelah pesan suara saat ini selesai",
+                    "disable_screenshot_notice", "Nonaktifkan notifikasi tangkapan layar",
+                    "disable_screenshot_notice_sub", "Tidak mengirim peringatan saat mengambil tangkapan layar",
+                    "clean_url_trackers", "Hapus pelacak dan UTM di tautan",
+                    "clean_url_trackers_sub", "Menghapus parameter pelacakan (utm, fbclid, gclid, dll.) sebelum membuka tautan"
                 );
             case "vi":
                 return putAll(
@@ -1672,7 +1960,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Tin nhắn thoại trong trình phát đầy đủ",
                     "voice_in_full_player_sub", "Mở trình phát âm thanh đầy đủ khi chạm vào thanh tin nhắn thoại",
                     "faster_downloads", "Tăng tốc tải xuống (512 KB x 8)",
-                    "faster_downloads_sub", "Tăng kích thước khối tải lên 512 KB và 8 luồng song song"
+                    "faster_downloads_sub", "Tăng kích thước khối tải lên 512 KB và 8 luồng song song",
+                    "sec_appearance", "Giao diện",
+                    "sec_appearance_sub", "AMOLED Black, bộ đếm, giây, dấu mới",
+                    "sec_chats", "Trò chuyện & tin nhắn",
+                    "sec_chats_sub", "Trích dẫn, vuốt, biểu cảm, chuyển tiếp",
+                    "sec_media", "Phương tiện & tải xuống",
+                    "sec_media_sub", "Video tròn, tệp gốc, trình phát, tốc độ",
+                    "grp_visual", "Chủ đề & hiển thị",
+                    "grp_highlights", "Đánh dấu tính năng mới",
+                    "grp_ads_clean", "Quảng cáo & gọn giao diện",
+                    "grp_privacy_guard", "Quyền riêng tư & bảo vệ",
+                    "disable_double_tap", "Tắt thả cảm xúc bằng chạm đúp",
+                    "disable_double_tap_sub", "Tránh thả cảm xúc nhầm khi chạm đúp vào tin nhắn",
+                    "disable_auto_next_voice", "Tắt tự động phát tin nhắn thoại tiếp theo",
+                    "disable_auto_next_voice_sub", "Dừng phát khi tin nhắn thoại hiện tại kết thúc",
+                    "disable_screenshot_notice", "Tắt thông báo chụp màn hình",
+                    "disable_screenshot_notice_sub", "Không gửi cảnh báo cho đối phương khi chụp màn hình",
+                    "clean_url_trackers", "Xóa mã theo dõi và UTM trong liên kết",
+                    "clean_url_trackers_sub", "Loại bỏ tham số theo dõi (utm, fbclid, gclid, v.v.) trước khi mở liên kết"
                 );
             case "nl":
                 return putAll(
@@ -1768,7 +2074,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Spraakberichten in volledige speler",
                     "voice_in_full_player_sub", "Opent de volledige audiospeler bij tikken op de spraakbalk",
                     "faster_downloads", "Snellere downloads (512 KB x 8)",
-                    "faster_downloads_sub", "Verhoogt de downloadblokgrootte naar 512 KB en 8 parallelle verbindingen"
+                    "faster_downloads_sub", "Verhoogt de downloadblokgrootte naar 512 KB en 8 parallelle verbindingen",
+                    "sec_appearance", "Uiterlijk",
+                    "sec_appearance_sub", "AMOLED Black, tellers, seconden, markeringen",
+                    "sec_chats", "Chats & berichten",
+                    "sec_chats_sub", "Citaten, vegen, reacties, doorsturen",
+                    "sec_media", "Media & downloads",
+                    "sec_media_sub", "Videoberichten, bestanden, speler, snelheid",
+                    "grp_visual", "Thema & weergave",
+                    "grp_highlights", "Nieuwe functies markeren",
+                    "grp_ads_clean", "Advertenties & opruimen",
+                    "grp_privacy_guard", "Privacy & bescherming",
+                    "disable_double_tap", "Reacties bij dubbeltikken uitschakelen",
+                    "disable_double_tap_sub", "Voorkomt per ongeluk reageren bij dubbeltikken op een bericht",
+                    "disable_auto_next_voice", "Automatisch volgend spraakbericht uitschakelen",
+                    "disable_auto_next_voice_sub", "Stopt het afspelen zodra het huidige spraakbericht klaar is",
+                    "disable_screenshot_notice", "Screenshotmeldingen uitschakelen",
+                    "disable_screenshot_notice_sub", "Verstuurt geen melding meer bij het maken van een screenshot",
+                    "clean_url_trackers", "Trackers en UTM uit links verwijderen",
+                    "clean_url_trackers_sub", "Verwijdert trackingparameters (utm, fbclid, gclid, enz.) voor het openen"
                 );
             case "sw":
                 return putAll(
@@ -1864,7 +2188,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Ujumbe wa sauti katika kichezaji kamili",
                     "voice_in_full_player_sub", "Hufungua kichezaji kamili cha sauti unapogusa upau wa sauti",
                     "faster_downloads", "Upakuaji wa haraka (512 KB x 8)",
-                    "faster_downloads_sub", "Huongeza ukubwa wa kipande hadi 512 KB na miunganisho 8 sambamba"
+                    "faster_downloads_sub", "Huongeza ukubwa wa kipande hadi 512 KB na miunganisho 8 sambamba",
+                    "sec_appearance", "Muonekano",
+                    "sec_appearance_sub", "AMOLED Black, hesabu kamili, sekunde, alama",
+                    "sec_chats", "Gumzo na ujumbe",
+                    "sec_chats_sub", "Nukuu, kutelezesha, hisia, kusambaza",
+                    "sec_media", "Media na upakuaji",
+                    "sec_media_sub", "Video fupi, faili, kicheza sauti, kasi",
+                    "grp_visual", "Mandhari na mwonekano",
+                    "grp_highlights", "Alama za vipengele vipya",
+                    "grp_ads_clean", "Matangazo na usafi wa kiolesura",
+                    "grp_privacy_guard", "Faragha na ulinzi",
+                    "disable_double_tap", "Zima hisia za kugusa mara mbili",
+                    "disable_double_tap_sub", "Huzuia kuweka hisia kwa bahati mbaya unapogusa ujumbe mara mbili",
+                    "disable_auto_next_voice", "Zima kucheza ujumbe wa sauti unaofuata kiotomatiki",
+                    "disable_auto_next_voice_sub", "Husimamisha uchezaji baada ya ujumbe wa sauti wa sasa kuisha",
+                    "disable_screenshot_notice", "Zima arifa za picha ya skrini",
+                    "disable_screenshot_notice_sub", "Haitumi arifa kwa mwenzako unapopiga picha ya skrini",
+                    "clean_url_trackers", "Ondoa vifuatiliaji na UTM kwenye viungo",
+                    "clean_url_trackers_sub", "Huondoa vigezo vya ufuatiliaji (utm, fbclid, gclid n.k.) kabla ya kufungua"
                 );
             case "en":
             default:
@@ -1961,7 +2303,25 @@ public final class VortexGramLocales {
                     "voice_in_full_player", "Voice messages in full music player",
                     "voice_in_full_player_sub", "Opens the full audio player when tapping the voice message bar",
                     "faster_downloads", "Faster downloads (512 KB x 8)",
-                    "faster_downloads_sub", "Increases download chunk size to 512 KB with 8 concurrent requests"
+                    "faster_downloads_sub", "Increases download chunk size to 512 KB with 8 concurrent requests",
+                    "sec_appearance", "Appearance",
+                    "sec_appearance_sub", "AMOLED Black, counters, seconds, badges",
+                    "sec_chats", "Chats & Messages",
+                    "sec_chats_sub", "Quotes, swipes, reactions, forwarding",
+                    "sec_media", "Media & Downloads",
+                    "sec_media_sub", "Video notes, files, voice player, speed",
+                    "grp_visual", "Theme & Display",
+                    "grp_highlights", "New Feature Highlights",
+                    "grp_ads_clean", "Ads & Interface Cleanup",
+                    "grp_privacy_guard", "Privacy & Protection",
+                    "disable_double_tap", "Disable double-tap reactions",
+                    "disable_double_tap_sub", "Prevents accidental reactions when double-tapping a message",
+                    "disable_auto_next_voice", "Disable auto-next voice messages",
+                    "disable_auto_next_voice_sub", "Stops playback after the current voice message ends",
+                    "disable_screenshot_notice", "Disable screenshot notifications",
+                    "disable_screenshot_notice_sub", "Stops sending screenshot alerts to the other person",
+                    "clean_url_trackers", "Strip URL trackers and UTM tags",
+                    "clean_url_trackers_sub", "Removes tracking parameters (utm, fbclid, gclid, etc.) before opening links"
                 );
         }
     }

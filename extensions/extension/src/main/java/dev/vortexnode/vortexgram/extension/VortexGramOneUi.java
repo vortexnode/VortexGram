@@ -37,6 +37,8 @@ public final class VortexGramOneUi {
     public static final int ICON_UPDATES = 3;
     public static final int ICON_LOGS = 4;
     public static final int ICON_ABOUT = 5;
+    public static final int ICON_CHATS = 6;
+    public static final int ICON_MEDIA = 7;
 
     private VortexGramOneUi() {}
 
@@ -90,6 +92,16 @@ public final class VortexGramOneUi {
 
     public static int rippleColor(Context ctx) {
         return isDark(ctx) ? 0x26FFFFFF : 0x18000000;
+    }
+
+    public static TextView createSectionHeader(Context ctx, String title) {
+        TextView tv = new TextView(ctx);
+        tv.setText(title);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setTextColor(textSecondary(ctx));
+        tv.setPadding(dp(ctx, 26), dp(ctx, 10), dp(ctx, 26), dp(ctx, 4));
+        return tv;
     }
 
     public static LinearLayout createCard(Context ctx) {
@@ -249,6 +261,30 @@ public final class VortexGramOneUi {
                 path.lineTo(w * 0.30f, h * 0.64f);
                 canvas.drawPath(path, fgPaint);
                 canvas.drawLine(w * 0.52f, h * 0.62f, w * 0.72f, h * 0.62f, fgPaint);
+            } else if (iconType == ICON_CHATS) {
+                // Clean rounded speech bubble with two message lines
+                fgPaint.setStyle(Paint.Style.STROKE);
+                RectF bubble = new RectF(w * 0.25f, h * 0.27f, w * 0.75f, h * 0.65f);
+                canvas.drawRoundRect(bubble, dpf(getContext(), 5.5f), dpf(getContext(), 5.5f), fgPaint);
+                path.reset();
+                path.moveTo(w * 0.36f, h * 0.65f);
+                path.lineTo(w * 0.30f, h * 0.76f);
+                path.lineTo(w * 0.48f, h * 0.65f);
+                canvas.drawPath(path, fgPaint);
+                canvas.drawLine(w * 0.37f, h * 0.42f, w * 0.63f, h * 0.42f, fgPaint);
+                canvas.drawLine(w * 0.37f, h * 0.52f, w * 0.55f, h * 0.52f, fgPaint);
+            } else if (iconType == ICON_MEDIA) {
+                // Clean rounded play triangle inside media frame
+                fgPaint.setStyle(Paint.Style.STROKE);
+                RectF frame = new RectF(w * 0.25f, h * 0.27f, w * 0.75f, h * 0.73f);
+                canvas.drawRoundRect(frame, dpf(getContext(), 5.5f), dpf(getContext(), 5.5f), fgPaint);
+                fgPaint.setStyle(Paint.Style.FILL);
+                path.reset();
+                path.moveTo(w * 0.43f, h * 0.39f);
+                path.lineTo(w * 0.62f, cy);
+                path.lineTo(w * 0.43f, h * 0.61f);
+                path.close();
+                canvas.drawPath(path, fgPaint);
             } else {
                 // Crisp 'V' monogram for About
                 fgPaint.setStyle(Paint.Style.STROKE);
