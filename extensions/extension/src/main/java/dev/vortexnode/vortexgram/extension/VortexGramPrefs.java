@@ -34,6 +34,10 @@ public final class VortexGramPrefs {
     public static final String KEY_DISABLE_AUTO_NEXT_VOICE = "vg_disable_auto_next_voice";
     public static final String KEY_DISABLE_SCREENSHOT_NOTIFICATION = "vg_disable_screenshot_notification";
     public static final String KEY_CLEAN_URL_TRACKERS = "vg_clean_url_trackers";
+    public static final String KEY_HIDE_PINNED_MESSAGES = "vg_hide_pinned_messages";
+    public static final String KEY_HIDE_KEYBOARD_ON_SCROLL = "vg_hide_keyboard_on_scroll";
+    public static final String KEY_OPEN_LINKS_EXTERNAL = "vg_open_links_external";
+    public static final String KEY_CONFIRM_BEFORE_CALL = "vg_confirm_before_call";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -56,6 +60,8 @@ public final class VortexGramPrefs {
     public static final String FEATURE_WAVE2_CHATS = "feat_wave2_chats_016";
     public static final String FEATURE_WAVE2_MEDIA = "feat_wave2_media_016";
     public static final String FEATURE_WAVE2_PRIVACY = "feat_wave2_privacy_016";
+    public static final String FEATURE_WAVE2_B2_CHATS = "feat_wave2_b2_chats_017";
+    public static final String FEATURE_WAVE2_B2_PRIVACY = "feat_wave2_b2_privacy_017";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -73,7 +79,9 @@ public final class VortexGramPrefs {
         FEATURE_MEDIA_BLOCK3,
         FEATURE_WAVE2_CHATS,
         FEATURE_WAVE2_MEDIA,
-        FEATURE_WAVE2_PRIVACY
+        FEATURE_WAVE2_PRIVACY,
+        FEATURE_WAVE2_B2_CHATS,
+        FEATURE_WAVE2_B2_PRIVACY
     };
 
     private static volatile Context appContext;
@@ -273,6 +281,34 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_CLEAN_URL_TRACKERS, v).apply();
     }
 
+    public static boolean isHidePinnedMessages(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_PINNED_MESSAGES, false);
+    }
+    public static void setHidePinnedMessages(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_PINNED_MESSAGES, v).apply();
+    }
+
+    public static boolean isHideKeyboardOnScroll(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_KEYBOARD_ON_SCROLL, false);
+    }
+    public static void setHideKeyboardOnScroll(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_KEYBOARD_ON_SCROLL, v).apply();
+    }
+
+    public static boolean isOpenLinksExternal(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_OPEN_LINKS_EXTERNAL, false);
+    }
+    public static void setOpenLinksExternal(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_OPEN_LINKS_EXTERNAL, v).apply();
+    }
+
+    public static boolean isConfirmBeforeCall(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_CONFIRM_BEFORE_CALL, false);
+    }
+    public static void setConfirmBeforeCall(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_CONFIRM_BEFORE_CALL, v).apply();
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -338,7 +374,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test16";
+        cachedVersion = "0.1.0-test17";
         return cachedVersion;
     }
 

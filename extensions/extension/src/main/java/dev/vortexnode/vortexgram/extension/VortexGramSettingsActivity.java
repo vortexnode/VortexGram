@@ -403,7 +403,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SWIPE_NEXT)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FORWARD_NO_AUTHOR)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_CHATS),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_CHATS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -422,7 +423,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "sec_privacy_sub"),
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY),
             v -> showPage(PAGE_PRIVACY, true, false)
         ));
         body.addView(featuresCard);
@@ -615,6 +617,30 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "forward_no_author=" + checked);
             }
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_pinned_messages"),
+            VortexGramLocales.t(this, "hide_pinned_messages_sub"),
+            VortexGramPrefs.isHidePinnedMessages(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS),
+            checked -> {
+                VortexGramPrefs.setHidePinnedMessages(this, checked);
+                VortexGramLogManager.i(this, "hide_pinned_messages=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_keyboard_on_scroll"),
+            VortexGramLocales.t(this, "hide_keyboard_on_scroll_sub"),
+            VortexGramPrefs.isHideKeyboardOnScroll(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS),
+            checked -> {
+                VortexGramPrefs.setHideKeyboardOnScroll(this, checked);
+                VortexGramLogManager.i(this, "hide_keyboard_on_scroll=" + checked);
+            }
+        ));
         body.addView(card);
         return wrapScroll(body);
     }
@@ -786,6 +812,30 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "clean_url_trackers=" + checked);
             }
         ));
+        privCard.addView(VortexGramOneUi.createDivider(this));
+        privCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "open_links_external"),
+            VortexGramLocales.t(this, "open_links_external_sub"),
+            VortexGramPrefs.isOpenLinksExternal(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY),
+            checked -> {
+                VortexGramPrefs.setOpenLinksExternal(this, checked);
+                VortexGramLogManager.i(this, "open_links_external=" + checked);
+            }
+        ));
+        privCard.addView(VortexGramOneUi.createDivider(this));
+        privCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "confirm_before_call"),
+            VortexGramLocales.t(this, "confirm_before_call_sub"),
+            VortexGramPrefs.isConfirmBeforeCall(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY),
+            checked -> {
+                VortexGramPrefs.setConfirmBeforeCall(this, checked);
+                VortexGramLogManager.i(this, "confirm_before_call=" + checked);
+            }
+        ));
         body.addView(privCard);
         return wrapScroll(body);
     }
@@ -888,6 +938,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "disable_next_channel"), "next channel pull jump следующий канал автопереход" },
             { PAGE_CHATS, VortexGramLocales.t(this, "disable_double_tap"), "double tap reaction emoji реакции двойной тап" },
             { PAGE_CHATS, VortexGramLocales.t(this, "forward_no_author"), "forward no author sender anonymous пересылка без автора" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_pinned_messages"), "pinned message hide group channel закрепленные сообщения скрыть" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_keyboard_on_scroll"), "keyboard hide scroll chat клавиатура скрыть прокрутка" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
@@ -900,6 +952,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_phone_number"), "phone number hide номер телефона скрыть" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_screenshot_notice"), "screenshot notification anti скриншот уведомление" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "clean_url_trackers"), "utm url link tracker fbclid gclid ссылки трекеры очистка" },
+            { PAGE_PRIVACY, VortexGramLocales.t(this, "open_links_external"), "external browser links url внешний браузер ссылки" },
+            { PAGE_PRIVACY, VortexGramLocales.t(this, "confirm_before_call"), "confirm call audio video звонок подтверждение" },
             { PAGE_UPDATES_LOGIN, VortexGramLocales.t(this, "disable_updates"), "update telegram.org обновления" },
             { PAGE_UPDATES_LOGIN, VortexGramLocales.t(this, "in_app_codes"), "login passkey sms code вход коды" },
             { PAGE_LOGS, VortexGramLocales.t(this, "verbose_log"), "debug log battery логи батарея" },

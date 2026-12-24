@@ -973,5 +973,159 @@ public final class VortexGramHooks {
         }
     }
 
+    private static volatile String voipStartCallClassName;
+    private static volatile String voipStartCallMethodName;
+    private static volatile boolean callConfirmedOnce = false;
+
+    public static void registerVoIPStartCall(String className, String methodName) {
+        voipStartCallClassName = className;
+        voipStartCallMethodName = methodName;
+    }
+
+    public static boolean shouldHidePinnedMessages() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isHidePinnedMessages(ctx);
+            if (enabled) VortexGramLogManager.recordHidePinnedMessagesActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static void onChatListScrollStateChanged(View recyclerView, int newState) {
+        if (newState != 1 || recyclerView == null) return;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isHideKeyboardOnScroll(ctx)) return;
+            android.os.IBinder token = recyclerView.getWindowToken();
+            if (token == null) return;
+            android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) recyclerView.getContext()
+                    .getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null && imm.isAcceptingText()) {
+                imm.hideSoftInputFromWindow(token, 0);
+                VortexGramLogManager.recordHideKeyboardOnScrollActive(ctx);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean shouldOpenUrlExternally(android.net.Uri uri) {
+        if (uri == null) return false;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isOpenLinksExternal(ctx)) return false;
+            String scheme = uri.getScheme();
+            if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
+                return false;
+            }
+            String host = uri.getHost();
+            if (host != null) {
+                String h = host.toLowerCase(java.util.Locale.ROOT);
+                if (h.equals("t.me") || h.endsWith(".t.me")
+                    || h.equals("telegram.me") || h.endsWith(".telegram.me")
+                    || h.equals("telegram.dog") || h.endsWith(".telegram.dog")
+                    || h.equals("telegra.ph") || h.endsWith(".telegra.ph")) {
+                    return false;
+                }
+            }
+            VortexGramLogManager.recordOpenLinksExternalActive(ctx);
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean interceptCallForConfirmation(
+            final Object userObj,
+            final boolean isVideo,
+            final boolean canVideo,
+            final Activity activity,
+            final Object userFullObj,
+            final Object accountObj) {
+        try {
+            if (callConfirmedOnce) {
+                callConfirmedOnce = false;
+                return false;
+            }
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isConfirmBeforeCall(ctx)) return false;
+            if (activity == null || activity.isFinishing()) return false;
+            final String clsName = voipStartCallClassName;
+            final String mName = voipStartCallMethodName;
+            if (clsName == null || mName == null) return false;
+
+            final Class<?> voipCls = Class.forName(clsName, false, activity.getClassLoader());
+            Method targetMethod = null;
+            for (Method m : voipCls.getDeclaredMethods()) {
+                if (m.getName().equals(mName) && m.getParameterTypes().length == 6) {
+                    targetMethod = m;
+                    break;
+                }
+            }
+            if (targetMethod == null) return false;
+            targetMethod.setAccessible(true);
+            final Method startCallMethod = targetMethod;
+
+            String peerName = "";
+            if (userObj != null) {
+                try {
+                    Object fn = userObj.getClass().getField("first_name").get(userObj);
+                    Object ln = userObj.getClass().getField("last_name").get(userObj);
+                    StringBuilder sb = new StringBuilder();
+                    if (fn instanceof String && !((String) fn).isEmpty()) sb.append((String) fn);
+                    if (ln instanceof String && !((String) ln).isEmpty()) {
+                        if (sb.length() > 0) sb.append(' ');
+                        sb.append((String) ln);
+                    }
+                    peerName = sb.toString().trim();
+                } catch (Throwable ignored) {}
+            }
+            final String title = VortexGramLocales.t(activity, "confirm_call_title");
+            final String baseMsg = VortexGramLocales.t(activity, isVideo ? "confirm_call_video" : "confirm_call_audio");
+            final String message = peerName.isEmpty() ? baseMsg : (baseMsg + "\n" + peerName);
+            final String btnCall = VortexGramLocales.t(activity, "btn_call");
+            final String btnCancel = VortexGramLocales.t(activity, "btn_cancel");
+
+            activity.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (activity.isFinishing()) return;
+                    try {
+                        boolean dark = isTelegramThemeDark(activity);
+                        int themeRes = dark
+                            ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                            : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
+                        new android.app.AlertDialog.Builder(activity, themeRes)
+                            .setTitle(title)
+                            .setMessage(message)
+                            .setPositiveButton(btnCall, new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface dialog, int which) {
+                                    callConfirmedOnce = true;
+                                    VortexGramLogManager.recordConfirmBeforeCallActive(activity, true);
+                                    try {
+                                        startCallMethod.invoke(null, userObj, isVideo, canVideo, activity, userFullObj, accountObj);
+                                    } catch (Throwable t) {
+                                        callConfirmedOnce = false;
+                                        VortexGramLogManager.e(activity, "Confirmed call invoke failed", t);
+                                    }
+                                }
+                            })
+                            .setNegativeButton(btnCancel, new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface dialog, int which) {
+                                    VortexGramLogManager.recordConfirmBeforeCallActive(activity, false);
+                                }
+                            })
+                            .show();
+                    } catch (Throwable t) {
+                        VortexGramLogManager.e(activity, "Confirm call dialog failed", t);
+                    }
+                }
+            });
+            return true;
+        } catch (Throwable t) {
+            callConfirmedOnce = false;
+            return false;
+        }
+    }
+
     public static void onProfileResume(Object profileActivity) {}
 }

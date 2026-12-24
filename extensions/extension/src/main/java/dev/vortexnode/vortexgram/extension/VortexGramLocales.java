@@ -154,7 +154,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Отключить уведомления о скриншотах",
                     "disable_screenshot_notice_sub", "Не отправляет собеседнику уведомление о сделанном скриншоте",
                     "clean_url_trackers", "Очистка трекеров и UTM в ссылках",
-                    "clean_url_trackers_sub", "Удаляет параметры отслеживания (utm, fbclid, gclid и др.) перед открытием"
+                    "clean_url_trackers_sub", "Удаляет параметры отслеживания (utm, fbclid, gclid и др.) перед открытием",
+                    "hide_pinned_messages", "Скрывать закреплённые сообщения",
+                    "hide_pinned_messages_sub", "Убирает панель закреплённых сообщений в группах и каналах",
+                    "hide_keyboard_on_scroll", "Скрывать клавиатуру при прокрутке",
+                    "hide_keyboard_on_scroll_sub", "Автоматически убирает клавиатуру при пролистывании чата",
+                    "open_links_external", "Открывать ссылки во внешнем браузере",
+                    "open_links_external_sub", "Открывает веб-ссылки сразу в системном браузере по умолчанию",
+                    "confirm_before_call", "Подтверждение перед звонком",
+                    "confirm_before_call_sub", "Спрашивает подтверждение перед началом аудио- или видеозвонка",
+                    "confirm_call_title", "Подтвердить звонок",
+                    "confirm_call_audio", "Начать аудиозвонок?",
+                    "confirm_call_video", "Начать видеозвонок?",
+                    "btn_call", "Позвонить",
+                    "btn_cancel", "Отмена"
                 );
             case "uk":
                 return putAll(
@@ -268,7 +281,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Вимкнути сповіщення про скріншоти",
                     "disable_screenshot_notice_sub", "Не надсилає співрозмовнику сповіщення про зроблений скріншот",
                     "clean_url_trackers", "Очищення трекерів і UTM у посиланнях",
-                    "clean_url_trackers_sub", "Видаляє параметри відстеження (utm, fbclid, gclid тощо) перед відкриттям"
+                    "clean_url_trackers_sub", "Видаляє параметри відстеження (utm, fbclid, gclid тощо) перед відкриттям",
+                    "hide_pinned_messages", "Приховувати закріплені повідомлення",
+                    "hide_pinned_messages_sub", "Прибирає панель закріплених повідомлень у групах і каналах",
+                    "hide_keyboard_on_scroll", "Приховувати клавіатуру під час прокрутки",
+                    "hide_keyboard_on_scroll_sub", "Автоматично прибирає клавіатуру під час гортання чату",
+                    "open_links_external", "Відкривати посилання у зовнішньому браузері",
+                    "open_links_external_sub", "Відкриває вебпосилання одразу в системному браузері за замовчуванням",
+                    "confirm_before_call", "Підтвердження перед дзвінком",
+                    "confirm_before_call_sub", "Запитує підтвердження перед початком аудіо- або відеодзвінка",
+                    "confirm_call_title", "Підтвердити дзвінок",
+                    "confirm_call_audio", "Почати аудіодзвінок?",
+                    "confirm_call_video", "Почати відеодзвінок?",
+                    "btn_call", "Подзвонити",
+                    "btn_cancel", "Скасувати"
                 );
             case "es":
                 return putAll(
@@ -382,7 +408,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Desactivar avisos de captura de pantalla",
                     "disable_screenshot_notice_sub", "No envía alertas al hacer capturas de pantalla",
                     "clean_url_trackers", "Limpiar rastreadores y UTM en enlaces",
-                    "clean_url_trackers_sub", "Elimina parámetros de seguimiento (utm, fbclid, gclid, etc.) al abrir enlaces"
+                    "clean_url_trackers_sub", "Elimina parámetros de seguimiento (utm, fbclid, gclid, etc.) al abrir enlaces",
+                    "hide_pinned_messages", "Ocultar mensajes fijados",
+                    "hide_pinned_messages_sub", "Oculta la barra de mensajes fijados en grupos y canales",
+                    "hide_keyboard_on_scroll", "Ocultar teclado al desplazar",
+                    "hide_keyboard_on_scroll_sub", "Oculta el teclado automáticamente al desplazarte por el chat",
+                    "open_links_external", "Abrir enlaces en navegador externo",
+                    "open_links_external_sub", "Abre enlaces web directamente en tu navegador predeterminado",
+                    "confirm_before_call", "Confirmar antes de llamar",
+                    "confirm_before_call_sub", "Pide confirmación antes de iniciar una llamada de voz o video",
+                    "confirm_call_title", "Confirmar llamada",
+                    "confirm_call_audio", "¿Iniciar llamada de voz?",
+                    "confirm_call_video", "¿Iniciar videollamada?",
+                    "btn_call", "Llamar",
+                    "btn_cancel", "Cancelar"
                 );
             case "pt":
                 return putAll(
@@ -496,7 +535,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Desativar avisos de captura de tela",
                     "disable_screenshot_notice_sub", "Impede o envio de alertas de captura de tela",
                     "clean_url_trackers", "Limpar rastreadores e UTM nos links",
-                    "clean_url_trackers_sub", "Remove parâmetros de rastreamento (utm, fbclid, gclid, etc.) antes de abrir"
+                    "clean_url_trackers_sub", "Remove parâmetros de rastreamento (utm, fbclid, gclid, etc.) antes de abrir",
+                    "hide_pinned_messages", "Ocultar mensagens fixadas",
+                    "hide_pinned_messages_sub", "Oculta a barra de mensagens fixadas em grupos e canais",
+                    "hide_keyboard_on_scroll", "Ocultar teclado ao rolar",
+                    "hide_keyboard_on_scroll_sub", "Oculta o teclado automaticamente ao rolar o chat",
+                    "open_links_external", "Abrir links no navegador externo",
+                    "open_links_external_sub", "Abre links da web diretamente no navegador padrão do sistema",
+                    "confirm_before_call", "Confirmar antes de ligar",
+                    "confirm_before_call_sub", "Pede confirmação antes de iniciar uma chamada de voz ou vídeo",
+                    "confirm_call_title", "Confirmar chamada",
+                    "confirm_call_audio", "Iniciar chamada de voz?",
+                    "confirm_call_video", "Iniciar chamada de vídeo?",
+                    "btn_call", "Ligar",
+                    "btn_cancel", "Cancelar"
                 );
             case "de":
                 return putAll(
@@ -610,7 +662,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Screenshot-Benachrichtigungen deaktivieren",
                     "disable_screenshot_notice_sub", "Sendet keine Warnung mehr bei Bildschirmfotos",
                     "clean_url_trackers", "Tracker und UTM aus Links entfernen",
-                    "clean_url_trackers_sub", "Entfernt Tracking-Parameter (utm, fbclid, gclid usw.) vor dem Öffnen"
+                    "clean_url_trackers_sub", "Entfernt Tracking-Parameter (utm, fbclid, gclid usw.) vor dem Öffnen",
+                    "hide_pinned_messages", "Angeheftete Nachrichten ausblenden",
+                    "hide_pinned_messages_sub", "Blendet die Leiste angehefteter Nachrichten in Gruppen und Kanälen aus",
+                    "hide_keyboard_on_scroll", "Tastatur beim Scrollen ausblenden",
+                    "hide_keyboard_on_scroll_sub", "Blendet die Tastatur beim Scrollen im Chat automatisch aus",
+                    "open_links_external", "Links im externen Browser öffnen",
+                    "open_links_external_sub", "Öffnet Weblinks direkt im Standardbrowser des Systems",
+                    "confirm_before_call", "Vor Anrufen bestätigen",
+                    "confirm_before_call_sub", "Fragt vor dem Starten eines Sprach- oder Videoanrufs nach",
+                    "confirm_call_title", "Anruf bestätigen",
+                    "confirm_call_audio", "Sprachanruf starten?",
+                    "confirm_call_video", "Videoanruf starten?",
+                    "btn_call", "Anrufen",
+                    "btn_cancel", "Abbrechen"
                 );
             case "fr":
                 return putAll(
@@ -724,7 +789,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Désactiver les alertes de capture d'écran",
                     "disable_screenshot_notice_sub", "Empêche l'envoi de notifications de capture d'écran",
                     "clean_url_trackers", "Nettoyer les traceurs et UTM des liens",
-                    "clean_url_trackers_sub", "Supprime les paramètres de suivi (utm, fbclid, gclid, etc.) avant ouverture"
+                    "clean_url_trackers_sub", "Supprime les paramètres de suivi (utm, fbclid, gclid, etc.) avant ouverture",
+                    "hide_pinned_messages", "Masquer les messages épinglés",
+                    "hide_pinned_messages_sub", "Masque la barre des messages épinglés dans les groupes et canaux",
+                    "hide_keyboard_on_scroll", "Masquer le clavier au défilement",
+                    "hide_keyboard_on_scroll_sub", "Masque automatiquement le clavier lorsque vous faites défiler le chat",
+                    "open_links_external", "Ouvrir les liens dans un navigateur externe",
+                    "open_links_external_sub", "Ouvre les liens web directement dans votre navigateur par défaut",
+                    "confirm_before_call", "Confirmer avant d'appeler",
+                    "confirm_before_call_sub", "Demande une confirmation avant de lancer un appel audio ou vidéo",
+                    "confirm_call_title", "Confirmer l'appel",
+                    "confirm_call_audio", "Lancer l'appel audio ?",
+                    "confirm_call_video", "Lancer l'appel vidéo ?",
+                    "btn_call", "Appeler",
+                    "btn_cancel", "Annuler"
                 );
             case "it":
                 return putAll(
@@ -838,7 +916,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Disattiva notifiche screenshot",
                     "disable_screenshot_notice_sub", "Non invia avvisi quando fai uno screenshot",
                     "clean_url_trackers", "Rimuovi tracker e UTM dai link",
-                    "clean_url_trackers_sub", "Elimina i parametri di tracciamento (utm, fbclid, gclid, ecc.) prima di aprire"
+                    "clean_url_trackers_sub", "Elimina i parametri di tracciamento (utm, fbclid, gclid, ecc.) prima di aprire",
+                    "hide_pinned_messages", "Nascondi messaggi fissati",
+                    "hide_pinned_messages_sub", "Nasconde la barra dei messaggi fissati in gruppi e canali",
+                    "hide_keyboard_on_scroll", "Nascondi tastiera allo scorrimento",
+                    "hide_keyboard_on_scroll_sub", "Nasconde automaticamente la tastiera quando scorri la chat",
+                    "open_links_external", "Apri link nel browser esterno",
+                    "open_links_external_sub", "Apre i link web direttamente nel browser predefinito di sistema",
+                    "confirm_before_call", "Conferma prima di chiamare",
+                    "confirm_before_call_sub", "Chiede conferma prima di avviare una chiamata vocale o video",
+                    "confirm_call_title", "Conferma chiamata",
+                    "confirm_call_audio", "Avviare chiamata vocale?",
+                    "confirm_call_video", "Avviare videochiamata?",
+                    "btn_call", "Chiama",
+                    "btn_cancel", "Annulla"
                 );
             case "pl":
                 return putAll(
@@ -952,7 +1043,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Wyłącz powiadomienia o zrzutach ekranu",
                     "disable_screenshot_notice_sub", "Nie wysyła rozmówcy powiadomienia o wykonaniu zrzutu ekranu",
                     "clean_url_trackers", "Usuwaj trackery i UTM z linków",
-                    "clean_url_trackers_sub", "Czyści parametry śledzące (utm, fbclid, gclid itp.) przed otwarciem"
+                    "clean_url_trackers_sub", "Czyści parametry śledzące (utm, fbclid, gclid itp.) przed otwarciem",
+                    "hide_pinned_messages", "Ukryj przypięte wiadomości",
+                    "hide_pinned_messages_sub", "Ukrywa pasek przypiętych wiadomości w grupach i kanałach",
+                    "hide_keyboard_on_scroll", "Ukryj klawiaturę podczas przewijania",
+                    "hide_keyboard_on_scroll_sub", "Automatycznie chowa klawiaturę podczas przewijania czatu",
+                    "open_links_external", "Otwieraj linki w zewnętrznej przeglądarce",
+                    "open_links_external_sub", "Otwiera linki bezpośrednio w domyślnej przeglądarce systemu",
+                    "confirm_before_call", "Potwierdzaj przed połączeniem",
+                    "confirm_before_call_sub", "Pyta o potwierdzenie przed rozpoczęciem rozmowy głosowej lub wideo",
+                    "confirm_call_title", "Potwierdź połączenie",
+                    "confirm_call_audio", "Rozpocząć rozmowę głosową?",
+                    "confirm_call_video", "Rozpocząć rozmowę wideo?",
+                    "btn_call", "Zadzwoń",
+                    "btn_cancel", "Anuluj"
                 );
             case "tr":
                 return putAll(
@@ -1066,7 +1170,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Ekran görüntüsü bildirimlerini kapat",
                     "disable_screenshot_notice_sub", "Karşı tarafa ekran görüntüsü uyarısı göndermez",
                     "clean_url_trackers", "Bağlantılardan izleyici ve UTM temizle",
-                    "clean_url_trackers_sub", "Açmadan önce izleme parametrelerini (utm, fbclid, gclid vb.) kaldırır"
+                    "clean_url_trackers_sub", "Açmadan önce izleme parametrelerini (utm, fbclid, gclid vb.) kaldırır",
+                    "hide_pinned_messages", "Sabitlenen mesajları gizle",
+                    "hide_pinned_messages_sub", "Gruplarda ve kanallarda sabitlenen mesaj çubuğunu gizler",
+                    "hide_keyboard_on_scroll", "Kaydırırken klavyeyi gizle",
+                    "hide_keyboard_on_scroll_sub", "Sohbeti kaydırırken klavyeyi otomatik olarak kapatır",
+                    "open_links_external", "Bağlantıları harici tarayıcıda aç",
+                    "open_links_external_sub", "Web bağlantılarını doğrudan varsayılan sistem tarayıcısında açar",
+                    "confirm_before_call", "Aramadan önce onayla",
+                    "confirm_before_call_sub", "Sesli veya görüntülü arama başlatmadan önce onay ister",
+                    "confirm_call_title", "Aramayı onayla",
+                    "confirm_call_audio", "Sesli arama başlatılsın mı?",
+                    "confirm_call_video", "Görüntülü arama başlatılsın mı?",
+                    "btn_call", "Ara",
+                    "btn_cancel", "İptal"
                 );
             case "ar":
                 return putAll(
@@ -1180,7 +1297,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "تعطيل إشعارات لقطة الشاشة",
                     "disable_screenshot_notice_sub", "يمنع إرسال تنبيه عند أخذ لقطة شاشة",
                     "clean_url_trackers", "إزالة متتبعات الروابط وUTM",
-                    "clean_url_trackers_sub", "يحذف معاملات التتبع (utm وfbclid وgclid وغيرها) قبل فتح الروابط"
+                    "clean_url_trackers_sub", "يحذف معاملات التتبع (utm وfbclid وgclid وغيرها) قبل فتح الروابط",
+                    "hide_pinned_messages", "إخفاء الرسائل المثبتة",
+                    "hide_pinned_messages_sub", "يخفي شريط الرسائل المثبتة في المجموعات والقنوات",
+                    "hide_keyboard_on_scroll", "إخفاء لوحة المفاتيح عند التمرير",
+                    "hide_keyboard_on_scroll_sub", "يخفي لوحة المفاتيح تلقائيا عند تمرير المحادثة",
+                    "open_links_external", "فتح الروابط في متصفح خارجي",
+                    "open_links_external_sub", "يفتح روابط الويب مباشرة في المتصفح الافتراضي للنظام",
+                    "confirm_before_call", "التأكيد قبل الاتصال",
+                    "confirm_before_call_sub", "يطلب التأكيد قبل بدء مكالمة صوتية أو مرئية",
+                    "confirm_call_title", "تأكيد المكالمة",
+                    "confirm_call_audio", "بدء مكالمة صوتية؟",
+                    "confirm_call_video", "بدء مكالمة فيديو؟",
+                    "btn_call", "اتصال",
+                    "btn_cancel", "إلغاء"
                 );
             case "fa":
                 return putAll(
@@ -1294,7 +1424,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "غیرفعال کردن اعلان اسکرین‌شات",
                     "disable_screenshot_notice_sub", "اعلان گرفتن اسکرین‌شات را برای طرف مقابل ارسال نمی‌کند",
                     "clean_url_trackers", "حذف ردیاب‌ها و UTM از لینک‌ها",
-                    "clean_url_trackers_sub", "پارامترهای ردیابی (utm، fbclid، gclid و غیره) را پیش از باز کردن حذف می‌کند"
+                    "clean_url_trackers_sub", "پارامترهای ردیابی (utm، fbclid، gclid و غیره) را پیش از باز کردن حذف می‌کند",
+                    "hide_pinned_messages", "پنهان کردن پیام‌های سنجاق‌شده",
+                    "hide_pinned_messages_sub", "نوار پیام‌های سنجاق‌شده را در گروه‌ها و کانال‌ها پنهان می‌کند",
+                    "hide_keyboard_on_scroll", "پنهان کردن صفحه‌کلید هنگام پیمایش",
+                    "hide_keyboard_on_scroll_sub", "هنگام پیمایش گفتگو صفحه‌کلید را به‌طور خودکار می‌بندد",
+                    "open_links_external", "باز کردن لینک‌ها در مرورگر خارجی",
+                    "open_links_external_sub", "لینک‌های وب را مستقیما در مرورگر پیش‌فرض سیستم باز می‌کند",
+                    "confirm_before_call", "تایید پیش از تماس",
+                    "confirm_before_call_sub", "پیش از شروع تماس صوتی یا تصویری تایید می‌گیرد",
+                    "confirm_call_title", "تایید تماس",
+                    "confirm_call_audio", "شروع تماس صوتی؟",
+                    "confirm_call_video", "شروع تماس تصویری؟",
+                    "btn_call", "تماس",
+                    "btn_cancel", "لغو"
                 );
             case "hi":
                 return putAll(
@@ -1408,7 +1551,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "स्क्रीनशॉट सूचनाएं बंद करें",
                     "disable_screenshot_notice_sub", "स्क्रीनशॉट लेने पर दूसरे व्यक्ति को अलर्ट नहीं भेजता",
                     "clean_url_trackers", "लिंक से ट्रैकर और UTM हटाएं",
-                    "clean_url_trackers_sub", "लिंक खोलने से पहले ट्रैकिंग पैरामीटर (utm, fbclid, gclid आदि) हटाता है"
+                    "clean_url_trackers_sub", "लिंक खोलने से पहले ट्रैकिंग पैरामीटर (utm, fbclid, gclid आदि) हटाता है",
+                    "hide_pinned_messages", "पिन किए गए संदेश छिपाएं",
+                    "hide_pinned_messages_sub", "समूहों और चैनलों में पिन संदेश बार को छिपाता है",
+                    "hide_keyboard_on_scroll", "स्क्रॉल करने पर कीबोर्ड छिपाएं",
+                    "hide_keyboard_on_scroll_sub", "चैट स्क्रॉल करते समय कीबोर्ड अपने आप बंद कर देता है",
+                    "open_links_external", "बाहरी ब्राउज़र में लिंक खोलें",
+                    "open_links_external_sub", "वेब लिंक सीधे सिस्टम के डिफ़ॉल्ट ब्राउज़र में खोलता है",
+                    "confirm_before_call", "कॉल से पहले पुष्टि करें",
+                    "confirm_before_call_sub", "ऑडियो या वीडियो कॉल शुरू करने से पहले पुष्टि पूछता है",
+                    "confirm_call_title", "कॉल की पुष्टि करें",
+                    "confirm_call_audio", "ऑडियो कॉल शुरू करें?",
+                    "confirm_call_video", "वीडियो कॉल शुरू करें?",
+                    "btn_call", "कॉल करें",
+                    "btn_cancel", "रद्द करें"
                 );
             case "zh":
                 return putAll(
@@ -1522,7 +1678,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "禁用截屏通知",
                     "disable_screenshot_notice_sub", "截屏时不向对方发送提醒",
                     "clean_url_trackers", "清理链接跟踪参数与 UTM",
-                    "clean_url_trackers_sub", "打开链接前自动移除 utm、fbclid、gclid 等跟踪参数"
+                    "clean_url_trackers_sub", "打开链接前自动移除 utm、fbclid、gclid 等跟踪参数",
+                    "hide_pinned_messages", "隐藏置顶消息",
+                    "hide_pinned_messages_sub", "在群组和频道中隐藏顶部的置顶消息栏",
+                    "hide_keyboard_on_scroll", "滚动聊天时隐藏键盘",
+                    "hide_keyboard_on_scroll_sub", "滑动聊天记录时自动收起输入法键盘",
+                    "open_links_external", "使用外部浏览器打开链接",
+                    "open_links_external_sub", "直接使用系统默认浏览器打开网页链接",
+                    "confirm_before_call", "通话前二次确认",
+                    "confirm_before_call_sub", "发起语音或视频通话前弹出确认提示",
+                    "confirm_call_title", "确认通话",
+                    "confirm_call_audio", "开始语音通话？",
+                    "confirm_call_video", "开始视频通话？",
+                    "btn_call", "呼叫",
+                    "btn_cancel", "取消"
                 );
             case "ja":
                 return putAll(
@@ -1636,7 +1805,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "スクリーンショット通知を無効化",
                     "disable_screenshot_notice_sub", "スクリーンショット撮影時の相手への通知を防ぎます",
                     "clean_url_trackers", "リンクのトラッカーとUTMを削除",
-                    "clean_url_trackers_sub", "リンクを開く前にutm、fbclid、gclidなどの追跡パラメータを削除します"
+                    "clean_url_trackers_sub", "リンクを開く前にutm、fbclid、gclidなどの追跡パラメータを削除します",
+                    "hide_pinned_messages", "ピン留めメッセージを非表示",
+                    "hide_pinned_messages_sub", "グループやチャンネルのピン留めバーを非表示にします",
+                    "hide_keyboard_on_scroll", "スクロール時にキーボードを隠す",
+                    "hide_keyboard_on_scroll_sub", "チャットをスクロールするとキーボードを自動で閉じます",
+                    "open_links_external", "外部ブラウザでリンクを開く",
+                    "open_links_external_sub", "ウェブリンクをシステムの既定ブラウザで直接開きます",
+                    "confirm_before_call", "通話前に確認する",
+                    "confirm_before_call_sub", "音声通話やビデオ通話の発信前に確認ダイアログを表示します",
+                    "confirm_call_title", "通話の確認",
+                    "confirm_call_audio", "音声通話を開始しますか？",
+                    "confirm_call_video", "ビデオ通話を開始しますか？",
+                    "btn_call", "発信",
+                    "btn_cancel", "キャンセル"
                 );
             case "ko":
                 return putAll(
@@ -1750,7 +1932,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "스크린샷 알림 끄기",
                     "disable_screenshot_notice_sub", "스크린샷을 찍어도 상대방에게 알림을 보내지 않습니다",
                     "clean_url_trackers", "링크 추적기 및 UTM 제거",
-                    "clean_url_trackers_sub", "링크를 열기 전에 추적 매개변수(utm, fbclid, gclid 등)를 제거합니다"
+                    "clean_url_trackers_sub", "링크를 열기 전에 추적 매개변수(utm, fbclid, gclid 등)를 제거합니다",
+                    "hide_pinned_messages", "고정된 메시지 숨기기",
+                    "hide_pinned_messages_sub", "그룹 및 채널 상단의 고정된 메시지 바를 숨깁니다",
+                    "hide_keyboard_on_scroll", "스크롤 시 키보드 숨기기",
+                    "hide_keyboard_on_scroll_sub", "채팅을 스크롤할 때 키보드를 자동으로 닫습니다",
+                    "open_links_external", "외부 브라우저로 링크 열기",
+                    "open_links_external_sub", "웹 링크를 시스템 기본 브라우저에서 바로 엽니다",
+                    "confirm_before_call", "통화 전 확인",
+                    "confirm_before_call_sub", "음성 또는 영상 통화를 시작하기 전에 확인을 요청합니다",
+                    "confirm_call_title", "통화 확인",
+                    "confirm_call_audio", "음성 통화를 시작할까요?",
+                    "confirm_call_video", "영상 통화를 시작할까요?",
+                    "btn_call", "통화",
+                    "btn_cancel", "취소"
                 );
             case "id":
                 return putAll(
@@ -1864,7 +2059,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Nonaktifkan notifikasi tangkapan layar",
                     "disable_screenshot_notice_sub", "Tidak mengirim peringatan saat mengambil tangkapan layar",
                     "clean_url_trackers", "Hapus pelacak dan UTM di tautan",
-                    "clean_url_trackers_sub", "Menghapus parameter pelacakan (utm, fbclid, gclid, dll.) sebelum membuka tautan"
+                    "clean_url_trackers_sub", "Menghapus parameter pelacakan (utm, fbclid, gclid, dll.) sebelum membuka tautan",
+                    "hide_pinned_messages", "Sembunyikan pesan disematkan",
+                    "hide_pinned_messages_sub", "Menyembunyikan bilah pesan disematkan di grup dan saluran",
+                    "hide_keyboard_on_scroll", "Sembunyikan keyboard saat menggulir",
+                    "hide_keyboard_on_scroll_sub", "Menutup keyboard secara otomatis saat menggulir obrolan",
+                    "open_links_external", "Buka tautan di browser eksternal",
+                    "open_links_external_sub", "Membuka tautan web langsung di browser bawaan sistem",
+                    "confirm_before_call", "Konfirmasi sebelum menelepon",
+                    "confirm_before_call_sub", "Meminta konfirmasi sebelum memulai panggilan suara atau video",
+                    "confirm_call_title", "Konfirmasi panggilan",
+                    "confirm_call_audio", "Mulai panggilan suara?",
+                    "confirm_call_video", "Mulai panggilan video?",
+                    "btn_call", "Telepon",
+                    "btn_cancel", "Batal"
                 );
             case "vi":
                 return putAll(
@@ -1978,7 +2186,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Tắt thông báo chụp màn hình",
                     "disable_screenshot_notice_sub", "Không gửi cảnh báo cho đối phương khi chụp màn hình",
                     "clean_url_trackers", "Xóa mã theo dõi và UTM trong liên kết",
-                    "clean_url_trackers_sub", "Loại bỏ tham số theo dõi (utm, fbclid, gclid, v.v.) trước khi mở liên kết"
+                    "clean_url_trackers_sub", "Loại bỏ tham số theo dõi (utm, fbclid, gclid, v.v.) trước khi mở liên kết",
+                    "hide_pinned_messages", "Ẩn tin nhắn đã ghim",
+                    "hide_pinned_messages_sub", "Ẩn thanh tin nhắn đã ghim trong nhóm và kênh",
+                    "hide_keyboard_on_scroll", "Ẩn bàn phím khi cuộn",
+                    "hide_keyboard_on_scroll_sub", "Tự động ẩn bàn phím khi bạn cuộn cuộc trò chuyện",
+                    "open_links_external", "Mở liên kết bằng trình duyệt ngoài",
+                    "open_links_external_sub", "Mở liên kết web trực tiếp bằng trình duyệt mặc định của hệ thống",
+                    "confirm_before_call", "Xác nhận trước khi gọi",
+                    "confirm_before_call_sub", "Hỏi xác nhận trước khi bắt đầu cuộc gọi thoại hoặc video",
+                    "confirm_call_title", "Xác nhận cuộc gọi",
+                    "confirm_call_audio", "Bắt đầu cuộc gọi thoại?",
+                    "confirm_call_video", "Bắt đầu cuộc gọi video?",
+                    "btn_call", "Gọi",
+                    "btn_cancel", "Hủy"
                 );
             case "nl":
                 return putAll(
@@ -2092,7 +2313,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Screenshotmeldingen uitschakelen",
                     "disable_screenshot_notice_sub", "Verstuurt geen melding meer bij het maken van een screenshot",
                     "clean_url_trackers", "Trackers en UTM uit links verwijderen",
-                    "clean_url_trackers_sub", "Verwijdert trackingparameters (utm, fbclid, gclid, enz.) voor het openen"
+                    "clean_url_trackers_sub", "Verwijdert trackingparameters (utm, fbclid, gclid, enz.) voor het openen",
+                    "hide_pinned_messages", "Vastgezette berichten verbergen",
+                    "hide_pinned_messages_sub", "Verbergt de balk met vastgezette berichten in groepen en kanalen",
+                    "hide_keyboard_on_scroll", "Toetsenbord verbergen bij scrollen",
+                    "hide_keyboard_on_scroll_sub", "Verbergt het toetsenbord automatisch bij het scrollen door de chat",
+                    "open_links_external", "Links openen in externe browser",
+                    "open_links_external_sub", "Opent weblinks direct in de standaard systeembrowser",
+                    "confirm_before_call", "Bevestigen voor bellen",
+                    "confirm_before_call_sub", "Vraagt om bevestiging voordat een spraak- of videogesprek start",
+                    "confirm_call_title", "Oproep bevestigen",
+                    "confirm_call_audio", "Spraakoproep starten?",
+                    "confirm_call_video", "Video-oproep starten?",
+                    "btn_call", "Bellen",
+                    "btn_cancel", "Annuleren"
                 );
             case "sw":
                 return putAll(
@@ -2206,7 +2440,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Zima arifa za picha ya skrini",
                     "disable_screenshot_notice_sub", "Haitumi arifa kwa mwenzako unapopiga picha ya skrini",
                     "clean_url_trackers", "Ondoa vifuatiliaji na UTM kwenye viungo",
-                    "clean_url_trackers_sub", "Huondoa vigezo vya ufuatiliaji (utm, fbclid, gclid n.k.) kabla ya kufungua"
+                    "clean_url_trackers_sub", "Huondoa vigezo vya ufuatiliaji (utm, fbclid, gclid n.k.) kabla ya kufungua",
+                    "hide_pinned_messages", "Ficha ujumbe uliobandikwa",
+                    "hide_pinned_messages_sub", "Huficha upau wa ujumbe uliobandikwa katika vikundi na chaneli",
+                    "hide_keyboard_on_scroll", "Ficha kibodi unaposogeza",
+                    "hide_keyboard_on_scroll_sub", "Huficha kibodi kiotomatiki unaposogeza gumzo",
+                    "open_links_external", "Fungua viungo katika kivinjari cha nje",
+                    "open_links_external_sub", "Hufungua viungo vya wavuti moja kwa moja katika kivinjari chaguo-msingi",
+                    "confirm_before_call", "Thibitisha kabla ya kupiga simu",
+                    "confirm_before_call_sub", "Huuliza uthibitisho kabla ya kuanza simu ya sauti au video",
+                    "confirm_call_title", "Thibitisha simu",
+                    "confirm_call_audio", "Anza simu ya sauti?",
+                    "confirm_call_video", "Anza simu ya video?",
+                    "btn_call", "Piga simu",
+                    "btn_cancel", "Ghairi"
                 );
             case "en":
             default:
@@ -2321,7 +2568,20 @@ public final class VortexGramLocales {
                     "disable_screenshot_notice", "Disable screenshot notifications",
                     "disable_screenshot_notice_sub", "Stops sending screenshot alerts to the other person",
                     "clean_url_trackers", "Strip URL trackers and UTM tags",
-                    "clean_url_trackers_sub", "Removes tracking parameters (utm, fbclid, gclid, etc.) before opening links"
+                    "clean_url_trackers_sub", "Removes tracking parameters (utm, fbclid, gclid, etc.) before opening links",
+                    "hide_pinned_messages", "Hide pinned messages",
+                    "hide_pinned_messages_sub", "Hides the pinned message bar in groups and channels",
+                    "hide_keyboard_on_scroll", "Hide keyboard on chat scroll",
+                    "hide_keyboard_on_scroll_sub", "Automatically hides the keyboard when scrolling a chat",
+                    "open_links_external", "Open links in external browser",
+                    "open_links_external_sub", "Opens web links directly in your default system browser",
+                    "confirm_before_call", "Confirm before call",
+                    "confirm_before_call_sub", "Asks for confirmation before starting an audio or video call",
+                    "confirm_call_title", "Confirm call",
+                    "confirm_call_audio", "Start audio call?",
+                    "confirm_call_video", "Start video call?",
+                    "btn_call", "Call",
+                    "btn_cancel", "Cancel"
                 );
         }
     }

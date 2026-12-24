@@ -71,6 +71,10 @@ public final class VortexGramLogManager {
     private static volatile boolean disableAutoNextVoiceLogged = false;
     private static volatile boolean disableScreenshotNoticeLogged = false;
     private static volatile boolean cleanUrlTrackersLogged = false;
+    private static volatile boolean hidePinnedMessagesLogged = false;
+    private static volatile boolean hideKeyboardOnScrollLogged = false;
+    private static volatile boolean openLinksExternalLogged = false;
+    private static volatile boolean confirmBeforeCallLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -264,6 +268,36 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordHidePinnedMessagesActive(Context ctx) {
+        if (!hidePinnedMessagesLogged) {
+            hidePinnedMessagesLogged = true;
+            i(ctx, "Hide pinned messages hook active");
+        }
+    }
+
+    public static void recordHideKeyboardOnScrollActive(Context ctx) {
+        if (!hideKeyboardOnScrollLogged) {
+            hideKeyboardOnScrollLogged = true;
+            i(ctx, "Hide keyboard on scroll hook active");
+        }
+    }
+
+    public static void recordOpenLinksExternalActive(Context ctx) {
+        if (!openLinksExternalLogged) {
+            openLinksExternalLogged = true;
+            i(ctx, "Open links in external browser hook active");
+        }
+    }
+
+    public static void recordConfirmBeforeCallActive(Context ctx, boolean confirmed) {
+        if (!confirmBeforeCallLogged) {
+            confirmBeforeCallLogged = true;
+            i(ctx, "Confirm before call hook active (confirmed=" + confirmed + ")");
+        } else {
+            d(ctx, "Confirm before call dialog (confirmed=" + confirmed + ")");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -286,6 +320,10 @@ public final class VortexGramLogManager {
             + " | disable_auto_next_voice=" + VortexGramPrefs.isDisableAutoNextVoice(ctx)
             + " | disable_screenshot_notice=" + VortexGramPrefs.isDisableScreenshotNotification(ctx)
             + " | clean_url_trackers=" + VortexGramPrefs.isCleanUrlTrackers(ctx)
+            + " | hide_pinned=" + VortexGramPrefs.isHidePinnedMessages(ctx)
+            + " | hide_kbd_scroll=" + VortexGramPrefs.isHideKeyboardOnScroll(ctx)
+            + " | open_links_ext=" + VortexGramPrefs.isOpenLinksExternal(ctx)
+            + " | confirm_call=" + VortexGramPrefs.isConfirmBeforeCall(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

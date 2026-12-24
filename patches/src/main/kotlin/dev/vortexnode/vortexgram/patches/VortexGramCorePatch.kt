@@ -1545,6 +1545,170 @@ val vortexGramCorePatch = bytecodePatch(
                 invoke-static/range {p1 .. p1}, $HOOKS_CLASS->cleanUrlTrackers(Landroid/net/Uri;)Landroid/net/Uri;
                 move-result-object v0
                 move-object/from16 p1, v0
+                invoke-static/range {p1 .. p1}, $HOOKS_CLASS->shouldOpenUrlExternally(Landroid/net/Uri;)Z
+                move-result v0
+                if-eqz v0, :vg_keep_inapp_browser
+                const/4 v0, 0x0
+                move/from16 p2, v0
+                :vg_keep_inapp_browser
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 26. Chats: Hide pinned messages in groups & channels (ChatActivity.updatePinnedMessageView)
+        var chatActivityPinnedType: String? = null
+        var updatePinnedMethodName: String? = null
+        var currentChatFieldName: String? = null
+        classDefForEach { cls ->
+            if (chatActivityPinnedType != null) return@classDefForEach
+            val hasEncField = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC${'$'}EncryptedChat;" }
+            val hasChatField = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" }
+            if (!hasEncField || !hasChatField) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                if (method.parameters.size != 2 ||
+                    method.parameters[0].type != "I" ||
+                    method.parameters[1].type != "Z" ||
+                    method.returnType != "V"
+                ) return@firstOrNull false
+                val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                if (insns.size < 500) return@firstOrNull false
+                var foundEnc = false
+                var foundChatFld: String? = null
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (ref is FieldReference && ref.definingClass == cls.type) {
+                        if (ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}EncryptedChat;") foundEnc = true
+                        if (ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" && foundChatFld == null) {
+                            foundChatFld = ref.name
+                        }
+                    }
+                }
+                if (foundEnc && foundChatFld != null) {
+                    currentChatFieldName = foundChatFld
+                    true
+                } else {
+                    false
+                }
+            }
+            if (m != null) {
+                chatActivityPinnedType = cls.type
+                updatePinnedMethodName = m.name
+            }
+        }
+        if (chatActivityPinnedType != null && updatePinnedMethodName != null && currentChatFieldName != null) {
+            mutableClassDefBy(chatActivityPinnedType!!).methods.firstOrNull {
+                it.name == updatePinnedMethodName &&
+                    it.parameters.size == 2 &&
+                    it.parameters[0].type == "I" &&
+                    it.parameters[1].type == "Z" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                move-object/from16 v1, p0
+                iget-object v0, v1, $chatActivityPinnedType->$currentChatFieldName:Lorg/telegram/tgnet/TLRPC${'$'}Chat;
+                if-eqz v0, :vg_keep_pinned
+                invoke-static {}, $HOOKS_CLASS->shouldHidePinnedMessages()Z
+                move-result v0
+                if-eqz v0, :vg_keep_pinned
+                return-void
+                :vg_keep_pinned
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 27. Chats: Hide keyboard on chat scroll (ChatActivity chatListView OnScrollListener.onScrollStateChanged)
+        if (chatActivityPinnedType != null) {
+            var scrollListenerType: String? = null
+            var scrollStateMethodName: String? = null
+            classDefForEach { cls ->
+                if (scrollListenerType != null) return@classDefForEach
+                val hasChatRef = cls.fields.any { it.type == chatActivityPinnedType }
+                if (!hasChatRef) return@classDefForEach
+                val m = cls.methods.firstOrNull { method ->
+                    method.parameters.size == 2 &&
+                        method.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                        method.parameters[1].type == "I" &&
+                        method.returnType == "V" &&
+                        method.implementation?.instructions?.any { insn ->
+                            (insn as? WideLiteralInstruction)?.wideLiteral == 0x200L
+                        } == true
+                }
+                if (m != null) {
+                    scrollListenerType = cls.type
+                    scrollStateMethodName = m.name
+                }
+            }
+            if (scrollListenerType != null && scrollStateMethodName != null) {
+                mutableClassDefBy(scrollListenerType!!).methods.firstOrNull {
+                    it.name == scrollStateMethodName &&
+                        it.parameters.size == 2 &&
+                        it.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                        it.parameters[1].type == "I" &&
+                        it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    """
+                    invoke-static {p1, p2}, $HOOKS_CLASS->onChatListScrollStateChanged(Landroid/view/View;I)V
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        // 28. Privacy: Confirm before call (VoIPHelper.startCall)
+        var voipHelperType: String? = null
+        var voipStartCallMethod: String? = null
+        var voipParam5Type: String? = null
+        classDefForEach { cls ->
+            if (voipHelperType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                method.parameters.size == 6 &&
+                    method.parameters[0].type == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                    method.parameters[1].type == "Z" &&
+                    method.parameters[2].type == "Z" &&
+                    method.parameters[3].type == "Landroid/app/Activity;" &&
+                    method.parameters[4].type == "Lorg/telegram/tgnet/TLRPC${'$'}UserFull;" &&
+                    method.parameters[5].type.startsWith("L") &&
+                    method.returnType == "V" &&
+                    method.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is FieldReference &&
+                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}UserFull;" &&
+                            ref.name == "phone_calls_private"
+                    } == true
+            }
+            if (m != null) {
+                voipHelperType = cls.type
+                voipStartCallMethod = m.name
+                voipParam5Type = m.parameters[5].type
+            }
+        }
+        if (voipHelperType != null && voipStartCallMethod != null && voipParam5Type != null) {
+            val voipJavaClass = voipHelperType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+            mutableClassDefBy(voipHelperType!!).methods.firstOrNull {
+                it.name == voipStartCallMethod &&
+                    it.parameters.size == 6 &&
+                    it.parameters[0].type == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                    it.parameters[1].type == "Z" &&
+                    it.parameters[2].type == "Z" &&
+                    it.parameters[3].type == "Landroid/app/Activity;" &&
+                    it.parameters[4].type == "Lorg/telegram/tgnet/TLRPC${'$'}UserFull;" &&
+                    it.parameters[5].type == voipParam5Type &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$voipJavaClass"
+                const-string v1, "$voipStartCallMethod"
+                invoke-static {v0, v1}, $HOOKS_CLASS->registerVoIPStartCall(Ljava/lang/String;Ljava/lang/String;)V
+                invoke-static/range {p0 .. p5}, $HOOKS_CLASS->interceptCallForConfirmation(Ljava/lang/Object;ZZLandroid/app/Activity;Ljava/lang/Object;Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :vg_allow_call
+                return-void
+                :vg_allow_call
+                nop
                 """.trimIndent(),
             )
         }
