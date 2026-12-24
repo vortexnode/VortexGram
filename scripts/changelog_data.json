@@ -1,0 +1,19 @@
+{
+  "version": "0.1.0",
+  "en": {
+    "features": [
+      "Dedicated VortexGram Settings screen in native One UI 8 style with 20 locales and live search.",
+      "About VortexGram screen with live .mpp update check and version info card.",
+      "Built-in diagnostic logging with crash capture, Downloads export and Share.",
+      "Option to disable stock telegram.org auto-update checks."
+    ]
+  },
+  "ru": {
+    "features": [
+      "Выделенный экран «Настройки VortexGram» в стиле One UI 8 с поддержкой 20 языков и живым поиском.",
+      "Экран «О VortexGram» с проверкой обновлений .mpp и карточкой версии.",
+      "Встроенное диагностическое логирование с перехватом сбоев, сохранением в Загрузки и отправкой лога.",
+      "Отключение встроенной проверки обновлений telegram.org."
+    ]
+  }
+}

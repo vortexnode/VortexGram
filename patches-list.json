@@ -1,0 +1,11 @@
+{
+  "name": "VortexGram",
+  "target_package": "org.telegram.messenger.web",
+  "target_version": "13.4.6",
+  "patches": [
+    {
+      "name": "VortexGram Core",
+      "description": "Dedicated One UI 8 VortexGram Settings (20 locales, live search, 2-rule teal dots), About VortexGram updater, built-in diagnostic logging and crash capture, and stock telegram.org updater toggle."
+    }
+  ]
+}
