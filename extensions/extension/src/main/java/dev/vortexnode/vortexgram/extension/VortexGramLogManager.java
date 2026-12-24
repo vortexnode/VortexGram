@@ -48,6 +48,7 @@ public final class VortexGramLogManager {
     private static final AtomicInteger analyticsBlocked = new AtomicInteger(0);
     private static final AtomicInteger updatesBlocked = new AtomicInteger(0);
     private static final AtomicInteger upsellsBlocked = new AtomicInteger(0);
+    private static final AtomicInteger storiesHidden = new AtomicInteger(0);
     private static final AtomicInteger fgTransitions = new AtomicInteger(0);
     private static final AtomicInteger bgTransitions = new AtomicInteger(0);
     private static volatile long lastUpsellBurstMs = 0L;
@@ -64,6 +65,7 @@ public final class VortexGramLogManager {
         installLifecycleMonitor(app);
         i(app, "=== VortexGram startup ===");
         i(app, buildDeviceHeader(app));
+        i(app, buildPrefsSnapshot(app));
         i(app, buildTelemetrySnapshot(app));
     }
 
@@ -114,10 +116,24 @@ public final class VortexGramLogManager {
         d(ctx, "injectSettingsCard: inserted at idx=" + idx + " (total=" + total + ")");
     }
 
-    public static void recordStoriesHiddenOnce(Context ctx) {
-        if (storiesHiddenLogged) return;
-        storiesHiddenLogged = true;
-        i(ctx, "Hide Stories bar active");
+    public static void recordStoriesHidden(Context ctx, String source) {
+        int n = storiesHidden.incrementAndGet();
+        if (!storiesHiddenLogged) {
+            storiesHiddenLogged = true;
+            i(ctx, "Hide Stories bar active (" + source + "), total=" + n);
+        } else if (n <= 3 || n % 20 == 0) {
+            d(ctx, "Stories hidden (" + source + "), total=" + n);
+        }
+    }
+
+    public static String buildPrefsSnapshot(Context ctx) {
+        return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
+            + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
+            + " | disable_updates=" + VortexGramPrefs.isDisableUpdateChecks(ctx)
+            + " | hide_upsells=" + VortexGramPrefs.isHideUpsells(ctx)
+            + " | hide_stories=" + VortexGramPrefs.isHideStories(ctx)
+            + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
+            + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 
     private static void installLifecycleMonitor(final Context app) {
@@ -181,8 +197,8 @@ public final class VortexGramLogManager {
             + " | transitions(fg/bg)=" + fgTransitions.get() + "/" + bgTransitions.get()
             + " | ram=" + usedMb + "/" + maxMb + "MB"
             + " | threads=" + threads
-            + " | blocked(ads/analytics/updates/upsells)="
-            + adsBlocked.get() + "/" + analyticsBlocked.get() + "/" + updatesBlocked.get() + "/" + upsellsBlocked.get();
+            + " | blocked(ads/analytics/updates/upsells/stories)="
+            + adsBlocked.get() + "/" + analyticsBlocked.get() + "/" + updatesBlocked.get() + "/" + upsellsBlocked.get() + "/" + storiesHidden.get();
     }
 
     private static void installCrashHandler(final Context app) {

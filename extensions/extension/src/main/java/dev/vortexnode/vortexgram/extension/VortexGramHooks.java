@@ -154,9 +154,23 @@ public final class VortexGramHooks {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             boolean enabled = ctx != null && VortexGramPrefs.isHideStories(ctx);
-            if (enabled) VortexGramLogManager.recordStoriesHiddenOnce(ctx);
+            if (enabled) VortexGramLogManager.recordStoriesHidden(ctx, "DialogsActivity");
             return enabled;
         } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean shouldHideDialogStoriesCell(View cell) {
+        try {
+            Context ctx = cell != null ? cell.getContext() : VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isHideStories(ctx)) {
+                if (cell != null && cell.getVisibility() != View.GONE) {
+                    cell.setVisibility(View.GONE);
+                }
+                VortexGramLogManager.recordStoriesHidden(ctx, "DialogStoriesCell");
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public static boolean filterAllowAppHash(boolean original) {

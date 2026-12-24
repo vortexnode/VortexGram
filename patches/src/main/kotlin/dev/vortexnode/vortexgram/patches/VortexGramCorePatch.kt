@@ -38,7 +38,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test9\n"
+            ?: "version=0.1.0-test10\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -250,42 +250,24 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
-        // 8. Pass 2: Hide Stories bar in DialogsActivity (R8-resilient via getLastStoryViewer + updateStoriesVisibility(Z)V)
+        // 8. Pass 2: Hide Stories bar in DialogsActivity (R8-resilient: match BOTH getLastStoryViewer AND the visibility flag sequence)
         var dialogsType: String? = null
         var storiesVisMethodName: String? = null
+        var storiesHookIdx = -1
+        var regOnlySelfFound = -1
+        var regScratchFound = -1
+        var regHasStoriesFound = -1
         classDefForEach { cls ->
             if (dialogsType != null) return@classDefForEach
             if (cls.superclass != "Lorg/telegram/ui/ActionBar/e;") return@classDefForEach
-            val match = cls.methods.firstOrNull { m ->
-                m.parameters.size == 1 &&
-                    m.parameters[0].type == "Z" &&
-                    m.returnType == "V" &&
-                    m.implementation?.instructions?.any { insn ->
-                        val ref = (insn as? ReferenceInstruction)?.reference
-                        ref is MethodReference && ref.name == "getLastStoryViewer"
-                    } == true
-            }
-            if (match != null) {
-                dialogsType = cls.type
-                storiesVisMethodName = match.name
-            }
-        }
-        val dialogsDef = dialogsType?.let { classDefByOrNull(it) } ?: classDefByOrNull("Lgf3;")
-        if (dialogsDef != null && storiesVisMethodName != null) {
-            val mDialogs = mutableClassDefBy(dialogsDef)
-            val visMethod = mDialogs.methods.firstOrNull {
-                it.name == storiesVisMethodName &&
-                    it.parameters.size == 1 &&
-                    it.parameters[0].type == "Z" &&
-                    it.returnType == "V"
-            }
-            val insns = visMethod?.implementation?.instructions
-            if (visMethod != null && insns != null) {
-                // Find the sequence:
-                //   iput-boolean vM, p0, Lgf3;->M:Z
-                //   iget-boolean vOld, p0, Lgf3;->H0:Z
-                //   if-nez vM, :label
-                //   if-nez vHas, :label
+            for (m in cls.methods) {
+                if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") continue
+                val insns = m.implementation?.instructions ?: continue
+                val hasStoryViewer = insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is MethodReference && ref.name == "getLastStoryViewer"
+                }
+                if (!hasStoryViewer) continue
                 for (i in 0 until insns.size - 4) {
                     val i0 = insns[i]
                     val i1 = insns[i + 1]
@@ -298,30 +280,77 @@ val vortexGramCorePatch = bytecodePatch(
                     ) {
                         val f0 = (i0 as ReferenceInstruction).reference as? FieldReference ?: continue
                         val f1 = (i1 as ReferenceInstruction).reference as? FieldReference ?: continue
-                        if (f0.definingClass == dialogsDef.type && f1.definingClass == dialogsDef.type && f0.name != f1.name) {
-                            val regOnlySelf = (i0 as TwoRegisterInstruction).registerA
-                            val regScratch = (i1 as TwoRegisterInstruction).registerA
-                            val regCheck1 = (i2 as OneRegisterInstruction).registerA
-                            val regHasStories = (i3 as OneRegisterInstruction).registerA
-                            if (regCheck1 == regOnlySelf && regScratch != regOnlySelf && regScratch != regHasStories) {
-                                visMethod.addInstructions(
-                                    i,
-                                    """
-                                    invoke-static {}, $HOOKS_CLASS->isHideStoriesEnabled()Z
-                                    move-result v$regScratch
-                                    if-eqz v$regScratch, :vg_keep_stories
-                                    const/4 v$regOnlySelf, 0x0
-                                    const/4 v$regHasStories, 0x0
-                                    :vg_keep_stories
-                                    nop
-                                    """.trimIndent(),
-                                )
+                        if (f0.definingClass == cls.type && f1.definingClass == cls.type && f0.name != f1.name) {
+                            val rOnly = (i0 as TwoRegisterInstruction).registerA
+                            val rScr = (i1 as TwoRegisterInstruction).registerA
+                            val rChk1 = (i2 as OneRegisterInstruction).registerA
+                            val rHas = (i3 as OneRegisterInstruction).registerA
+                            if (rChk1 == rOnly && rScr != rOnly && rScr != rHas) {
+                                dialogsType = cls.type
+                                storiesVisMethodName = m.name
+                                storiesHookIdx = i
+                                regOnlySelfFound = rOnly
+                                regScratchFound = rScr
+                                regHasStoriesFound = rHas
                                 break
                             }
                         }
                     }
                 }
+                if (dialogsType != null) break
             }
+        }
+        if (dialogsType != null && storiesVisMethodName != null && storiesHookIdx >= 0) {
+            val mDialogs = mutableClassDefBy(dialogsType!!)
+            val visMethod = mDialogs.methods.firstOrNull {
+                it.name == storiesVisMethodName &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Z" &&
+                    it.returnType == "V"
+            }
+            visMethod?.addInstructions(
+                storiesHookIdx,
+                """
+                invoke-static {}, $HOOKS_CLASS->isHideStoriesEnabled()Z
+                move-result v$regScratchFound
+                if-eqz v$regScratchFound, :vg_keep_stories
+                const/4 v$regOnlySelfFound, 0x0
+                const/4 v$regHasStoriesFound, 0x0
+                :vg_keep_stories
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 8b. Secondary guard on DialogStoriesCell (R8-resilient via getCollapsedProgress()F + getOverScrollCoef()F)
+        var storiesCellType: String? = null
+        classDefForEach { cls ->
+            if (storiesCellType != null) return@classDefForEach
+            val hasCollapsed = cls.methods.any { it.name == "getCollapsedProgress" && it.parameters.isEmpty() && it.returnType == "F" }
+            val hasOverScroll = cls.methods.any { it.name == "getOverScrollCoef" && it.parameters.isEmpty() && it.returnType == "F" }
+            if (hasCollapsed && hasOverScroll) {
+                storiesCellType = cls.type
+            }
+        }
+        if (storiesCellType != null) {
+            val mCell = mutableClassDefBy(storiesCellType!!)
+            val updateItemsMethod = mCell.methods.firstOrNull {
+                it.parameters.size == 2 &&
+                    it.parameters[0].type == "Z" &&
+                    it.parameters[1].type == "Z" &&
+                    it.returnType == "V"
+            }
+            updateItemsMethod?.addInstructions(
+                0,
+                """
+                invoke-static {p0}, $HOOKS_CLASS->shouldHideDialogStoriesCell(Landroid/view/View;)Z
+                move-result v0
+                if-eqz v0, :vg_allow_stories_cell
+                return-void
+                :vg_allow_stories_cell
+                nop
+                """.trimIndent(),
+            )
         }
 
         // 9. Pass 2: Prefer in-app login codes (R8-resilient via TL_codeSettings.allow_app_hash)
