@@ -78,6 +78,8 @@ public final class VortexGramLogManager {
     private static volatile boolean photoHdDefaultLogged = false;
     private static volatile boolean alwaysAddToFolderLogged = false;
     private static volatile boolean autoDownloadWhitelistLogged = false;
+    private static volatile boolean cyclicFoldersLogged = false;
+    private static volatile long lastAutoDlDebugMs = 0L;
 
     private VortexGramLogManager() {}
 
@@ -320,7 +322,18 @@ public final class VortexGramLogManager {
             autoDownloadWhitelistLogged = true;
             i(ctx, "Per-chat auto-download whitelist hook active (dialogId=" + dialogId + ")");
         } else {
-            d(ctx, "Auto-download allowed by whitelist (dialogId=" + dialogId + ")");
+            long now = System.currentTimeMillis();
+            if (now - lastAutoDlDebugMs > 15000L) {
+                lastAutoDlDebugMs = now;
+                d(ctx, "Auto-download allowed by whitelist (dialogId=" + dialogId + ")");
+            }
+        }
+    }
+
+    public static void recordCyclicFoldersActive(Context ctx) {
+        if (!cyclicFoldersLogged) {
+            cyclicFoldersLogged = true;
+            i(ctx, "Cyclic folder switching hook active");
         }
     }
 
@@ -353,6 +366,7 @@ public final class VortexGramLogManager {
             + " | photo_hd=" + VortexGramPrefs.isPhotoHdDefault(ctx)
             + " | always_add_folder=" + VortexGramPrefs.isAlwaysAddToFolder(ctx)
             + " | autodl_whitelist=" + VortexGramPrefs.getAutoDownloadWhitelistCount(ctx)
+            + " | cyclic_folders=" + VortexGramPrefs.isCyclicFoldersEnabled(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

@@ -1348,13 +1348,19 @@ public final class VortexGramHooks {
             if (allPresent) {
                 for (Object o : selectedDialogs) {
                     if (o instanceof Number) {
-                        set.remove(Long.toString(((Number) o).longValue()));
+                        long id = ((Number) o).longValue();
+                        set.remove(Long.toString(id));
                     }
                 }
             } else {
                 for (Object o : selectedDialogs) {
                     if (o instanceof Number) {
-                        set.add(Long.toString(((Number) o).longValue()));
+                        long id = ((Number) o).longValue();
+                        set.add(Long.toString(id));
+                        String resolvedTitle = resolveDialogTitle(dialogsActivity, id);
+                        if (resolvedTitle != null && !resolvedTitle.isEmpty()) {
+                            VortexGramPrefs.setAutoDownloadTitle(ctx, id, resolvedTitle);
+                        }
                     }
                 }
             }
@@ -1365,12 +1371,12 @@ public final class VortexGramHooks {
             String msg = VortexGramLocales.t(ctx, msgKey).replace("%d", Integer.toString(validCount));
             android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show();
 
-            // Close selection ActionMode cleanly
+            // Close selection ActionMode cleanly via DialogsActivity.hideActionMode(boolean)
             String hideMethod = dialogsHideActionModeMethodName;
-            if (dialogsActivity != null && hideMethod != null) {
+            if (dialogsActivity != null && hideMethod != null && !hideMethod.isEmpty()) {
                 try {
-                    Method hm = dialogsActivity.getClass().getMethod(hideMethod, boolean.class, boolean.class, boolean.class, boolean.class);
-                    hm.invoke(dialogsActivity, true, true, true, false);
+                    Method hm = dialogsActivity.getClass().getMethod(hideMethod, boolean.class);
+                    hm.invoke(dialogsActivity, true);
                 } catch (Throwable ignored) {}
             }
         } catch (Throwable t) {
@@ -1445,4 +1451,62 @@ public final class VortexGramHooks {
     }
 
     public static void onProfileResume(Object profileActivity) {}
+
+    private static String resolveDialogTitle(Object dialogsActivity, long dialogId) {
+        if (dialogsActivity == null) return null;
+        try {
+            Object mc = dialogsActivity.getClass().getMethod("getMessagesController").invoke(dialogsActivity);
+            if (mc == null) return null;
+            if (dialogId < 0) {
+                long chatId = -dialogId;
+                for (Method m : mc.getClass().getMethods()) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length == 1 && pts[0] == Long.class && m.getReturnType().getName().endsWith("TLRPC$Chat")) {
+                        Object chat = m.invoke(mc, Long.valueOf(chatId));
+                        if (chat != null) {
+                            Object title = chat.getClass().getField("title").get(chat);
+                            if (title instanceof String && !((String) title).trim().isEmpty()) {
+                                return ((String) title).trim();
+                            }
+                        }
+                        break;
+                    }
+                }
+            } else if (dialogId > 0) {
+                for (Method m : mc.getClass().getMethods()) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length == 1 && pts[0] == Long.class && m.getReturnType().getName().endsWith("TLRPC$User")) {
+                        Object user = m.invoke(mc, Long.valueOf(dialogId));
+                        if (user != null) {
+                            Object fn = user.getClass().getField("first_name").get(user);
+                            Object ln = user.getClass().getField("last_name").get(user);
+                            String s = ((fn instanceof String ? ((String) fn).trim() : "") + " " + (ln instanceof String ? ((String) ln).trim() : "")).trim();
+                            if (!s.isEmpty()) return s;
+                        }
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    public static int resolveNextFolderTabPos(android.util.SparseIntArray positionToId, int nextPos) {
+        if (positionToId == null) return nextPos;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCyclicFoldersEnabled(ctx)) return nextPos;
+            int count = positionToId.size();
+            if (count <= 1) return nextPos;
+            if (nextPos < 0) {
+                VortexGramLogManager.recordCyclicFoldersActive(ctx);
+                return count - 1;
+            }
+            if (nextPos >= count) {
+                VortexGramLogManager.recordCyclicFoldersActive(ctx);
+                return 0;
+            }
+        } catch (Throwable ignored) {}
+        return nextPos;
+    }
 }

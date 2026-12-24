@@ -43,6 +43,8 @@ public final class VortexGramPrefs {
     public static final String KEY_PHOTO_HD_DEFAULT = "vg_photo_hd_default";
     public static final String KEY_ALWAYS_ADD_TO_FOLDER = "vg_always_add_to_folder";
     public static final String KEY_AUTODOWNLOAD_WHITELIST = "vg_autodownload_whitelist";
+    public static final String KEY_AUTODOWNLOAD_TITLE_PREFIX = "vg_autodl_title_";
+    public static final String KEY_CYCLIC_FOLDERS = "vg_cyclic_folders";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -69,6 +71,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_WAVE2_B2_PRIVACY = "feat_wave2_b2_privacy_017";
     public static final String FEATURE_WAVE2_B3_CHATS = "feat_wave2_b3_chats_018";
     public static final String FEATURE_WAVE2_B3_MEDIA = "feat_wave2_b3_media_018";
+    public static final String FEATURE_WAVE2_B4_CHATS = "feat_wave2_b4_chats_019";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -90,7 +93,8 @@ public final class VortexGramPrefs {
         FEATURE_WAVE2_B2_CHATS,
         FEATURE_WAVE2_B2_PRIVACY,
         FEATURE_WAVE2_B3_CHATS,
-        FEATURE_WAVE2_B3_MEDIA
+        FEATURE_WAVE2_B3_MEDIA,
+        FEATURE_WAVE2_B4_CHATS
     };
 
     private static volatile Context appContext;
@@ -347,8 +351,35 @@ public final class VortexGramPrefs {
         Set<String> stored = prefs(ctx).getStringSet(KEY_AUTODOWNLOAD_WHITELIST, null);
         return stored != null ? stored.size() : 0;
     }
+    public static void setAutoDownloadTitle(Context ctx, long dialogId, String title) {
+        if (title == null || title.trim().isEmpty()) return;
+        prefs(ctx).edit().putString(KEY_AUTODOWNLOAD_TITLE_PREFIX + dialogId, title.trim()).apply();
+    }
+    public static String getAutoDownloadTitle(Context ctx, String dialogIdStr) {
+        return prefs(ctx).getString(KEY_AUTODOWNLOAD_TITLE_PREFIX + dialogIdStr, null);
+    }
+    public static void removeAutoDownloadWhitelistId(Context ctx, String dialogIdStr) {
+        Set<String> set = getAutoDownloadWhitelist(ctx);
+        set.remove(dialogIdStr);
+        prefs(ctx).edit()
+            .putStringSet(KEY_AUTODOWNLOAD_WHITELIST, set)
+            .remove(KEY_AUTODOWNLOAD_TITLE_PREFIX + dialogIdStr)
+            .apply();
+    }
     public static void clearAutoDownloadWhitelist(Context ctx) {
-        prefs(ctx).edit().remove(KEY_AUTODOWNLOAD_WHITELIST).apply();
+        Set<String> existing = getAutoDownloadWhitelist(ctx);
+        android.content.SharedPreferences.Editor ed = prefs(ctx).edit().remove(KEY_AUTODOWNLOAD_WHITELIST);
+        for (String id : existing) {
+            ed.remove(KEY_AUTODOWNLOAD_TITLE_PREFIX + id);
+        }
+        ed.apply();
+    }
+
+    public static boolean isCyclicFoldersEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_CYCLIC_FOLDERS, false);
+    }
+    public static void setCyclicFoldersEnabled(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_CYCLIC_FOLDERS, v).apply();
     }
 
     public static boolean isVerboseLogging(Context ctx) {
@@ -416,7 +447,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test18b";
+        cachedVersion = "0.1.0-test19";
         return cachedVersion;
     }
 

@@ -32,6 +32,7 @@ public class VortexGramSettingsActivity extends Activity {
     private static final String PAGE_APPEARANCE = "appearance";
     private static final String PAGE_CHATS = "chats";
     private static final String PAGE_MEDIA = "media";
+    private static final String PAGE_AUTODL_WHITELIST = "autodl_whitelist";
     private static final String PAGE_PRIVACY = "privacy";
     private static final String PAGE_UPDATES_LOGIN = "updates_login";
     private static final String PAGE_LOGS = "logs";
@@ -284,7 +285,9 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private void navigateBack() {
-        if (!PAGE_HUB.equals(currentPage)) {
+        if (PAGE_AUTODL_WHITELIST.equals(currentPage)) {
+            showPage(PAGE_MEDIA, true, true);
+        } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
         } else {
             finish();
@@ -293,7 +296,9 @@ public class VortexGramSettingsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (!PAGE_HUB.equals(currentPage)) {
+        if (PAGE_AUTODL_WHITELIST.equals(currentPage)) {
+            showPage(PAGE_MEDIA, true, true);
+        } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
         } else {
             super.onBackPressed();
@@ -319,6 +324,10 @@ public class VortexGramSettingsActivity extends Activity {
             case PAGE_MEDIA:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_media"));
                 content = buildMediaPage();
+                break;
+            case PAGE_AUTODL_WHITELIST:
+                headerTitleTv.setText(VortexGramLocales.t(this, "autodownload_whitelist"));
+                content = buildAutoDownloadWhitelistPage();
                 break;
             case PAGE_PRIVACY:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_privacy"));
@@ -405,7 +414,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FORWARD_NO_AUTHOR)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -655,6 +665,18 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "always_add_to_folder=" + checked);
             }
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "cyclic_folders"),
+            VortexGramLocales.t(this, "cyclic_folders_sub"),
+            VortexGramPrefs.isCyclicFoldersEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS),
+            checked -> {
+                VortexGramPrefs.setCyclicFoldersEnabled(this, checked);
+                VortexGramLogManager.i(this, "cyclic_folders=" + checked);
+            }
+        ));
         body.addView(card);
         return wrapScroll(body);
     }
@@ -747,26 +769,124 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "autodownload_whitelist"),
             wlSub,
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA),
+            v -> showPage(PAGE_AUTODL_WHITELIST, true, false)
+        ));
+        body.addView(card);
+        return wrapScroll(body);
+    }
+
+    private View buildAutoDownloadWhitelistPage() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        java.util.Set<String> idsSet = VortexGramPrefs.getAutoDownloadWhitelist(this);
+        if (idsSet.isEmpty()) {
+            LinearLayout emptyCard = VortexGramOneUi.createCard(this);
+            TextView tv = new TextView(this);
+            tv.setText(VortexGramLocales.t(this, "autodownload_whitelist_empty_hint"));
+            tv.setTextColor(VortexGramOneUi.textSecondary(this));
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            tv.setGravity(Gravity.CENTER);
+            int pad = VortexGramOneUi.dp(this, 24);
+            tv.setPadding(pad, pad, pad, pad);
+            emptyCard.addView(tv);
+            body.addView(emptyCard);
+            return wrapScroll(body);
+        }
+
+        java.util.List<String> sortedIds = new java.util.ArrayList<>(idsSet);
+        java.util.Collections.sort(sortedIds, (a, b) -> {
+            String ta = VortexGramPrefs.getAutoDownloadTitle(this, a);
+            String tb = VortexGramPrefs.getAutoDownloadTitle(this, b);
+            String la = ta != null ? ta : a;
+            String lb = tb != null ? tb : b;
+            return la.compareToIgnoreCase(lb);
+        });
+
+        LinearLayout listCard = VortexGramOneUi.createCard(this);
+        for (int i = 0; i < sortedIds.size(); i++) {
+            final String idStr = sortedIds.get(i);
+            if (i > 0) listCard.addView(VortexGramOneUi.createDivider(this));
+
+            String savedTitle = VortexGramPrefs.getAutoDownloadTitle(this, idStr);
+            String displayTitle = (savedTitle != null && !savedTitle.isEmpty()) ? savedTitle : ("ID " + idStr);
+            String displaySub = "ID: " + idStr;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            int ph = VortexGramOneUi.dp(this, 20);
+            int pv = VortexGramOneUi.dp(this, 14);
+            row.setPadding(ph, pv, VortexGramOneUi.dp(this, 12), pv);
+
+            LinearLayout textCol = new LinearLayout(this);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            textCol.setLayoutParams(tlp);
+
+            TextView titleTv = new TextView(this);
+            titleTv.setText(displayTitle);
+            titleTv.setTextColor(VortexGramOneUi.textPrimary(this));
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            textCol.addView(titleTv);
+
+            TextView subTv = new TextView(this);
+            subTv.setText(displaySub);
+            subTv.setTextColor(VortexGramOneUi.textSecondary(this));
+            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            subTv.setPadding(0, VortexGramOneUi.dp(this, 2), 0, 0);
+            textCol.addView(subTv);
+            row.addView(textCol);
+
+            TextView delBtn = new TextView(this);
+            delBtn.setText("✕");
+            delBtn.setTextColor(Color.parseColor("#E05A5A"));
+            delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            delBtn.setGravity(Gravity.CENTER);
+            int btnSize = VortexGramOneUi.dp(this, 40);
+            delBtn.setLayoutParams(new LinearLayout.LayoutParams(btnSize, btnSize));
+            delBtn.setOnClickListener(v -> {
+                VortexGramPrefs.removeAutoDownloadWhitelistId(this, idStr);
+                VortexGramLogManager.i(this, "autodownload_whitelist removed id=" + idStr);
+                Toast.makeText(this, VortexGramLocales.t(this, "autodownload_whitelist_removed"), Toast.LENGTH_SHORT).show();
+                showPage(PAGE_AUTODL_WHITELIST, false, false);
+            });
+            row.addView(delBtn);
+
+            listCard.addView(row);
+        }
+        body.addView(listCard);
+
+        LinearLayout clearCard = VortexGramOneUi.createCard(this);
+        LinearLayout.LayoutParams clp = (LinearLayout.LayoutParams) clearCard.getLayoutParams();
+        if (clp == null) {
+            clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        clp.topMargin = VortexGramOneUi.dp(this, 14);
+        clearCard.setLayoutParams(clp);
+        clearCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "autodownload_whitelist_clear_all"),
+            VortexGramLocales.t(this, "autodownload_whitelist_count").replace("%d", Integer.toString(sortedIds.size())),
+            false,
             v -> {
                 int cur = VortexGramPrefs.getAutoDownloadWhitelistCount(this);
-                if (cur == 0) {
-                    Toast.makeText(this, VortexGramLocales.t(this, "autodownload_whitelist_empty"), Toast.LENGTH_LONG).show();
-                    return;
-                }
                 new AlertDialog.Builder(this)
                     .setTitle(VortexGramLocales.t(this, "autodownload_whitelist_clear_title"))
                     .setMessage(VortexGramLocales.t(this, "autodownload_whitelist_clear_msg").replace("%d", Integer.toString(cur)))
-                    .setPositiveButton(VortexGramLocales.t(this, "log_clear"), (d, w) -> {
+                    .setPositiveButton(VortexGramLocales.t(this, "btn_clear"), (d, w) -> {
                         VortexGramPrefs.clearAutoDownloadWhitelist(this);
                         VortexGramLogManager.i(this, "autodownload_whitelist cleared");
                         Toast.makeText(this, VortexGramLocales.t(this, "autodownload_whitelist_cleared"), Toast.LENGTH_SHORT).show();
-                        showPage(PAGE_MEDIA, false, false);
+                        showPage(PAGE_AUTODL_WHITELIST, false, false);
                     })
                     .setNegativeButton(VortexGramLocales.t(this, "btn_cancel"), null)
                     .show();
             }
         ));
-        body.addView(card);
+        body.addView(clearCard);
         return wrapScroll(body);
     }
 
@@ -997,6 +1117,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_pinned_messages"), "pinned message hide group channel закрепленные сообщения скрыть" },
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_keyboard_on_scroll"), "keyboard hide scroll chat клавиатура скрыть прокрутка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "always_add_to_folder"), "folder add to folder папка добавить в папку" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "cyclic_folders"), "cyclic folders loop tabs swipe циклическая смена папок папки" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },

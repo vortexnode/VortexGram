@@ -1955,17 +1955,23 @@ val vortexGramCorePatch = bytecodePatch(
                 if (clickM != null && wInsns != null) {
                     val idx6d = wInsns.indexOfFirst { it is WideLiteralInstruction && it.wideLiteral == 0x6dL }
                     if (idx6d >= 0 && idx6d + 4 < wInsns.size) {
-                        // Extract hideActionMode(ZZZZ)V name from earlier in this method
-                        for (k in maxOf(0, idx6d - 20) until idx6d) {
-                            val ref = (wInsns[k] as? ReferenceInstruction)?.reference
-                            if (ref is MethodReference &&
-                                ref.definingClass == dialogsActType &&
-                                ref.parameterTypes == listOf("Z", "Z", "Z", "Z") &&
-                                ref.returnType == "V"
-                            ) {
-                                hideActionModeMethodName = ref.name
-                                break
+                        // Extract DialogsActivity.hideActionMode(Z)V (clears selectedDialogs ArrayList and hides actionBar ActionMode)
+                        val hideM = dCls.methods.firstOrNull { method ->
+                            if (method.parameters.size != 1 || method.parameters[0].type != "Z" || method.returnType != "V") {
+                                return@firstOrNull false
                             }
+                            val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                            var hasActionBar = false
+                            var hasClear = false
+                            for (insn in insns.take(25)) {
+                                val ref = (insn as? ReferenceInstruction)?.reference
+                                if (ref is FieldReference && ref.name == "actionBar") hasActionBar = true
+                                if (ref is MethodReference && ref.definingClass == "Ljava/util/ArrayList;" && ref.name == "clear") hasClear = true
+                            }
+                            hasActionBar && hasClear
+                        }
+                        if (hideM != null) {
+                            hideActionModeMethodName = hideM.name
                         }
                         val ifNe = wInsns[idx6d + 1] as? TwoRegisterInstruction
                         val idReg = ifNe?.registerA ?: -1
@@ -2113,5 +2119,70 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
+
+        // 32. Chats: Cyclic folder switching (wrap first <-> last folder tab on horizontal swipe)
+        if (dialogsActType != null) {
+            var contentViewType: String? = null
+            var prepareMethodName: String? = null
+            classDefForEach { cls ->
+                if (contentViewType != null) return@classDefForEach
+                val hasDialogsField = cls.fields.any { it.type == dialogsActType }
+                if (!hasDialogsField) return@classDefForEach
+                val prepM = cls.methods.firstOrNull { method ->
+                    if (method.parameters.size != 2 ||
+                        method.parameters[0].type != "Landroid/view/MotionEvent;" ||
+                        method.parameters[1].type != "Z" ||
+                        method.returnType != "Z"
+                    ) {
+                        return@firstOrNull false
+                    }
+                    val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference &&
+                            ref.definingClass == "Landroid/util/SparseIntArray;" &&
+                            ref.name == "get" &&
+                            ref.parameterTypes == listOf("I", "I")
+                    }
+                } ?: return@classDefForEach
+                contentViewType = cls.type
+                prepareMethodName = prepM.name
+            }
+
+            if (contentViewType != null && prepareMethodName != null) {
+                val cvCls = mutableClassDefBy(contentViewType!!)
+                val prepM = cvCls.methods.firstOrNull {
+                    it.name == prepareMethodName &&
+                        it.parameters.size == 2 &&
+                        it.parameters[0].type == "Landroid/view/MotionEvent;" &&
+                        it.parameters[1].type == "Z" &&
+                        it.returnType == "Z"
+                }
+                val pInsns = prepM?.implementation?.instructions?.toList()
+                if (prepM != null && pInsns != null) {
+                    val getIdx = pInsns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference &&
+                            ref.definingClass == "Landroid/util/SparseIntArray;" &&
+                            ref.name == "get" &&
+                            ref.parameterTypes == listOf("I", "I")
+                    }
+                    if (getIdx > 0) {
+                        val fi = pInsns[getIdx] as FiveRegisterInstruction
+                        val arrReg = fi.registerC
+                        val posReg = fi.registerD
+                        if (arrReg in 0..15 && posReg in 0..15) {
+                            prepM.addInstructions(
+                                getIdx,
+                                """
+                                invoke-static {v$arrReg, v$posReg}, $HOOKS_CLASS->resolveNextFolderTabPos(Landroid/util/SparseIntArray;I)I
+                                move-result v$posReg
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
