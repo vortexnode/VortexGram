@@ -3,8 +3,6 @@ package dev.vortexnode.vortexgram.patches
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
-import app.morphe.patcher.patch.classDefByOrNull
-import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
@@ -30,7 +28,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test2\n"
+            ?: "version=0.1.0-test3\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
