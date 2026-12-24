@@ -1127,5 +1127,213 @@ public final class VortexGramHooks {
         }
     }
 
+    private static volatile String sharedConfigClassName;
+    private static volatile String photoHdFieldName;
+    private static volatile String menuAddSubItemMethodName;
+    private static volatile String dialogsHideActionModeMethodName;
+    private static volatile java.lang.ref.WeakReference<Object> autoDownloadMenuSubItemRef;
+
+    public static void registerPhotoHdField(String clsName, String fieldName) {
+        sharedConfigClassName = clsName;
+        photoHdFieldName = fieldName;
+    }
+
+    public static boolean isPhotoHdDefault() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isPhotoHdDefault(ctx);
+            if (enabled) VortexGramLogManager.recordPhotoHdDefaultActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static void applyPhotoHdDefaultNow(Context ctx, boolean enabled) {
+        try {
+            String clsName = sharedConfigClassName;
+            String fName = photoHdFieldName;
+            if (clsName == null || fName == null) return;
+            ClassLoader cl = ctx != null ? ctx.getClassLoader() : VortexGramHooks.class.getClassLoader();
+            Class<?> cls = Class.forName(clsName, false, cl);
+            java.lang.reflect.Field f = cls.getDeclaredField(fName);
+            f.setAccessible(true);
+            f.setBoolean(null, enabled);
+            if (enabled && ctx != null) VortexGramLogManager.recordPhotoHdDefaultActive(ctx);
+        } catch (Throwable t) {
+            if (ctx != null) VortexGramLogManager.e(ctx, "applyPhotoHdDefaultNow failed", t);
+        }
+    }
+
+    public static boolean shouldAlwaysShowAddToFolder() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isAlwaysAddToFolder(ctx);
+            if (enabled) VortexGramLogManager.recordAlwaysAddToFolderActive(ctx);
+            return enabled;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    public static void registerDialogsMenuApi(String addSubItemMethod, String hideActionModeMethod) {
+        menuAddSubItemMethodName = addSubItemMethod;
+        dialogsHideActionModeMethodName = hideActionModeMethod;
+    }
+
+    public static void attachAutoDownloadMenuItem(Object menuItemObj) {
+        if (menuItemObj == null) return;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return;
+            String addMethod = menuAddSubItemMethodName;
+            if (addMethod == null) return;
+            int iconRes = ctx.getResources().getIdentifier("msg_download", "drawable", ctx.getPackageName());
+            String title = VortexGramLocales.t(ctx, "autodownload_menu_enable");
+            Method m = menuItemObj.getClass().getMethod(addMethod, int.class, int.class, String.class);
+            Object subItem = m.invoke(menuItemObj, 0x77, iconRes, title);
+            if (subItem != null) {
+                autoDownloadMenuSubItemRef = new java.lang.ref.WeakReference<>(subItem);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "attachAutoDownloadMenuItem failed", t);
+        }
+    }
+
+    public static void updateAutoDownloadMenuLabel(ArrayList<?> selectedDialogs) {
+        try {
+            java.lang.ref.WeakReference<Object> ref = autoDownloadMenuSubItemRef;
+            Object subItem = ref != null ? ref.get() : null;
+            if (subItem == null) return;
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return;
+            boolean allWhitelisted = selectedDialogs != null && !selectedDialogs.isEmpty();
+            if (allWhitelisted) {
+                for (Object o : selectedDialogs) {
+                    if (!(o instanceof Number) || !VortexGramPrefs.isAutoDownloadWhitelisted(ctx, ((Number) o).longValue())) {
+                        allWhitelisted = false;
+                        break;
+                    }
+                }
+            }
+            String label = VortexGramLocales.t(ctx, allWhitelisted ? "autodownload_menu_disable" : "autodownload_menu_enable");
+            Method setText = subItem.getClass().getMethod("setText", CharSequence.class);
+            setText.invoke(subItem, label);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void onToggleAutoDownloadWhitelist(Object dialogsActivity, ArrayList<?> selectedDialogs) {
+        try {
+            Context ctx = null;
+            if (dialogsActivity != null) {
+                try {
+                    Object act = dialogsActivity.getClass().getMethod("getParentActivity").invoke(dialogsActivity);
+                    if (act instanceof Context) ctx = (Context) act;
+                } catch (Throwable ignored) {}
+            }
+            if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || selectedDialogs == null || selectedDialogs.isEmpty()) return;
+
+            java.util.Set<String> set = VortexGramPrefs.getAutoDownloadWhitelist(ctx);
+            boolean allPresent = true;
+            int validCount = 0;
+            for (Object o : selectedDialogs) {
+                if (o instanceof Number) {
+                    validCount++;
+                    if (!set.contains(Long.toString(((Number) o).longValue()))) {
+                        allPresent = false;
+                    }
+                }
+            }
+            if (validCount == 0) return;
+
+            if (allPresent) {
+                for (Object o : selectedDialogs) {
+                    if (o instanceof Number) {
+                        set.remove(Long.toString(((Number) o).longValue()));
+                    }
+                }
+            } else {
+                for (Object o : selectedDialogs) {
+                    if (o instanceof Number) {
+                        set.add(Long.toString(((Number) o).longValue()));
+                    }
+                }
+            }
+            VortexGramPrefs.setAutoDownloadWhitelist(ctx, set);
+            VortexGramLogManager.i(ctx, "Auto-download whitelist updated (enabled=" + (!allPresent) + ", count=" + validCount + ", total=" + set.size() + ")");
+
+            String msgKey = allPresent ? "autodownload_toast_disabled" : "autodownload_toast_enabled";
+            String msg = VortexGramLocales.t(ctx, msgKey).replace("%d", Integer.toString(validCount));
+            android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show();
+
+            // Close selection ActionMode cleanly
+            String hideMethod = dialogsHideActionModeMethodName;
+            if (dialogsActivity != null && hideMethod != null) {
+                try {
+                    Method hm = dialogsActivity.getClass().getMethod(hideMethod, boolean.class, boolean.class, boolean.class, boolean.class);
+                    hm.invoke(dialogsActivity, true, true, true, false);
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "onToggleAutoDownloadWhitelist failed", t);
+        }
+    }
+
+    public static boolean shouldForceAutoDownloadMedia(Object tlMessage) {
+        if (tlMessage == null) return false;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || VortexGramPrefs.getAutoDownloadWhitelistCount(ctx) == 0) return false;
+
+            Object peer = tlMessage.getClass().getField("peer_id").get(tlMessage);
+            if (peer == null) return false;
+            long dialogId = 0L;
+            long channelId = peer.getClass().getField("channel_id").getLong(peer);
+            if (channelId != 0L) {
+                dialogId = -channelId;
+            } else {
+                long chatId = peer.getClass().getField("chat_id").getLong(peer);
+                if (chatId != 0L) {
+                    dialogId = -chatId;
+                } else {
+                    dialogId = peer.getClass().getField("user_id").getLong(peer);
+                }
+            }
+            if (dialogId == 0L || !VortexGramPrefs.isAutoDownloadWhitelisted(ctx, dialogId)) {
+                return false;
+            }
+
+            Object media = tlMessage.getClass().getField("media").get(tlMessage);
+            if (media == null) return false;
+            String mediaCls = media.getClass().getName();
+            if (mediaCls.contains("TL_messageMediaPhoto")) {
+                VortexGramLogManager.recordAutoDownloadWhitelistActive(ctx, dialogId);
+                return true;
+            }
+            if (mediaCls.contains("TL_messageMediaDocument")) {
+                Object doc = media.getClass().getField("document").get(media);
+                if (doc != null) {
+                    Object mimeObj = doc.getClass().getField("mime_type").get(doc);
+                    if (mimeObj instanceof String) {
+                        String mime = ((String) mimeObj).toLowerCase(java.util.Locale.ROOT);
+                        if (mime.startsWith("video/") || mime.startsWith("image/")) {
+                            VortexGramLogManager.recordAutoDownloadWhitelistActive(ctx, dialogId);
+                            return true;
+                        }
+                    }
+                    Object attrsObj = doc.getClass().getField("attributes").get(doc);
+                    if (attrsObj instanceof java.util.List) {
+                        for (Object attr : (java.util.List<?>) attrsObj) {
+                            if (attr != null && attr.getClass().getName().contains("documentAttributeVideo")) {
+                                VortexGramLogManager.recordAutoDownloadWhitelistActive(ctx, dialogId);
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static void onProfileResume(Object profileActivity) {}
 }

@@ -7,6 +7,8 @@ import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class VortexGramPrefs {
     private static final String PREFS_NAME = "vortexgram_prefs";
@@ -38,6 +40,9 @@ public final class VortexGramPrefs {
     public static final String KEY_HIDE_KEYBOARD_ON_SCROLL = "vg_hide_keyboard_on_scroll";
     public static final String KEY_OPEN_LINKS_EXTERNAL = "vg_open_links_external";
     public static final String KEY_CONFIRM_BEFORE_CALL = "vg_confirm_before_call";
+    public static final String KEY_PHOTO_HD_DEFAULT = "vg_photo_hd_default";
+    public static final String KEY_ALWAYS_ADD_TO_FOLDER = "vg_always_add_to_folder";
+    public static final String KEY_AUTODOWNLOAD_WHITELIST = "vg_autodownload_whitelist";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -62,6 +67,8 @@ public final class VortexGramPrefs {
     public static final String FEATURE_WAVE2_PRIVACY = "feat_wave2_privacy_016";
     public static final String FEATURE_WAVE2_B2_CHATS = "feat_wave2_b2_chats_017";
     public static final String FEATURE_WAVE2_B2_PRIVACY = "feat_wave2_b2_privacy_017";
+    public static final String FEATURE_WAVE2_B3_CHATS = "feat_wave2_b3_chats_018";
+    public static final String FEATURE_WAVE2_B3_MEDIA = "feat_wave2_b3_media_018";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -81,7 +88,9 @@ public final class VortexGramPrefs {
         FEATURE_WAVE2_MEDIA,
         FEATURE_WAVE2_PRIVACY,
         FEATURE_WAVE2_B2_CHATS,
-        FEATURE_WAVE2_B2_PRIVACY
+        FEATURE_WAVE2_B2_PRIVACY,
+        FEATURE_WAVE2_B3_CHATS,
+        FEATURE_WAVE2_B3_MEDIA
     };
 
     private static volatile Context appContext;
@@ -309,6 +318,39 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_CONFIRM_BEFORE_CALL, v).apply();
     }
 
+    public static boolean isPhotoHdDefault(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_PHOTO_HD_DEFAULT, false);
+    }
+    public static void setPhotoHdDefault(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_PHOTO_HD_DEFAULT, v).apply();
+    }
+
+    public static boolean isAlwaysAddToFolder(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ALWAYS_ADD_TO_FOLDER, false);
+    }
+    public static void setAlwaysAddToFolder(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_ALWAYS_ADD_TO_FOLDER, v).apply();
+    }
+
+    public static Set<String> getAutoDownloadWhitelist(Context ctx) {
+        Set<String> stored = prefs(ctx).getStringSet(KEY_AUTODOWNLOAD_WHITELIST, null);
+        return stored != null ? new HashSet<>(stored) : new HashSet<>();
+    }
+    public static boolean isAutoDownloadWhitelisted(Context ctx, long dialogId) {
+        Set<String> stored = prefs(ctx).getStringSet(KEY_AUTODOWNLOAD_WHITELIST, null);
+        return stored != null && stored.contains(Long.toString(dialogId));
+    }
+    public static void setAutoDownloadWhitelist(Context ctx, Set<String> ids) {
+        prefs(ctx).edit().putStringSet(KEY_AUTODOWNLOAD_WHITELIST, new HashSet<>(ids)).apply();
+    }
+    public static int getAutoDownloadWhitelistCount(Context ctx) {
+        Set<String> stored = prefs(ctx).getStringSet(KEY_AUTODOWNLOAD_WHITELIST, null);
+        return stored != null ? stored.size() : 0;
+    }
+    public static void clearAutoDownloadWhitelist(Context ctx) {
+        prefs(ctx).edit().remove(KEY_AUTODOWNLOAD_WHITELIST).apply();
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -374,7 +416,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test17";
+        cachedVersion = "0.1.0-test18";
         return cachedVersion;
     }
 

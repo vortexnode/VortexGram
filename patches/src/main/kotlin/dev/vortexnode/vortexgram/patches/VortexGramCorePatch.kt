@@ -1713,5 +1713,397 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
+        // 29. Media: Photo HD default (SharedConfig.photoHighQualityDefault -> 2560px + higher JPEG quality)
+        var sharedConfigHdType: String? = null
+        var sharedConfigLoadMethod: String? = null
+        var photoHdFieldName: String? = null
+        classDefForEach { cls ->
+            if (sharedConfigHdType != null) return@classDefForEach
+            val m = cls.methods.firstOrNull { method ->
+                method.parameters.isEmpty() &&
+                    method.returnType == "V" &&
+                    method.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "photoHighQualityDefault"
+                    } == true
+            }
+            if (m != null) {
+                sharedConfigHdType = cls.type
+                sharedConfigLoadMethod = m.name
+            }
+        }
+        if (sharedConfigHdType != null && sharedConfigLoadMethod != null) {
+            val loadM = mutableClassDefBy(sharedConfigHdType!!).methods.firstOrNull {
+                it.name == sharedConfigLoadMethod && it.parameters.isEmpty() && it.returnType == "V"
+            }
+            val insns = loadM?.implementation?.instructions?.toList()
+            if (loadM != null && insns != null) {
+                val strIdx = insns.indexOfFirst { insn ->
+                    ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "photoHighQualityDefault"
+                }
+                if (strIdx >= 0) {
+                    for (i in (strIdx + 1) until minOf(insns.size, strIdx + 8)) {
+                        if (insns[i].opcode == Opcode.SPUT_BOOLEAN) {
+                            val ref = (insns[i] as ReferenceInstruction).reference as? FieldReference
+                            val reg = (insns[i] as OneRegisterInstruction).registerA
+                            if (ref != null && ref.definingClass == sharedConfigHdType && reg in 0..15) {
+                                photoHdFieldName = ref.name
+                                loadM.addInstructions(
+                                    i,
+                                    """
+                                    if-nez v$reg, :vg_keep_hd_photo
+                                    invoke-static {}, $HOOKS_CLASS->isPhotoHdDefault()Z
+                                    move-result v$reg
+                                    :vg_keep_hd_photo
+                                    nop
+                                    """.trimIndent(),
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+            if (photoHdFieldName != null) {
+                val scJavaClass = sharedConfigHdType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+                mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    """
+                    const-string v0, "$scJavaClass"
+                    const-string v1, "$photoHdFieldName"
+                    invoke-static {v0, v1}, $HOOKS_CLASS->registerPhotoHdField(Ljava/lang/String;Ljava/lang/String;)V
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        // 30. Chats & Media: Always show "Add to folder" + Per-chat "Auto-download media" menu item in DialogsActivity
+        var dialogsActType: String? = null
+        var createMenuMethodName: String? = null
+        var updateSelectedMethodName: String? = null
+        var addSubItemMethodName: String? = null
+        var hideActionModeMethodName: String? = null
+        var menuClickListenerType: String? = null
+        var menuClickMethodName: String? = null
+
+        classDefForEach { cls ->
+            if (dialogsActType != null) return@classDefForEach
+            val createM = cls.methods.firstOrNull { method ->
+                if (method.parameters.size != 1 || method.parameters[0].type != "Ljava/lang/String;" || method.returnType != "V") {
+                    return@firstOrNull false
+                }
+                val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                var has6d = false
+                var has6e = false
+                var has6a = false
+                for (insn in insns) {
+                    if (insn is WideLiteralInstruction) {
+                        when (insn.wideLiteral) {
+                            0x6dL -> has6d = true
+                            0x6eL -> has6e = true
+                            0x6aL -> has6a = true
+                        }
+                    }
+                }
+                has6d && has6e && has6a
+            } ?: return@classDefForEach
+            dialogsActType = cls.type
+            createMenuMethodName = createM.name
+        }
+
+        if (dialogsActType != null && createMenuMethodName != null) {
+            val dCls = mutableClassDefBy(dialogsActType!!)
+            val createM = dCls.methods.firstOrNull {
+                it.name == createMenuMethodName && it.parameters.size == 1 && it.parameters[0].type == "Ljava/lang/String;" && it.returnType == "V"
+            }
+            val cInsns = createM?.implementation?.instructions?.toList()
+            if (createM != null && cInsns != null) {
+                val idx6a = cInsns.indexOfFirst { it is WideLiteralInstruction && it.wideLiteral == 0x6aL }
+                if (idx6a >= 0) {
+                    for (i in (idx6a + 1) until minOf(cInsns.size, idx6a + 8)) {
+                        val ref = (cInsns[i] as? ReferenceInstruction)?.reference
+                        if (ref is MethodReference && ref.parameterTypes == listOf("I", "I", "Ljava/lang/String;")) {
+                            addSubItemMethodName = ref.name
+                            val menuReg = (cInsns[i] as FiveRegisterInstruction).registerC
+                            if (menuReg in 0..15) {
+                                // Insert right after the move-result-object + iput-object (i + 3)
+                                val insertAt = minOf(cInsns.size - 1, i + 3)
+                                createM.addInstructions(
+                                    insertAt,
+                                    """
+                                    invoke-static {v$menuReg}, $HOOKS_CLASS->attachAutoDownloadMenuItem(Ljava/lang/Object;)V
+                                    """.trimIndent(),
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+
+            // Find updateSelectedDialogs(Z)V (q5)
+            val updM = dCls.methods.firstOrNull { method ->
+                if (method.parameters.size != 1 || method.parameters[0].type != "Z" || method.returnType != "V") {
+                    return@firstOrNull false
+                }
+                val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                insns.size > 400 && insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is MethodReference && ref.name == "getNotificationsSettings"
+                }
+            }
+            if (updM != null) {
+                updateSelectedMethodName = updM.name
+                val uInsns = updM.implementation!!.instructions.toList()
+                // 30a. Always show "Add to folder": bypass `if-ne v3, v1` right before ArrayList<DialogFilter> loop
+                var folderIfNeIdx = -1
+                var regA = -1
+                var regB = -1
+                for (i in 2 until (uInsns.size - 1)) {
+                    if (uInsns[i].opcode == Opcode.IF_NE &&
+                        uInsns[i - 1].opcode == Opcode.IGET &&
+                        uInsns[i - 2].opcode == Opcode.IGET
+                    ) {
+                        // Confirm next ~15 instructions contain new-instance ArrayList
+                        var hasArr = false
+                        for (k in (i + 1) until minOf(uInsns.size, i + 12)) {
+                            val r = (uInsns[k] as? ReferenceInstruction)?.reference
+                            if (r is TypeReference && r.type == "Ljava/util/ArrayList;") {
+                                hasArr = true
+                                break
+                            }
+                        }
+                        if (hasArr) {
+                            val twoReg = uInsns[i] as TwoRegisterInstruction
+                            if (twoReg.registerA in 0..15 && twoReg.registerB in 0..15) {
+                                folderIfNeIdx = i
+                                regA = twoReg.registerA
+                                regB = twoReg.registerB
+                                break
+                            }
+                        }
+                    }
+                }
+                if (folderIfNeIdx >= 0) {
+                    updM.addInstructions(
+                        folderIfNeIdx,
+                        """
+                        invoke-static {}, $HOOKS_CLASS->shouldAlwaysShowAddToFolder()Z
+                        move-result v15
+                        if-eqz v15, :vg_keep_folder_tab
+                        move v$regA, v$regB
+                        :vg_keep_folder_tab
+                        nop
+                        """.trimIndent(),
+                    )
+                }
+
+                // 30b. Update "Auto-download media" menu item text on selection change (right after selectedDialogs iget-object)
+                val uInsns2 = updM.implementation!!.instructions.toList()
+                val selIdx = uInsns2.indexOfFirst { insn ->
+                    insn.opcode == Opcode.IGET_OBJECT &&
+                        ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let {
+                            it.definingClass == dialogsActType && it.type == "Ljava/util/ArrayList;"
+                        } == true
+                }
+                if (selIdx >= 0) {
+                    val selReg = (uInsns2[selIdx] as TwoRegisterInstruction).registerA
+                    if (selReg in 0..15) {
+                        updM.addInstructions(
+                            selIdx + 1,
+                            """
+                            invoke-static {v$selReg}, $HOOKS_CLASS->updateAutoDownloadMenuLabel(Ljava/util/ArrayList;)V
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+
+            // 30c. Handle click on 0x77 in DialogsActivity ActionBarMenuOnItemClick (wk2.b(I)V)
+            classDefForEach { cls ->
+                if (menuClickListenerType != null) return@classDefForEach
+                val m = cls.methods.firstOrNull { method ->
+                    if (method.parameters.size != 1 || method.parameters[0].type != "I" || method.returnType != "V") {
+                        return@firstOrNull false
+                    }
+                    val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    var has6d = false
+                    var has6e = false
+                    var hasDialogs = false
+                    for (insn in insns) {
+                        if (insn is WideLiteralInstruction) {
+                            if (insn.wideLiteral == 0x6dL) has6d = true
+                            if (insn.wideLiteral == 0x6eL) has6e = true
+                        }
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (ref is MethodReference && ref.definingClass == dialogsActType) hasDialogs = true
+                    }
+                    has6d && has6e && hasDialogs
+                }
+                if (m != null) {
+                    menuClickListenerType = cls.type
+                    menuClickMethodName = m.name
+                }
+            }
+
+            if (menuClickListenerType != null && menuClickMethodName != null) {
+                val clickM = mutableClassDefBy(menuClickListenerType!!).methods.firstOrNull {
+                    it.name == menuClickMethodName && it.parameters.size == 1 && it.parameters[0].type == "I" && it.returnType == "V"
+                }
+                val wInsns = clickM?.implementation?.instructions?.toList()
+                if (clickM != null && wInsns != null) {
+                    val idx6d = wInsns.indexOfFirst { it is WideLiteralInstruction && it.wideLiteral == 0x6dL }
+                    if (idx6d >= 0 && idx6d + 4 < wInsns.size) {
+                        // Extract hideActionMode(ZZZZ)V name from earlier in this method
+                        for (k in maxOf(0, idx6d - 20) until idx6d) {
+                            val ref = (wInsns[k] as? ReferenceInstruction)?.reference
+                            if (ref is MethodReference &&
+                                ref.definingClass == dialogsActType &&
+                                ref.parameterTypes == listOf("Z", "Z", "Z", "Z") &&
+                                ref.returnType == "V"
+                            ) {
+                                hideActionModeMethodName = ref.name
+                                break
+                            }
+                        }
+                        val ifNe = wInsns[idx6d + 1] as? TwoRegisterInstruction
+                        // Next invoke-direct is FolderBottomSheet.<init>(DialogsActivity, ArrayList)
+                        var dialogsReg = -1
+                        var listReg = -1
+                        for (k in (idx6d + 2) until minOf(wInsns.size, idx6d + 6)) {
+                            val ref = (wInsns[k] as? ReferenceInstruction)?.reference
+                            if (ref is MethodReference &&
+                                ref.name == "<init>" &&
+                                ref.parameterTypes == listOf(dialogsActType, "Ljava/util/ArrayList;")
+                            ) {
+                                val fi = wInsns[k] as FiveRegisterInstruction
+                                dialogsReg = fi.registerD
+                                listReg = fi.registerE
+                                break
+                            }
+                        }
+                        if (ifNe != null && dialogsReg in 0..15 && listReg in 0..15) {
+                            val idReg = ifNe.registerA
+                            val tmpReg = ifNe.registerB
+                            if (idReg in 0..15 && tmpReg in 0..15) {
+                                clickM.addInstructions(
+                                    idx6d,
+                                    """
+                                    const/16 v$tmpReg, 0x77
+                                    if-ne v$idReg, v$tmpReg, :vg_not_autodl_menu
+                                    invoke-static {v$dialogsReg, v$listReg}, $HOOKS_CLASS->onToggleAutoDownloadWhitelist(Ljava/lang/Object;Ljava/util/ArrayList;)V
+                                    return-void
+                                    :vg_not_autodl_menu
+                                    nop
+                                    """.trimIndent(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (addSubItemMethodName != null) {
+                val hideM = hideActionModeMethodName ?: ""
+                mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    """
+                    const-string v0, "$addSubItemMethodName"
+                    const-string v1, "$hideM"
+                    invoke-static {v0, v1}, $HOOKS_CLASS->registerDialogsMenuApi(Ljava/lang/String;Ljava/lang/String;)V
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        // 31. Media: Per-chat auto-download whitelist override (DownloadController.canDownloadMedia)
+        var downloadCtrlType: String? = null
+        var canDlMsgObjMethod: String? = null
+        var canDlMsgObjParamType: String? = null
+        var msgObjMessageField: String? = null
+        var canDlMessageMethod: String? = null
+        classDefForEach { cls ->
+            if (downloadCtrlType != null) return@classDefForEach
+            val hasMobilePreset = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "mobilePreset"
+                } == true
+            }
+            if (!hasMobilePreset) return@classDefForEach
+            val mMsg = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
+                    m.returnType == "I" &&
+                    (m.implementation?.instructions?.count() ?: 0) > 100
+            } ?: return@classDefForEach
+            val mObj = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type.startsWith("L") &&
+                    m.parameters[0].type != "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
+                    m.returnType == "I" &&
+                    (m.implementation?.instructions?.count() ?: 0) > 100 &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is FieldReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}Message;"
+                    } == true
+            } ?: return@classDefForEach
+            val fldRef = mObj.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                val ref = (insn as? ReferenceInstruction)?.reference
+                if (ref is FieldReference && ref.definingClass == mObj.parameters[0].type && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}Message;") {
+                    ref.name
+                } else {
+                    null
+                }
+            } ?: return@classDefForEach
+
+            downloadCtrlType = cls.type
+            canDlMessageMethod = mMsg.name
+            canDlMsgObjMethod = mObj.name
+            canDlMsgObjParamType = mObj.parameters[0].type
+            msgObjMessageField = fldRef
+        }
+        if (downloadCtrlType != null && canDlMessageMethod != null && canDlMsgObjMethod != null && canDlMsgObjParamType != null && msgObjMessageField != null) {
+            val dlCls = mutableClassDefBy(downloadCtrlType!!)
+            dlCls.methods.firstOrNull {
+                it.name == canDlMessageMethod &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
+                    it.returnType == "I"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {p1}, $HOOKS_CLASS->shouldForceAutoDownloadMedia(Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :vg_autodl_msg_skip
+                const/4 v0, 0x1
+                return v0
+                :vg_autodl_msg_skip
+                nop
+                """.trimIndent(),
+            )
+            dlCls.methods.firstOrNull {
+                it.name == canDlMsgObjMethod &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == canDlMsgObjParamType &&
+                    it.returnType == "I"
+            }?.addInstructions(
+                0,
+                """
+                if-eqz p1, :vg_autodl_obj_skip
+                iget-object v0, p1, $canDlMsgObjParamType->$msgObjMessageField:Lorg/telegram/tgnet/TLRPC${'$'}Message;
+                invoke-static {v0}, $HOOKS_CLASS->shouldForceAutoDownloadMedia(Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :vg_autodl_obj_skip
+                const/4 v0, 0x1
+                return v0
+                :vg_autodl_obj_skip
+                nop
+                """.trimIndent(),
+            )
+        }
+
     }
 }

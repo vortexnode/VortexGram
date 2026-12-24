@@ -404,7 +404,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SWIPE_NEXT)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FORWARD_NO_AUTHOR)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_CHATS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -413,7 +414,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "sec_media"),
             VortexGramLocales.t(this, "sec_media_sub"),
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_BLOCK3)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_MEDIA),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_MEDIA)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA),
             v -> showPage(PAGE_MEDIA, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -641,6 +643,18 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "hide_keyboard_on_scroll=" + checked);
             }
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "always_add_to_folder"),
+            VortexGramLocales.t(this, "always_add_to_folder_sub"),
+            VortexGramPrefs.isAlwaysAddToFolder(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS),
+            checked -> {
+                VortexGramPrefs.setAlwaysAddToFolder(this, checked);
+                VortexGramLogManager.i(this, "always_add_to_folder=" + checked);
+            }
+        ));
         body.addView(card);
         return wrapScroll(body);
     }
@@ -708,6 +722,48 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setFasterDownloads(this, checked);
                 VortexGramLogManager.i(this, "faster_downloads=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "photo_hd_default"),
+            VortexGramLocales.t(this, "photo_hd_default_sub"),
+            VortexGramPrefs.isPhotoHdDefault(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA),
+            checked -> {
+                VortexGramPrefs.setPhotoHdDefault(this, checked);
+                VortexGramHooks.applyPhotoHdDefaultNow(this, checked);
+                VortexGramLogManager.i(this, "photo_hd_default=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        int wlCount = VortexGramPrefs.getAutoDownloadWhitelistCount(this);
+        String wlSub = wlCount > 0
+            ? VortexGramLocales.t(this, "autodownload_whitelist_sub").replace("%d", Integer.toString(wlCount))
+            : VortexGramLocales.t(this, "autodownload_whitelist_empty");
+        card.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "autodownload_whitelist"),
+            wlSub,
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA),
+            v -> {
+                int cur = VortexGramPrefs.getAutoDownloadWhitelistCount(this);
+                if (cur == 0) {
+                    Toast.makeText(this, VortexGramLocales.t(this, "autodownload_whitelist_empty"), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                    .setTitle(VortexGramLocales.t(this, "autodownload_whitelist_clear_title"))
+                    .setMessage(VortexGramLocales.t(this, "autodownload_whitelist_clear_msg").replace("%d", Integer.toString(cur)))
+                    .setPositiveButton(VortexGramLocales.t(this, "log_clear"), (d, w) -> {
+                        VortexGramPrefs.clearAutoDownloadWhitelist(this);
+                        VortexGramLogManager.i(this, "autodownload_whitelist cleared");
+                        Toast.makeText(this, VortexGramLocales.t(this, "autodownload_whitelist_cleared"), Toast.LENGTH_SHORT).show();
+                        showPage(PAGE_MEDIA, false, false);
+                    })
+                    .setNegativeButton(VortexGramLocales.t(this, "btn_cancel"), null)
+                    .show();
             }
         ));
         body.addView(card);
@@ -940,11 +996,14 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "forward_no_author"), "forward no author sender anonymous пересылка без автора" },
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_pinned_messages"), "pinned message hide group channel закрепленные сообщения скрыть" },
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_keyboard_on_scroll"), "keyboard hide scroll chat клавиатура скрыть прокрутка" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "always_add_to_folder"), "folder add to folder папка добавить в папку" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "disable_auto_next_voice"), "voice auto next play stop автопереход голосовые" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "faster_downloads"), "faster download speed boost 512 8 ускорение загрузок скорость" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "photo_hd_default"), "hd photo quality 2560 high resolution фото качество оригинал" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "autodownload_whitelist"), "auto download whitelist channel media автозагрузка каналы белый список" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_analytics"), "analytics telemetry log аналитика телеметрия" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_ads"), "ads sponsored video реклама" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_stories"), "stories истории" },

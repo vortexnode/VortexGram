@@ -75,6 +75,9 @@ public final class VortexGramLogManager {
     private static volatile boolean hideKeyboardOnScrollLogged = false;
     private static volatile boolean openLinksExternalLogged = false;
     private static volatile boolean confirmBeforeCallLogged = false;
+    private static volatile boolean photoHdDefaultLogged = false;
+    private static volatile boolean alwaysAddToFolderLogged = false;
+    private static volatile boolean autoDownloadWhitelistLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -298,6 +301,29 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordPhotoHdDefaultActive(Context ctx) {
+        if (!photoHdDefaultLogged) {
+            photoHdDefaultLogged = true;
+            i(ctx, "Photo HD default (2560px) hook active");
+        }
+    }
+
+    public static void recordAlwaysAddToFolderActive(Context ctx) {
+        if (!alwaysAddToFolderLogged) {
+            alwaysAddToFolderLogged = true;
+            i(ctx, "Always show Add to folder hook active");
+        }
+    }
+
+    public static void recordAutoDownloadWhitelistActive(Context ctx, long dialogId) {
+        if (!autoDownloadWhitelistLogged) {
+            autoDownloadWhitelistLogged = true;
+            i(ctx, "Per-chat auto-download whitelist hook active (dialogId=" + dialogId + ")");
+        } else {
+            d(ctx, "Auto-download allowed by whitelist (dialogId=" + dialogId + ")");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -324,6 +350,9 @@ public final class VortexGramLogManager {
             + " | hide_kbd_scroll=" + VortexGramPrefs.isHideKeyboardOnScroll(ctx)
             + " | open_links_ext=" + VortexGramPrefs.isOpenLinksExternal(ctx)
             + " | confirm_call=" + VortexGramPrefs.isConfirmBeforeCall(ctx)
+            + " | photo_hd=" + VortexGramPrefs.isPhotoHdDefault(ctx)
+            + " | always_add_folder=" + VortexGramPrefs.isAlwaysAddToFolder(ctx)
+            + " | autodl_whitelist=" + VortexGramPrefs.getAutoDownloadWhitelistCount(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

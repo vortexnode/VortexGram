@@ -167,7 +167,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Начать аудиозвонок?",
                     "confirm_call_video", "Начать видеозвонок?",
                     "btn_call", "Позвонить",
-                    "btn_cancel", "Отмена"
+                    "btn_cancel", "Отмена",
+                    "photo_hd_default", "Отправлять фото в HD-качестве",
+                    "photo_hd_default_sub", "По умолчанию отправляет фото в повышенном качестве (до 2560px)",
+                    "always_add_to_folder", "Всегда показывать «Добавить в папку»",
+                    "always_add_to_folder_sub", "Показывает пункт «Добавить в папку» при выделении чата даже внутри папок",
+                    "autodownload_whitelist", "Белый список автозагрузки медиа",
+                    "autodownload_whitelist_sub", "Выбрано каналов и чатов: %d (нажмите для сброса)",
+                    "autodownload_whitelist_empty", "Выделите канал в списке чатов и нажмите ⋮ для добавления",
+                    "autodownload_whitelist_clear_title", "Очистить белый список?",
+                    "autodownload_whitelist_clear_msg", "Удалить все %d каналов и чатов из белого списка автозагрузки фото и видео?",
+                    "autodownload_whitelist_cleared", "Белый список автозагрузки очищен",
+                    "autodownload_menu_enable", "Автозагрузка фото и видео",
+                    "autodownload_menu_disable", "Отключить автозагрузку медиа",
+                    "autodownload_toast_enabled", "Автозагрузка медиа включена для %d чат.",
+                    "autodownload_toast_disabled", "Автозагрузка медиа отключена для %d чат."
                 );
             case "uk":
                 return putAll(
@@ -294,7 +308,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Почати аудіодзвінок?",
                     "confirm_call_video", "Почати відеодзвінок?",
                     "btn_call", "Подзвонити",
-                    "btn_cancel", "Скасувати"
+                    "btn_cancel", "Скасувати",
+                    "photo_hd_default", "Надсилати фото у HD-якості",
+                    "photo_hd_default_sub", "За замовчуванням надсилає фото у підвищеній якості (до 2560px)",
+                    "always_add_to_folder", "Завжди показувати «Додати до папки»",
+                    "always_add_to_folder_sub", "Показує пункт «Додати до папки» при виділенні чату навіть у папках",
+                    "autodownload_whitelist", "Білий список автозавантаження медіа",
+                    "autodownload_whitelist_sub", "Вибрано каналів і чатів: %d (натисніть для скидання)",
+                    "autodownload_whitelist_empty", "Виділіть канал у списку чатів і натисніть ⋮ щоб додати",
+                    "autodownload_whitelist_clear_title", "Очистити білий список?",
+                    "autodownload_whitelist_clear_msg", "Видалити всі %d каналів і чатів із білого списку автозавантаження?",
+                    "autodownload_whitelist_cleared", "Білий список автозавантаження очищено",
+                    "autodownload_menu_enable", "Автозавантаження фото і відео",
+                    "autodownload_menu_disable", "Вимкнути автозавантаження медіа",
+                    "autodownload_toast_enabled", "Автозавантаження медіа увімкнено для %d чат.",
+                    "autodownload_toast_disabled", "Автозавантаження медіа вимкнено для %d чат."
                 );
             case "es":
                 return putAll(
@@ -421,7 +449,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "¿Iniciar llamada de voz?",
                     "confirm_call_video", "¿Iniciar videollamada?",
                     "btn_call", "Llamar",
-                    "btn_cancel", "Cancelar"
+                    "btn_cancel", "Cancelar",
+                    "photo_hd_default", "Enviar fotos en calidad HD",
+                    "photo_hd_default_sub", "Envía fotos en alta calidad (hasta 2560px) de forma predeterminada",
+                    "always_add_to_folder", "Mostrar siempre «Añadir a carpeta»",
+                    "always_add_to_folder_sub", "Muestra la opción «Añadir a carpeta» al seleccionar chats incluso en carpetas",
+                    "autodownload_whitelist", "Lista blanca de autodescarga",
+                    "autodownload_whitelist_sub", "Canales y chats seleccionados: %d (toca para restablecer)",
+                    "autodownload_whitelist_empty", "Selecciona un canal en la lista y toca ⋮ para añadirlo",
+                    "autodownload_whitelist_clear_title", "¿Limpiar lista blanca?",
+                    "autodownload_whitelist_clear_msg", "¿Eliminar los %d canales y chats de la lista blanca de autodescarga?",
+                    "autodownload_whitelist_cleared", "Lista blanca de autodescarga limpiada",
+                    "autodownload_menu_enable", "Autodescargar fotos y videos",
+                    "autodownload_menu_disable", "Desactivar autodescarga de medios",
+                    "autodownload_toast_enabled", "Autodescarga activada para %d chat(s)",
+                    "autodownload_toast_disabled", "Autodescarga desactivada para %d chat(s)"
                 );
             case "pt":
                 return putAll(
@@ -548,7 +590,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Iniciar chamada de voz?",
                     "confirm_call_video", "Iniciar chamada de vídeo?",
                     "btn_call", "Ligar",
-                    "btn_cancel", "Cancelar"
+                    "btn_cancel", "Cancelar",
+                    "photo_hd_default", "Enviar fotos em qualidade HD",
+                    "photo_hd_default_sub", "Envia fotos em alta qualidade (até 2560px) por padrão",
+                    "always_add_to_folder", "Sempre mostrar «Adicionar à pasta»",
+                    "always_add_to_folder_sub", "Mostra «Adicionar à pasta» ao selecionar chats mesmo dentro de pastas",
+                    "autodownload_whitelist", "Lista de exceções de download automático",
+                    "autodownload_whitelist_sub", "Canais e chats selecionados: %d (toque para limpar)",
+                    "autodownload_whitelist_empty", "Selecione um canal na lista de chats e toque em ⋮ para adicionar",
+                    "autodownload_whitelist_clear_title", "Limpar lista de exceções?",
+                    "autodownload_whitelist_clear_msg", "Remover todos os %d canais e chats da lista de download automático?",
+                    "autodownload_whitelist_cleared", "Lista de download automático limpa",
+                    "autodownload_menu_enable", "Baixar fotos e vídeos automaticamente",
+                    "autodownload_menu_disable", "Desativar download automático de mídia",
+                    "autodownload_toast_enabled", "Download automático ativado para %d chat(s)",
+                    "autodownload_toast_disabled", "Download automático desativado para %d chat(s)"
                 );
             case "de":
                 return putAll(
@@ -675,7 +731,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Sprachanruf starten?",
                     "confirm_call_video", "Videoanruf starten?",
                     "btn_call", "Anrufen",
-                    "btn_cancel", "Abbrechen"
+                    "btn_cancel", "Abbrechen",
+                    "photo_hd_default", "Fotos standardmäßig in HD senden",
+                    "photo_hd_default_sub", "Sendet Fotos standardmäßig in hoher Qualität (bis 2560px)",
+                    "always_add_to_folder", "«Zu Ordner hinzufügen» immer anzeigen",
+                    "always_add_to_folder_sub", "Zeigt «Zu Ordner hinzufügen» bei der Chatauswahl auch in Ordnern an",
+                    "autodownload_whitelist", "Whitelist für Medien-Autodownload",
+                    "autodownload_whitelist_sub", "Ausgewählte Kanäle und Chats: %d (zum Zurücksetzen tippen)",
+                    "autodownload_whitelist_empty", "Wähle einen Kanal in der Chatliste und tippe auf ⋮ zum Hinzufügen",
+                    "autodownload_whitelist_clear_title", "Whitelist leeren?",
+                    "autodownload_whitelist_clear_msg", "Alle %d Kanäle und Chats aus der Autodownload-Whitelist entfernen?",
+                    "autodownload_whitelist_cleared", "Autodownload-Whitelist geleert",
+                    "autodownload_menu_enable", "Fotos und Videos automatisch laden",
+                    "autodownload_menu_disable", "Medien-Autodownload deaktivieren",
+                    "autodownload_toast_enabled", "Autodownload aktiviert für %d Chat(s)",
+                    "autodownload_toast_disabled", "Autodownload deaktiviert für %d Chat(s)"
                 );
             case "fr":
                 return putAll(
@@ -802,7 +872,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Lancer l'appel audio ?",
                     "confirm_call_video", "Lancer l'appel vidéo ?",
                     "btn_call", "Appeler",
-                    "btn_cancel", "Annuler"
+                    "btn_cancel", "Annuler",
+                    "photo_hd_default", "Envoyer les photos en qualité HD",
+                    "photo_hd_default_sub", "Envoie les photos en haute qualité (jusqu'à 2560px) par défaut",
+                    "always_add_to_folder", "Toujours afficher « Ajouter au dossier »",
+                    "always_add_to_folder_sub", "Affiche « Ajouter au dossier » lors de la sélection même dans un dossier",
+                    "autodownload_whitelist", "Liste blanche de téléchargement auto",
+                    "autodownload_whitelist_sub", "Canaux et chats sélectionnés : %d (appuyer pour effacer)",
+                    "autodownload_whitelist_empty", "Sélectionnez un canal dans la liste et appuyez sur ⋮ pour l'ajouter",
+                    "autodownload_whitelist_clear_title", "Effacer la liste blanche ?",
+                    "autodownload_whitelist_clear_msg", "Retirer les %d canaux et chats de la liste blanche de téléchargement ?",
+                    "autodownload_whitelist_cleared", "Liste blanche effacée",
+                    "autodownload_menu_enable", "Télécharger photos et vidéos auto",
+                    "autodownload_menu_disable", "Désactiver le téléchargement auto",
+                    "autodownload_toast_enabled", "Téléchargement auto activé pour %d chat(s)",
+                    "autodownload_toast_disabled", "Téléchargement auto désactivé pour %d chat(s)"
                 );
             case "it":
                 return putAll(
@@ -929,7 +1013,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Avviare chiamata vocale?",
                     "confirm_call_video", "Avviare videochiamata?",
                     "btn_call", "Chiama",
-                    "btn_cancel", "Annulla"
+                    "btn_cancel", "Annulla",
+                    "photo_hd_default", "Invia foto in qualità HD",
+                    "photo_hd_default_sub", "Invia le foto in alta qualità (fino a 2560px) per impostazione predefinita",
+                    "always_add_to_folder", "Mostra sempre «Aggiungi a cartella»",
+                    "always_add_to_folder_sub", "Mostra «Aggiungi a cartella» nella selezione chat anche dentro le cartelle",
+                    "autodownload_whitelist", "Whitelist download automatico media",
+                    "autodownload_whitelist_sub", "Canali e chat selezionati: %d (tocca per azzerare)",
+                    "autodownload_whitelist_empty", "Seleziona un canale nella lista chat e tocca ⋮ per aggiungerlo",
+                    "autodownload_whitelist_clear_title", "Svuotare la whitelist?",
+                    "autodownload_whitelist_clear_msg", "Rimuovere tutti i %d canali e chat dalla whitelist di download automatico?",
+                    "autodownload_whitelist_cleared", "Whitelist di download automatico svuotata",
+                    "autodownload_menu_enable", "Scarica automaticamente foto e video",
+                    "autodownload_menu_disable", "Disattiva download automatico media",
+                    "autodownload_toast_enabled", "Download automatico attivato per %d chat",
+                    "autodownload_toast_disabled", "Download automatico disattivato per %d chat"
                 );
             case "pl":
                 return putAll(
@@ -1056,7 +1154,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Rozpocząć rozmowę głosową?",
                     "confirm_call_video", "Rozpocząć rozmowę wideo?",
                     "btn_call", "Zadzwoń",
-                    "btn_cancel", "Anuluj"
+                    "btn_cancel", "Anuluj",
+                    "photo_hd_default", "Wysyłaj zdjęcia w jakości HD",
+                    "photo_hd_default_sub", "Domyślnie wysyła zdjęcia w wysokiej jakości (do 2560px)",
+                    "always_add_to_folder", "Zawsze pokazuj «Dodaj do folderu»",
+                    "always_add_to_folder_sub", "Pokazuje opcję «Dodaj do folderu» przy zaznaczaniu czatów nawet w folderach",
+                    "autodownload_whitelist", "Biała lista autopobierania mediów",
+                    "autodownload_whitelist_sub", "Wybrane kanały i czaty: %d (stuknij, aby wyczyścić)",
+                    "autodownload_whitelist_empty", "Zaznacz kanał na liście czatów i stuknij ⋮ aby dodać",
+                    "autodownload_whitelist_clear_title", "Wyczyścić białą listę?",
+                    "autodownload_whitelist_clear_msg", "Usunąć wszystkie %d kanały i czaty z białej listy autopobierania?",
+                    "autodownload_whitelist_cleared", "Biała lista autopobierania wyczyszczona",
+                    "autodownload_menu_enable", "Autopobieraj zdjęcia i wideo",
+                    "autodownload_menu_disable", "Wyłącz autopobieranie mediów",
+                    "autodownload_toast_enabled", "Autopobieranie włączone dla %d czat(ów)",
+                    "autodownload_toast_disabled", "Autopobieranie wyłączone dla %d czat(ów)"
                 );
             case "tr":
                 return putAll(
@@ -1183,7 +1295,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Sesli arama başlatılsın mı?",
                     "confirm_call_video", "Görüntülü arama başlatılsın mı?",
                     "btn_call", "Ara",
-                    "btn_cancel", "İptal"
+                    "btn_cancel", "İptal",
+                    "photo_hd_default", "Fotoğrafları HD kalitede gönder",
+                    "photo_hd_default_sub", "Fotoğrafları varsayılan olarak yüksek kalitede (2560px'e kadar) gönderir",
+                    "always_add_to_folder", "«Klasöre ekle» seçeneğini her zaman göster",
+                    "always_add_to_folder_sub", "Klasör içindeyken bile sohbet seçiminde «Klasöre ekle» öğesini gösterir",
+                    "autodownload_whitelist", "Otomatik medya indirme beyaz listesi",
+                    "autodownload_whitelist_sub", "Seçili kanal ve sohbetler: %d (sıfırlamak için dokunun)",
+                    "autodownload_whitelist_empty", "Eklemek için sohbet listesinde bir kanal seçip ⋮ simgesine dokunun",
+                    "autodownload_whitelist_clear_title", "Beyaz liste temizlensin mi?",
+                    "autodownload_whitelist_clear_msg", "Tüm %d kanal ve sohbet otomatik indirme beyaz listesinden kaldırılsın mı?",
+                    "autodownload_whitelist_cleared", "Otomatik indirme beyaz listesi temizlendi",
+                    "autodownload_menu_enable", "Fotoğraf ve videoları otomatik indir",
+                    "autodownload_menu_disable", "Otomatik medya indirmeyi kapat",
+                    "autodownload_toast_enabled", "%d sohbet için otomatik indirme açıldı",
+                    "autodownload_toast_disabled", "%d sohbet için otomatik indirme kapatıldı"
                 );
             case "ar":
                 return putAll(
@@ -1310,7 +1436,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "بدء مكالمة صوتية؟",
                     "confirm_call_video", "بدء مكالمة فيديو؟",
                     "btn_call", "اتصال",
-                    "btn_cancel", "إلغاء"
+                    "btn_cancel", "إلغاء",
+                    "photo_hd_default", "إرسال الصور بجودة HD افتراضيا",
+                    "photo_hd_default_sub", "يرسل الصور بجودة عالية (حتى 2560 بكسل) بشكل افتراضي",
+                    "always_add_to_folder", "إظهار «إضافة إلى مجلد» دائما",
+                    "always_add_to_folder_sub", "يعرض خيار «إضافة إلى مجلد» عند تحديد المحادثات حتى داخل المجلدات",
+                    "autodownload_whitelist", "القائمة البيضاء للتنزيل التلقائي",
+                    "autodownload_whitelist_sub", "القنوات والمحادثات المحددة: %d (اضغط للمسح)",
+                    "autodownload_whitelist_empty", "حدد قناة من قائمة المحادثات واضغط ⋮ لإضافتها",
+                    "autodownload_whitelist_clear_title", "مسح القائمة البيضاء؟",
+                    "autodownload_whitelist_clear_msg", "إزالة جميع القنوات والمحادثات (%d) من قائمة التنزيل التلقائي؟",
+                    "autodownload_whitelist_cleared", "تم مسح القائمة البيضاء للتنزيل التلقائي",
+                    "autodownload_menu_enable", "تنزيل الصور والفيديو تلقائيا",
+                    "autodownload_menu_disable", "إيقاف التنزيل التلقائي للوسائط",
+                    "autodownload_toast_enabled", "تم تفعيل التنزيل التلقائي لـ %d محادثة",
+                    "autodownload_toast_disabled", "تم إيقاف التنزيل التلقائي لـ %d محادثة"
                 );
             case "fa":
                 return putAll(
@@ -1437,7 +1577,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "شروع تماس صوتی؟",
                     "confirm_call_video", "شروع تماس تصویری؟",
                     "btn_call", "تماس",
-                    "btn_cancel", "لغو"
+                    "btn_cancel", "لغو",
+                    "photo_hd_default", "ارسال عکس با کیفیت HD به‌صورت پیش‌فرض",
+                    "photo_hd_default_sub", "عکس‌ها را به‌طور پیش‌فرض با کیفیت بالا (تا 2560px) ارسال می‌کند",
+                    "always_add_to_folder", "نمایش همیشگی «افزودن به پوشه»",
+                    "always_add_to_folder_sub", "گزینه «افزودن به پوشه» را حتی داخل پوشه‌ها هنگام انتخاب گفتگو نشان می‌دهد",
+                    "autodownload_whitelist", "فهرست سفید دانلود خودکار رسانه",
+                    "autodownload_whitelist_sub", "کانال‌ها و گفتگوهای انتخاب‌شده: %d (برای پاک کردن بزنید)",
+                    "autodownload_whitelist_empty", "کانالی را در فهرست گفتگوها انتخاب کنید و ⋮ را بزنید",
+                    "autodownload_whitelist_clear_title", "پاک کردن فهرست سفید؟",
+                    "autodownload_whitelist_clear_msg", "همه %d کانال و گفتگو از فهرست سفید دانلود خودکار حذف شوند؟",
+                    "autodownload_whitelist_cleared", "فهرست سفید دانلود خودکار پاک شد",
+                    "autodownload_menu_enable", "دانلود خودکار عکس و ویدیو",
+                    "autodownload_menu_disable", "غیرفعال کردن دانلود خودکار رسانه",
+                    "autodownload_toast_enabled", "دانلود خودکار برای %d گفتگو فعال شد",
+                    "autodownload_toast_disabled", "دانلود خودکار برای %d گفتگو غیرفعال شد"
                 );
             case "hi":
                 return putAll(
@@ -1564,7 +1718,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "ऑडियो कॉल शुरू करें?",
                     "confirm_call_video", "वीडियो कॉल शुरू करें?",
                     "btn_call", "कॉल करें",
-                    "btn_cancel", "रद्द करें"
+                    "btn_cancel", "रद्द करें",
+                    "photo_hd_default", "फ़ोटो डिफ़ॉल्ट रूप से HD में भेजें",
+                    "photo_hd_default_sub", "डिफ़ॉल्ट रूप से उच्च गुणवत्ता (2560px तक) में फ़ोटो भेजता है",
+                    "always_add_to_folder", "हमेशा «फ़ोल्डर में जोड़ें» दिखाएं",
+                    "always_add_to_folder_sub", "फ़ोल्डर के अंदर चैट चुनने पर भी «फ़ोल्डर में जोड़ें» विकल्प दिखाता है",
+                    "autodownload_whitelist", "ऑटो-डाउनलोड मीडिया व्हाइटलिस्ट",
+                    "autodownload_whitelist_sub", "चयनित चैनल और चैट: %d (साफ़ करने के लिए टैप करें)",
+                    "autodownload_whitelist_empty", "जोड़ने के लिए चैट सूची में चैनल चुनें और ⋮ पर टैप करें",
+                    "autodownload_whitelist_clear_title", "व्हाइटलिस्ट साफ़ करें?",
+                    "autodownload_whitelist_clear_msg", "क्या सभी %d चैनल और चैट को ऑटो-डाउनलोड व्हाइटलिस्ट से हटाएं?",
+                    "autodownload_whitelist_cleared", "ऑटो-डाउनलोड व्हाइटलिस्ट साफ़ हो गई",
+                    "autodownload_menu_enable", "फ़ोटो और वीडियो ऑटो-डाउनलोड करें",
+                    "autodownload_menu_disable", "मीडिया ऑटो-डाउनलोड बंद करें",
+                    "autodownload_toast_enabled", "%d चैट के लिए ऑटो-डाउनलोड चालू",
+                    "autodownload_toast_disabled", "%d चैट के लिए ऑटो-डाउनलोड बंद"
                 );
             case "zh":
                 return putAll(
@@ -1691,7 +1859,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "开始语音通话？",
                     "confirm_call_video", "开始视频通话？",
                     "btn_call", "呼叫",
-                    "btn_cancel", "取消"
+                    "btn_cancel", "取消",
+                    "photo_hd_default", "默认以高清画质发送照片",
+                    "photo_hd_default_sub", "默认使用高清分辨率（最高 2560px）发送相册照片",
+                    "always_add_to_folder", "始终显示“添加到分组”",
+                    "always_add_to_folder_sub", "在分组内选中聊天时也显示“添加到分组”选项",
+                    "autodownload_whitelist", "媒体自动下载白名单",
+                    "autodownload_whitelist_sub", "已选频道和聊天：%d 个（点击清空）",
+                    "autodownload_whitelist_empty", "在聊天列表选中频道后点击 ⋮ 即可添加",
+                    "autodownload_whitelist_clear_title", "清空白名单？",
+                    "autodownload_whitelist_clear_msg", "从自动下载白名单中移除全部 %d 个频道和聊天？",
+                    "autodownload_whitelist_cleared", "自动下载白名单已清空",
+                    "autodownload_menu_enable", "自动下载照片和视频",
+                    "autodownload_menu_disable", "关闭自动下载媒体",
+                    "autodownload_toast_enabled", "已为 %d 个聊天开启自动下载",
+                    "autodownload_toast_disabled", "已为 %d 个聊天关闭自动下载"
                 );
             case "ja":
                 return putAll(
@@ -1818,7 +2000,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "音声通話を開始しますか？",
                     "confirm_call_video", "ビデオ通話を開始しますか？",
                     "btn_call", "発信",
-                    "btn_cancel", "キャンセル"
+                    "btn_cancel", "キャンセル",
+                    "photo_hd_default", "写真をデフォルトでHD画質送信",
+                    "photo_hd_default_sub", "デフォルトで高画質（最大2560px）で写真を送信します",
+                    "always_add_to_folder", "「フォルダに追加」を常に表示",
+                    "always_add_to_folder_sub", "フォルダ内でチャットを選択した時も「フォルダに追加」を表示します",
+                    "autodownload_whitelist", "メディア自動ダウンロード許可リスト",
+                    "autodownload_whitelist_sub", "選択済みのチャンネル・チャット: %d件（タップで解除）",
+                    "autodownload_whitelist_empty", "チャット一覧でチャンネルを選択し ⋮ から追加してください",
+                    "autodownload_whitelist_clear_title", "許可リストをクリアしますか？",
+                    "autodownload_whitelist_clear_msg", "自動ダウンロード許可リストから %d件をすべて削除しますか？",
+                    "autodownload_whitelist_cleared", "自動ダウンロード許可リストをクリアしました",
+                    "autodownload_menu_enable", "写真と動画を自動ダウンロード",
+                    "autodownload_menu_disable", "メディア自動ダウンロードをオフ",
+                    "autodownload_toast_enabled", "%d件のチャットで自動ダウンロードを有効化",
+                    "autodownload_toast_disabled", "%d件のチャットで自動ダウンロードを無効化"
                 );
             case "ko":
                 return putAll(
@@ -1945,7 +2141,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "음성 통화를 시작할까요?",
                     "confirm_call_video", "영상 통화를 시작할까요?",
                     "btn_call", "통화",
-                    "btn_cancel", "취소"
+                    "btn_cancel", "취소",
+                    "photo_hd_default", "기본값으로 HD 화질 사진 전송",
+                    "photo_hd_default_sub", "기본적으로 고화질(최대 2560px)로 사진을 전송합니다",
+                    "always_add_to_folder", "항상 '폴더에 추가' 표시",
+                    "always_add_to_folder_sub", "폴더 안에서 채팅을 선택할 때도 '폴더에 추가' 메뉴를 표시합니다",
+                    "autodownload_whitelist", "미디어 자동 다운로드 허용 목록",
+                    "autodownload_whitelist_sub", "선택된 채널 및 채팅: %d개 (탭하여 초기화)",
+                    "autodownload_whitelist_empty", "채팅 목록에서 채널을 선택한 뒤 ⋮ 메뉴에서 추가하세요",
+                    "autodownload_whitelist_clear_title", "허용 목록을 비울까요?",
+                    "autodownload_whitelist_clear_msg", "자동 다운로드 허용 목록에서 %d개의 채널 및 채팅을 모두 제거할까요?",
+                    "autodownload_whitelist_cleared", "자동 다운로드 허용 목록이 비워졌습니다",
+                    "autodownload_menu_enable", "사진 및 동영상 자동 다운로드",
+                    "autodownload_menu_disable", "미디어 자동 다운로드 끄기",
+                    "autodownload_toast_enabled", "%d개 채팅의 자동 다운로드가 켜졌습니다",
+                    "autodownload_toast_disabled", "%d개 채팅의 자동 다운로드가 꺼졌습니다"
                 );
             case "id":
                 return putAll(
@@ -2072,7 +2282,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Mulai panggilan suara?",
                     "confirm_call_video", "Mulai panggilan video?",
                     "btn_call", "Telepon",
-                    "btn_cancel", "Batal"
+                    "btn_cancel", "Batal",
+                    "photo_hd_default", "Kirim foto dalam kualitas HD",
+                    "photo_hd_default_sub", "Secara default mengirim foto dalam kualitas tinggi (hingga 2560px)",
+                    "always_add_to_folder", "Selalu tampilkan «Tambah ke folder»",
+                    "always_add_to_folder_sub", "Menampilkan «Tambah ke folder» saat memilih obrolan meski di dalam folder",
+                    "autodownload_whitelist", "Daftar putih unduh otomatis media",
+                    "autodownload_whitelist_sub", "Saluran dan obrolan terpilih: %d (ketuk untuk hapus)",
+                    "autodownload_whitelist_empty", "Pilih saluran di daftar obrolan lalu ketuk ⋮ untuk menambahkan",
+                    "autodownload_whitelist_clear_title", "Hapus daftar putih?",
+                    "autodownload_whitelist_clear_msg", "Hapus semua %d saluran dan obrolan dari daftar unduh otomatis?",
+                    "autodownload_whitelist_cleared", "Daftar putih unduh otomatis dibersihkan",
+                    "autodownload_menu_enable", "Unduh otomatis foto dan video",
+                    "autodownload_menu_disable", "Matikan unduh otomatis media",
+                    "autodownload_toast_enabled", "Unduh otomatis aktif untuk %d obrolan",
+                    "autodownload_toast_disabled", "Unduh otomatis mati untuk %d obrolan"
                 );
             case "vi":
                 return putAll(
@@ -2199,7 +2423,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Bắt đầu cuộc gọi thoại?",
                     "confirm_call_video", "Bắt đầu cuộc gọi video?",
                     "btn_call", "Gọi",
-                    "btn_cancel", "Hủy"
+                    "btn_cancel", "Hủy",
+                    "photo_hd_default", "Gửi ảnh chất lượng HD mặc định",
+                    "photo_hd_default_sub", "Mặc định gửi ảnh ở chất lượng cao (tối đa 2560px)",
+                    "always_add_to_folder", "Luôn hiện «Thêm vào thư mục»",
+                    "always_add_to_folder_sub", "Hiển thị mục «Thêm vào thư mục» khi chọn cuộc trò chuyện ngay cả trong thư mục",
+                    "autodownload_whitelist", "Danh sách trắng tự động tải media",
+                    "autodownload_whitelist_sub", "Kênh và cuộc trò chuyện đã chọn: %d (chạm để xóa)",
+                    "autodownload_whitelist_empty", "Chọn kênh trong danh sách trò chuyện và chạm ⋮ để thêm",
+                    "autodownload_whitelist_clear_title", "Xóa danh sách trắng?",
+                    "autodownload_whitelist_clear_msg", "Xóa tất cả %d kênh và cuộc trò chuyện khỏi danh sách tự động tải?",
+                    "autodownload_whitelist_cleared", "Đã xóa danh sách trắng tự động tải",
+                    "autodownload_menu_enable", "Tự động tải ảnh và video",
+                    "autodownload_menu_disable", "Tắt tự động tải media",
+                    "autodownload_toast_enabled", "Đã bật tự động tải cho %d cuộc trò chuyện",
+                    "autodownload_toast_disabled", "Đã tắt tự động tải cho %d cuộc trò chuyện"
                 );
             case "nl":
                 return putAll(
@@ -2326,7 +2564,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Spraakoproep starten?",
                     "confirm_call_video", "Video-oproep starten?",
                     "btn_call", "Bellen",
-                    "btn_cancel", "Annuleren"
+                    "btn_cancel", "Annuleren",
+                    "photo_hd_default", "Foto's standaard in HD verzenden",
+                    "photo_hd_default_sub", "Verzendt foto's standaard in hoge kwaliteit (tot 2560px)",
+                    "always_add_to_folder", "Altijd «Aan map toevoegen» tonen",
+                    "always_add_to_folder_sub", "Toont «Aan map toevoegen» bij chatselectie ook binnen mappen",
+                    "autodownload_whitelist", "Witte lijst voor automatisch downloaden",
+                    "autodownload_whitelist_sub", "Geselecteerde kanalen en chats: %d (tik om te wissen)",
+                    "autodownload_whitelist_empty", "Selecteer een kanaal in de chatlijst en tik op ⋮ om toe te voegen",
+                    "autodownload_whitelist_clear_title", "Witte lijst wissen?",
+                    "autodownload_whitelist_clear_msg", "Alle %d kanalen en chats verwijderen uit de automatische downloadlijst?",
+                    "autodownload_whitelist_cleared", "Witte lijst voor automatisch downloaden gewist",
+                    "autodownload_menu_enable", "Foto's en video's automatisch laden",
+                    "autodownload_menu_disable", "Automatisch media laden uitschakelen",
+                    "autodownload_toast_enabled", "Automatisch laden ingeschakeld voor %d chat(s)",
+                    "autodownload_toast_disabled", "Automatisch laden uitgeschakeld voor %d chat(s)"
                 );
             case "sw":
                 return putAll(
@@ -2453,7 +2705,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Anza simu ya sauti?",
                     "confirm_call_video", "Anza simu ya video?",
                     "btn_call", "Piga simu",
-                    "btn_cancel", "Ghairi"
+                    "btn_cancel", "Ghairi",
+                    "photo_hd_default", "Tuma picha kwa ubora wa HD",
+                    "photo_hd_default_sub", "Hutuma picha kwa ubora wa juu (hadi 2560px) kwa chaguo-msingi",
+                    "always_add_to_folder", "Onyesha «Ongeza kwenye folda» kila wakati",
+                    "always_add_to_folder_sub", "Huonyesha «Ongeza kwenye folda» unapochagua gumzo hata ndani ya folda",
+                    "autodownload_whitelist", "Orodha ya kupakua media kiotomatiki",
+                    "autodownload_whitelist_sub", "Chaneli na gumzo zilizochaguliwa: %d (gusa kufuta)",
+                    "autodownload_whitelist_empty", "Chagua chaneli kwenye orodha ya gumzo kisha gusa ⋮ kuongeza",
+                    "autodownload_whitelist_clear_title", "Futa orodha ya kupakua?",
+                    "autodownload_whitelist_clear_msg", "Ondoa chaneli na gumzo zote %d kutoka orodha ya kupakua kiotomatiki?",
+                    "autodownload_whitelist_cleared", "Orodha ya kupakua kiotomatiki imefutwa",
+                    "autodownload_menu_enable", "Pakua picha na video kiotomatiki",
+                    "autodownload_menu_disable", "Zima kupakua media kiotomatiki",
+                    "autodownload_toast_enabled", "Kupakua kiotomatiki kumewashwa kwa gumzo %d",
+                    "autodownload_toast_disabled", "Kupakua kiotomatiki kumezimwa kwa gumzo %d"
                 );
             case "en":
             default:
@@ -2581,7 +2847,21 @@ public final class VortexGramLocales {
                     "confirm_call_audio", "Start audio call?",
                     "confirm_call_video", "Start video call?",
                     "btn_call", "Call",
-                    "btn_cancel", "Cancel"
+                    "btn_cancel", "Cancel",
+                    "photo_hd_default", "Send photos in HD quality",
+                    "photo_hd_default_sub", "Sends gallery photos in high quality (up to 2560px) by default",
+                    "always_add_to_folder", "Always show Add to folder",
+                    "always_add_to_folder_sub", "Shows Add to folder in the chat selection menu even inside folders",
+                    "autodownload_whitelist", "Auto-download media whitelist",
+                    "autodownload_whitelist_sub", "Whitelisted channels and chats: %d (tap to clear)",
+                    "autodownload_whitelist_empty", "Select a channel in the chat list and tap ⋮ to add it",
+                    "autodownload_whitelist_clear_title", "Clear whitelist?",
+                    "autodownload_whitelist_clear_msg", "Remove all %d channels and chats from the auto-download whitelist?",
+                    "autodownload_whitelist_cleared", "Auto-download whitelist cleared",
+                    "autodownload_menu_enable", "Auto-download photos & videos",
+                    "autodownload_menu_disable", "Disable media auto-download",
+                    "autodownload_toast_enabled", "Auto-download enabled for %d chat(s)",
+                    "autodownload_toast_disabled", "Auto-download disabled for %d chat(s)"
                 );
         }
     }
