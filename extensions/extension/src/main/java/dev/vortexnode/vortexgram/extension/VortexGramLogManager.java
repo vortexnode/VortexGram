@@ -54,6 +54,10 @@ public final class VortexGramLogManager {
     private static volatile long lastUpsellBurstMs = 0L;
     private static volatile long lastInjectLogMs = 0L;
     private static volatile boolean storiesHiddenLogged = false;
+    private static volatile boolean exactCountersLogged = false;
+    private static volatile boolean showSecondsLogged = false;
+    private static volatile boolean hidePhoneLogged = false;
+    private static volatile boolean autoExpandQuotesLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -126,12 +130,44 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordExactCountersActive(Context ctx) {
+        if (!exactCountersLogged) {
+            exactCountersLogged = true;
+            i(ctx, "Exact counters hook active");
+        }
+    }
+
+    public static void recordShowSecondsActive(Context ctx, String pattern) {
+        if (!showSecondsLogged) {
+            showSecondsLogged = true;
+            i(ctx, "Show seconds hook active (pattern=" + pattern + ")");
+        }
+    }
+
+    public static void recordHidePhoneActive(Context ctx, String source) {
+        if (!hidePhoneLogged) {
+            hidePhoneLogged = true;
+            i(ctx, "Hide phone number hook active (" + source + ")");
+        }
+    }
+
+    public static void recordAutoExpandQuotesActive(Context ctx) {
+        if (!autoExpandQuotesLogged) {
+            autoExpandQuotesLogged = true;
+            i(ctx, "Auto-expand quotes hook active");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
             + " | disable_updates=" + VortexGramPrefs.isDisableUpdateChecks(ctx)
             + " | hide_upsells=" + VortexGramPrefs.isHideUpsells(ctx)
             + " | hide_stories=" + VortexGramPrefs.isHideStories(ctx)
+            + " | exact_counters=" + VortexGramPrefs.isExactCounters(ctx)
+            + " | show_seconds=" + VortexGramPrefs.isShowSeconds(ctx)
+            + " | hide_phone=" + VortexGramPrefs.isHidePhoneNumber(ctx)
+            + " | auto_expand_quotes=" + VortexGramPrefs.isAutoExpandQuotes(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

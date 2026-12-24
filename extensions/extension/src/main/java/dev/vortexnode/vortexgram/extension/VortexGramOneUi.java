@@ -143,6 +143,9 @@ public final class VortexGramOneUi {
     }
 
     public static View createVectorIconBadge(Context ctx, int iconType, int bgColor) {
+        if (iconType == ICON_ABOUT) {
+            return createVortexSquircleIcon(ctx, 36, 16);
+        }
         VectorIconBadge badge = new VectorIconBadge(ctx, iconType, bgColor);
         int size = dp(ctx, 36);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
@@ -707,12 +710,12 @@ public final class VortexGramOneUi {
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
-            float r = dpf(getContext(), 9.2f);
+            float r = w * 0.328f;
             rect.set(0f, 0f, w, h);
             canvas.drawRoundRect(rect, r, r, bgPaint);
 
-            // Clean geometric Vortex 'V' mark inside squircle
-            fgPaint.setStrokeWidth(dpf(getContext(), 2.5f));
+            // Clean geometric Vortex 'V' mark inside squircle (scales cleanly at 28dp, 36dp, 56dp)
+            fgPaint.setStrokeWidth(Math.max(dpf(getContext(), 2.0f), w * 0.089f));
             path.reset();
             path.moveTo(w * 0.28f, h * 0.30f);
             path.lineTo(w * 0.50f, h * 0.71f);

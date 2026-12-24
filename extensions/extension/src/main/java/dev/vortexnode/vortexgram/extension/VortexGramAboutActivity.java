@@ -92,6 +92,12 @@ public class VortexGramAboutActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         );
 
+        View heroIcon = VortexGramOneUi.createVortexSquircleIcon(this, 56, 0);
+        LinearLayout.LayoutParams heroLp = (LinearLayout.LayoutParams) heroIcon.getLayoutParams();
+        heroLp.gravity = Gravity.CENTER_HORIZONTAL;
+        heroLp.bottomMargin = VortexGramOneUi.dp(this, 12);
+        center.addView(heroIcon, heroLp);
+
         TextView brand = new TextView(this);
         brand.setText("VortexGram");
         brand.setGravity(Gravity.CENTER_HORIZONTAL);

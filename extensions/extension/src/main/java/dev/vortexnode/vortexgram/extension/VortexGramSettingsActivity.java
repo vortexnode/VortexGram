@@ -378,7 +378,9 @@ public class VortexGramSettingsActivity extends Activity {
             this, VortexGramOneUi.ICON_INTERFACE, 0xFF7C4DFF,
             VortexGramLocales.t(this, "sec_interface"),
             VortexGramLocales.t(this, "sec_interface_sub"),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CORE_SETTINGS),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CORE_SETTINGS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS),
             v -> showPage(PAGE_UI, true, false)
         ));
         mainCard.addView(VortexGramOneUi.createDivider(this));
@@ -386,7 +388,8 @@ public class VortexGramSettingsActivity extends Activity {
             this, VortexGramOneUi.ICON_PRIVACY, 0xFF00A884,
             VortexGramLocales.t(this, "sec_privacy"),
             VortexGramLocales.t(this, "sec_privacy_sub"),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS),
             v -> showPage(PAGE_PRIVACY, true, false)
         ));
         mainCard.addView(VortexGramOneUi.createDivider(this));
@@ -424,6 +427,47 @@ public class VortexGramSettingsActivity extends Activity {
     private View buildUiPage() {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout readCard = VortexGramOneUi.createCard(this);
+        readCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "exact_counters"),
+            VortexGramLocales.t(this, "exact_counters_sub"),
+            VortexGramPrefs.isExactCounters(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY),
+            checked -> {
+                VortexGramPrefs.setExactCounters(this, checked);
+                VortexGramLogManager.i(this, "exact_counters=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        readCard.addView(VortexGramOneUi.createDivider(this));
+        readCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "show_seconds"),
+            VortexGramLocales.t(this, "show_seconds_sub"),
+            VortexGramPrefs.isShowSeconds(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY),
+            checked -> {
+                VortexGramPrefs.setShowSeconds(this, checked);
+                VortexGramLogManager.i(this, "show_seconds=" + checked);
+            }
+        ));
+        readCard.addView(VortexGramOneUi.createDivider(this));
+        readCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "auto_expand_quotes"),
+            VortexGramLocales.t(this, "auto_expand_quotes_sub"),
+            VortexGramPrefs.isAutoExpandQuotes(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS),
+            checked -> {
+                VortexGramPrefs.setAutoExpandQuotes(this, checked);
+                VortexGramLogManager.i(this, "auto_expand_quotes=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        body.addView(readCard);
+
         LinearLayout card = VortexGramOneUi.createCard(this);
         card.addView(VortexGramOneUi.createSliderRow(
             this,
@@ -502,6 +546,19 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setHideUpsells(this, checked);
                 VortexGramLogManager.i(this, "hide_upsells=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_phone_number"),
+            VortexGramLocales.t(this, "hide_phone_number_sub"),
+            VortexGramPrefs.isHidePhoneNumber(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS),
+            checked -> {
+                VortexGramPrefs.setHidePhoneNumber(this, checked);
+                VortexGramLogManager.i(this, "hide_phone_number=" + checked);
                 markRestartNeeded();
             }
         ));
@@ -596,6 +653,10 @@ public class VortexGramSettingsActivity extends Activity {
         int count = 0;
 
         String[][] items = new String[][] {
+            { PAGE_UI, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
+            { PAGE_UI, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
+            { PAGE_UI, VortexGramLocales.t(this, "auto_expand_quotes"), "quote quotes expand цитаты разворачивать" },
+            { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_phone_number"), "phone number hide номер телефона скрыть" },
             { PAGE_UI, VortexGramLocales.t(this, "highlight_days"), "highlight dot days подсветка" },
             { PAGE_UI, VortexGramLocales.t(this, "mark_all_viewed"), "clear dots viewed просмотрено" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_analytics"), "analytics telemetry log аналитика телеметрия" },

@@ -110,7 +110,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Скрыть промо Premium, звёзд и подарков",
                     "hide_upsells_sub", "Убирает рекламные пункты из настроек",
                     "restart_required_msg", "Перезапустите Telegram, чтобы применить изменения.",
-                    "btn_restart", "Перезапуск"
+                    "btn_restart", "Перезапуск",
+                    "exact_counters", "Точные счётчики вместо 12.3K",
+                    "exact_counters_sub", "Показывает полные числа просмотров и подписчиков",
+                    "show_seconds", "Секунды во времени сообщений",
+                    "show_seconds_sub", "Формат времени с секундами (ЧЧ:ММ:СС)",
+                    "hide_phone_number", "Скрыть номер телефона",
+                    "hide_phone_number_sub", "Убирает ваш номер из шапки настроек и профиля",
+                    "auto_expand_quotes", "Авторазворачивание длинных цитат",
+                    "auto_expand_quotes_sub", "Открывает свернутые блоки цитат сразу полностью"
                 );
             case "uk":
                 return putAll(
@@ -180,7 +188,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Приховати промо Premium, зірок і подарунків",
                     "hide_upsells_sub", "Прибирає рекламні пункти з налаштувань",
                     "restart_required_msg", "Перезапустіть Telegram для застосування змін.",
-                    "btn_restart", "Перезапуск"
+                    "btn_restart", "Перезапуск",
+                    "exact_counters", "Точні лічильники замість 12.3K",
+                    "exact_counters_sub", "Показує повні числа переглядів і підписників",
+                    "show_seconds", "Секунди у часі повідомлень",
+                    "show_seconds_sub", "Формат часу із секундами (ГГ:ХХ:СС)",
+                    "hide_phone_number", "Приховати номер телефону",
+                    "hide_phone_number_sub", "Прибирає ваш номер із шапки налаштувань і профілю",
+                    "auto_expand_quotes", "Авторозгортання довгих цитат",
+                    "auto_expand_quotes_sub", "Відкриває згорнуті блоки цитат одразу повністю"
                 );
             case "es":
                 return putAll(
@@ -250,7 +266,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Ocultar promos de Premium, Estrellas y Regalos",
                     "hide_upsells_sub", "Elimina promos de los ajustes",
                     "restart_required_msg", "Reinicia Telegram para aplicar los cambios.",
-                    "btn_restart", "Reiniciar"
+                    "btn_restart", "Reiniciar",
+                    "exact_counters", "Contadores exactos en lugar de 12.3K",
+                    "exact_counters_sub", "Muestra cifras completas de vistas y suscriptores",
+                    "show_seconds", "Segundos en la hora de mensajes",
+                    "show_seconds_sub", "Formato de hora con segundos (HH:mm:ss)",
+                    "hide_phone_number", "Ocultar número de teléfono",
+                    "hide_phone_number_sub", "Oculta tu número en ajustes y en tu perfil",
+                    "auto_expand_quotes", "Expandir citas largas automáticamente",
+                    "auto_expand_quotes_sub", "Muestra completas las citas contraídas"
                 );
             case "pt":
                 return putAll(
@@ -320,7 +344,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Ocultar promos de Premium, Estrelas e Presentes",
                     "hide_upsells_sub", "Remove promos das configurações",
                     "restart_required_msg", "Reinicie o Telegram para aplicar as alterações.",
-                    "btn_restart", "Reiniciar"
+                    "btn_restart", "Reiniciar",
+                    "exact_counters", "Contadores exatos em vez de 12.3K",
+                    "exact_counters_sub", "Mostra números completos de visualizações e inscritos",
+                    "show_seconds", "Segundos na hora das mensagens",
+                    "show_seconds_sub", "Formato de hora com segundos (HH:mm:ss)",
+                    "hide_phone_number", "Ocultar número de telefone",
+                    "hide_phone_number_sub", "Remove seu número do cabeçalho de ajustes e perfil",
+                    "auto_expand_quotes", "Expandir citações longas automaticamente",
+                    "auto_expand_quotes_sub", "Abre blocos de citação recolhidos por completo"
                 );
             case "de":
                 return putAll(
@@ -390,7 +422,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Premium-, Sterne- und Geschenke-Promos ausblenden",
                     "hide_upsells_sub", "Entfernt Promo-Einträge aus den Einstellungen",
                     "restart_required_msg", "Telegram neu starten, um Änderungen anzuwenden.",
-                    "btn_restart", "Neustart"
+                    "btn_restart", "Neustart",
+                    "exact_counters", "Exakte Zähler statt 12.3K",
+                    "exact_counters_sub", "Zeigt vollständige Aufruf- und Abonnentenzahlen",
+                    "show_seconds", "Sekunden in Nachrichten-Zeitstempeln",
+                    "show_seconds_sub", "Zeitformat mit Sekunden (HH:mm:ss)",
+                    "hide_phone_number", "Telefonnummer ausblenden",
+                    "hide_phone_number_sub", "Blendet deine Nummer in Einstellungen und Profil aus",
+                    "auto_expand_quotes", "Lange Zitate automatisch ausklappen",
+                    "auto_expand_quotes_sub", "Zeigt eingeklappte Zitatblöcke sofort vollständig"
                 );
             case "fr":
                 return putAll(
@@ -460,7 +500,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Masquer promos Premium, Étoiles et Cadeaux",
                     "hide_upsells_sub", "Supprime les promos des paramètres",
                     "restart_required_msg", "Redémarrez Telegram pour appliquer les changements.",
-                    "btn_restart", "Redémarrer"
+                    "btn_restart", "Redémarrer",
+                    "exact_counters", "Compteurs exacts au lieu de 12.3K",
+                    "exact_counters_sub", "Affiche les nombres complets de vues et d'abonnés",
+                    "show_seconds", "Secondes dans l'heure des messages",
+                    "show_seconds_sub", "Format d'heure avec secondes (HH:mm:ss)",
+                    "hide_phone_number", "Masquer le numéro de téléphone",
+                    "hide_phone_number_sub", "Masque votre numéro dans les paramètres et le profil",
+                    "auto_expand_quotes", "Déplier automatiquement les longues citations",
+                    "auto_expand_quotes_sub", "Affiche directement les citations réduites en entier"
                 );
             case "it":
                 return putAll(
@@ -530,7 +578,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Nascondi promo Premium, Stelle e Regali",
                     "hide_upsells_sub", "Rimuove le promo dalle impostazioni",
                     "restart_required_msg", "Riavvia Telegram per applicare le modifiche.",
-                    "btn_restart", "Riavvia"
+                    "btn_restart", "Riavvia",
+                    "exact_counters", "Contatori esatti invece di 12.3K",
+                    "exact_counters_sub", "Mostra i numeri completi di visualizzazioni e iscritti",
+                    "show_seconds", "Secondi nell'orario dei messaggi",
+                    "show_seconds_sub", "Formato orario con secondi (HH:mm:ss)",
+                    "hide_phone_number", "Nascondi numero di telefono",
+                    "hide_phone_number_sub", "Nasconde il tuo numero nelle impostazioni e nel profilo",
+                    "auto_expand_quotes", "Espandi automaticamente le citazioni lunghe",
+                    "auto_expand_quotes_sub", "Mostra subito per intero i blocchi citazione ridotti"
                 );
             case "pl":
                 return putAll(
@@ -600,7 +656,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Ukryj promo Premium, Gwiazdek i Prezentów",
                     "hide_upsells_sub", "Usuwa promocje z ustawień",
                     "restart_required_msg", "Uruchom ponownie Telegram, aby zastosować zmiany.",
-                    "btn_restart", "Restartuj"
+                    "btn_restart", "Restartuj",
+                    "exact_counters", "Dokładne liczniki zamiast 12.3K",
+                    "exact_counters_sub", "Pokazuje pełne liczby wyświetleń i subskrybentów",
+                    "show_seconds", "Sekundy w czasie wiadomości",
+                    "show_seconds_sub", "Format czasu z sekundami (HH:mm:ss)",
+                    "hide_phone_number", "Ukryj numer telefonu",
+                    "hide_phone_number_sub", "Ukrywa twój numer w ustawieniach i profilu",
+                    "auto_expand_quotes", "Automatycznie rozwijaj długie cytaty",
+                    "auto_expand_quotes_sub", "Od razu pokazuje zwinięte bloki cytatów w całości"
                 );
             case "tr":
                 return putAll(
@@ -670,7 +734,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Premium, Yıldız ve Hediye tanıtımlarını gizle",
                     "hide_upsells_sub", "Ayarlardaki tanıtımları kaldırır",
                     "restart_required_msg", "Değişiklikleri uygulamak için Telegram'ı yeniden başlatın.",
-                    "btn_restart", "Yeniden başlat"
+                    "btn_restart", "Yeniden başlat",
+                    "exact_counters", "12.3K yerine tam sayaçlar",
+                    "exact_counters_sub", "Görüntülenme ve abone sayılarını tam olarak gösterir",
+                    "show_seconds", "Mesaj saatinde saniyeleri göster",
+                    "show_seconds_sub", "Saniyeli saat biçimi (SS:dd:sn)",
+                    "hide_phone_number", "Telefon numarasını gizle",
+                    "hide_phone_number_sub", "Numaranızı ayarlar başlığında ve profilde gizler",
+                    "auto_expand_quotes", "Uzun alıntıları otomatik genişlet",
+                    "auto_expand_quotes_sub", "Daraltılmış alıntı bloklarını doğrudan tam açar"
                 );
             case "ar":
                 return putAll(
@@ -740,7 +812,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "إخفاء عروض Premium والنجوم والهدايا",
                     "hide_upsells_sub", "يزيل العناصر الترويجية من الإعدادات",
                     "restart_required_msg", "أعد تشغيل تيليجرام لتطبيق التغييرات.",
-                    "btn_restart", "إعادة تشغيل"
+                    "btn_restart", "إعادة تشغيل",
+                    "exact_counters", "عدادات دقيقة بدلا من 12.3K",
+                    "exact_counters_sub", "يعرض الأرقام الكاملة للمشاهدات والمشتركين",
+                    "show_seconds", "إظهار الثواني في وقت الرسائل",
+                    "show_seconds_sub", "تنسيق الوقت مع الثواني (HH:mm:ss)",
+                    "hide_phone_number", "إخفاء رقم الهاتف",
+                    "hide_phone_number_sub", "يخفي رقمك من رأس الإعدادات وملفك الشخصي",
+                    "auto_expand_quotes", "توسيع الاقتباسات الطويلة تلقائيا",
+                    "auto_expand_quotes_sub", "يعرض الاقتباسات المطوية كاملة مباشرة"
                 );
             case "fa":
                 return putAll(
@@ -810,7 +890,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "مخفی کردن تبلیغ Premium، ستاره و هدیه",
                     "hide_upsells_sub", "موارد تبلیغاتی را از تنظیمات حذف می‌کند",
                     "restart_required_msg", "برای اعمال تغییرات، تلگرام را مجدداً راه‌اندازی کنید.",
-                    "btn_restart", "راه‌اندازی مجدد"
+                    "btn_restart", "راه‌اندازی مجدد",
+                    "exact_counters", "شمارنده‌های دقیق به‌جای 12.3K",
+                    "exact_counters_sub", "تعداد کامل بازدیدها و مشترکین را نشان می‌دهد",
+                    "show_seconds", "نمایش ثانیه در زمان پیام‌ها",
+                    "show_seconds_sub", "قالب زمان همراه با ثانیه (HH:mm:ss)",
+                    "hide_phone_number", "مخفی کردن شماره تلفن",
+                    "hide_phone_number_sub", "شماره شما را از بخش تنظیمات و پروفایل مخفی می‌کند",
+                    "auto_expand_quotes", "باز کردن خودکار نقل‌قول‌های طولانی",
+                    "auto_expand_quotes_sub", "نقل‌قول‌های جمع‌شده را به‌طور کامل نمایش می‌دهد"
                 );
             case "hi":
                 return putAll(
@@ -880,7 +968,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Premium, Stars और Gifts प्रोमो छुपाएं",
                     "hide_upsells_sub", "सेटिंग्स से प्रोमो हटाता है",
                     "restart_required_msg", "बदलाव लागू करने के लिए Telegram को पुनः प्रारंभ करें।",
-                    "btn_restart", "रीस्टार्ट"
+                    "btn_restart", "रीस्टार्ट",
+                    "exact_counters", "12.3K के बजाय सटीक संख्या",
+                    "exact_counters_sub", "व्यू और सब्सक्राइबर की पूरी संख्या दिखाता है",
+                    "show_seconds", "संदेश समय में सेकंड दिखाएं",
+                    "show_seconds_sub", "सेकंड के साथ समय प्रारूप (HH:mm:ss)",
+                    "hide_phone_number", "फ़ोन नंबर छिपाएं",
+                    "hide_phone_number_sub", "सेटिंग्स हेडर और प्रोफ़ाइल से आपका नंबर छिपाता है",
+                    "auto_expand_quotes", "लंबे कोट्स अपने-आप खोलें",
+                    "auto_expand_quotes_sub", "सिमटे हुए कोट ब्लॉक सीधे पूरे दिखाता है"
                 );
             case "zh":
                 return putAll(
@@ -950,7 +1046,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "隐藏 Premium、星星和礼物推广",
                     "hide_upsells_sub", "从设置中移除推广入口",
                     "restart_required_msg", "重启 Telegram 以应用更改。",
-                    "btn_restart", "重启"
+                    "btn_restart", "重启",
+                    "exact_counters", "显示精确计数而非 12.3K",
+                    "exact_counters_sub", "显示完整的浏览量和订阅者数字",
+                    "show_seconds", "在消息时间中显示秒数",
+                    "show_seconds_sub", "包含秒数的时间格式 (HH:mm:ss)",
+                    "hide_phone_number", "隐藏手机号",
+                    "hide_phone_number_sub", "在设置页顶部和个人资料中隐藏您的号码",
+                    "auto_expand_quotes", "自动展开长引用",
+                    "auto_expand_quotes_sub", "直接完整显示折叠的引用块"
                 );
             case "ja":
                 return putAll(
@@ -1020,7 +1124,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Premium・Stars・ギフト案内を非表示",
                     "hide_upsells_sub", "設定内のプロモーションを削除",
                     "restart_required_msg", "変更を適用するには Telegram を再起動してください。",
-                    "btn_restart", "再起動"
+                    "btn_restart", "再起動",
+                    "exact_counters", "12.3K の代わりに正確な数値を表示",
+                    "exact_counters_sub", "閲覧数や登録者数を省略せずに表示します",
+                    "show_seconds", "メッセージ時刻に秒を表示",
+                    "show_seconds_sub", "秒付きの時刻形式 (HH:mm:ss)",
+                    "hide_phone_number", "電話番号を非表示",
+                    "hide_phone_number_sub", "設定ヘッダーとプロフィールから番号を隠します",
+                    "auto_expand_quotes", "長い引用を自動展開",
+                    "auto_expand_quotes_sub", "折りたたまれた引用ブロックを最初から全文表示します"
                 );
             case "ko":
                 return putAll(
@@ -1090,7 +1202,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Premium, 별, 선물 프로모션 숨기기",
                     "hide_upsells_sub", "설정에서 홍보 항목 제거",
                     "restart_required_msg", "변경 사항을 적용하려면 Telegram을 다시 시작하세요.",
-                    "btn_restart", "다시 시작"
+                    "btn_restart", "다시 시작",
+                    "exact_counters", "12.3K 대신 정확한 숫자 표시",
+                    "exact_counters_sub", "조회수와 구독자 수를 생략 없이 표시합니다",
+                    "show_seconds", "메시지 시간에 초 표시",
+                    "show_seconds_sub", "초가 포함된 시간 형식 (HH:mm:ss)",
+                    "hide_phone_number", "전화번호 숨기기",
+                    "hide_phone_number_sub", "설정 상단과 내 프로필에서 전화번호를 숨깁니다",
+                    "auto_expand_quotes", "긴 인용문 자동 펼치기",
+                    "auto_expand_quotes_sub", "접힌 인용 블록을 바로 전체 표시합니다"
                 );
             case "id":
                 return putAll(
@@ -1160,7 +1280,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Sembunyikan promo Premium, Stars dan Hadiah",
                     "hide_upsells_sub", "Menghapus item promo dari Pengaturan",
                     "restart_required_msg", "Mulai ulang Telegram untuk menerapkan perubahan.",
-                    "btn_restart", "Mulai ulang"
+                    "btn_restart", "Mulai ulang",
+                    "exact_counters", "Angka akurat alih-alih 12.3K",
+                    "exact_counters_sub", "Menampilkan jumlah tampilan dan pelanggan secara penuh",
+                    "show_seconds", "Detik di waktu pesan",
+                    "show_seconds_sub", "Format waktu dengan detik (HH:mm:ss)",
+                    "hide_phone_number", "Sembunyikan nomor telepon",
+                    "hide_phone_number_sub", "Menyembunyikan nomor Anda di pengaturan dan profil",
+                    "auto_expand_quotes", "Buka kutipan panjang otomatis",
+                    "auto_expand_quotes_sub", "Langsung menampilkan blok kutipan terlipat secara penuh"
                 );
             case "vi":
                 return putAll(
@@ -1230,7 +1358,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Ẩn quảng bá Premium, Sao và Quà tặng",
                     "hide_upsells_sub", "Xóa mục quảng bá khỏi Cài đặt",
                     "restart_required_msg", "Khởi động lại Telegram để áp dụng thay đổi.",
-                    "btn_restart", "Khởi động lại"
+                    "btn_restart", "Khởi động lại",
+                    "exact_counters", "Bộ đếm chính xác thay vì 12.3K",
+                    "exact_counters_sub", "Hiển thị đầy đủ số lượt xem và người đăng ký",
+                    "show_seconds", "Hiện giây trong thời gian tin nhắn",
+                    "show_seconds_sub", "Định dạng giờ có giây (HH:mm:ss)",
+                    "hide_phone_number", "Ẩn số điện thoại",
+                    "hide_phone_number_sub", "Ẩn số của bạn trong tiêu đề cài đặt và hồ sơ",
+                    "auto_expand_quotes", "Tự động mở rộng trích dẫn dài",
+                    "auto_expand_quotes_sub", "Hiển thị đầy đủ các khối trích dẫn thu gọn"
                 );
             case "nl":
                 return putAll(
@@ -1300,7 +1436,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Premium-, Sterren- en Cadeau-promos verbergen",
                     "hide_upsells_sub", "Verwijdert promo-items uit Instellingen",
                     "restart_required_msg", "Herstart Telegram om wijzigingen toe te passen.",
-                    "btn_restart", "Herstarten"
+                    "btn_restart", "Herstarten",
+                    "exact_counters", "Exacte tellers in plaats van 12.3K",
+                    "exact_counters_sub", "Toont volledige aantallen weergaven en abonnees",
+                    "show_seconds", "Seconden in berichttijden",
+                    "show_seconds_sub", "Tijdnotatie met seconden (HH:mm:ss)",
+                    "hide_phone_number", "Telefoonnummer verbergen",
+                    "hide_phone_number_sub", "Verbergt je nummer in instellingen en profiel",
+                    "auto_expand_quotes", "Lange citaten automatisch uitklappen",
+                    "auto_expand_quotes_sub", "Toont ingeklapte citaatblokken direct volledig"
                 );
             case "sw":
                 return putAll(
@@ -1370,7 +1514,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Ficha ofa za Premium, Nyota na Zawadi",
                     "hide_upsells_sub", "Huondoa matangazo kwenye Mipangilio",
                     "restart_required_msg", "Anzisha upya Telegram ili kutekeleza mabadiliko.",
-                    "btn_restart", "Anzisha upya"
+                    "btn_restart", "Anzisha upya",
+                    "exact_counters", "Hesabu kamili badala ya 12.3K",
+                    "exact_counters_sub", "Huonyesha namba kamili za maoni na wafuasi",
+                    "show_seconds", "Sekunde kwenye muda wa ujumbe",
+                    "show_seconds_sub", "Muundo wa muda wenye sekunde (HH:mm:ss)",
+                    "hide_phone_number", "Ficha namba ya simu",
+                    "hide_phone_number_sub", "Huficha namba yako kwenye mipangilio na wasifu",
+                    "auto_expand_quotes", "Fungua nukuu ndefu kiotomatiki",
+                    "auto_expand_quotes_sub", "Huonyesha nukuu zilizokunjwa zote moja kwa moja"
                 );
             case "en":
             default:
@@ -1441,7 +1593,15 @@ public final class VortexGramLocales {
                     "hide_upsells", "Hide Premium, Stars and Gifts promos",
                     "hide_upsells_sub", "Removes promo items from Settings",
                     "restart_required_msg", "Restart Telegram to apply changes.",
-                    "btn_restart", "Restart"
+                    "btn_restart", "Restart",
+                    "exact_counters", "Exact counters instead of 12.3K",
+                    "exact_counters_sub", "Shows full view and subscriber numbers",
+                    "show_seconds", "Seconds in message timestamps",
+                    "show_seconds_sub", "Time format with seconds (HH:mm:ss)",
+                    "hide_phone_number", "Hide phone number",
+                    "hide_phone_number_sub", "Hides your phone number in Settings header and Profile",
+                    "auto_expand_quotes", "Auto-expand long quotes",
+                    "auto_expand_quotes_sub", "Shows collapsed quote blocks fully expanded"
                 );
         }
     }

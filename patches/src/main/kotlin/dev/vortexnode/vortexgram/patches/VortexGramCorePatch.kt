@@ -6,6 +6,7 @@ import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -38,7 +39,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test10b\n"
+            ?: "version=0.1.0-test11\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -400,6 +401,199 @@ val vortexGramCorePatch = bytecodePatch(
                     move-result v$appHashReg
                     """.trimIndent(),
                 )
+            }
+        }
+
+        // 10. Readability: Exact counters instead of 12.3K (LocaleController.formatShortNumber: static ([II)Ljava/lang/String; with "K" and div-int/lit16)
+        var localeCtrlType: String? = null
+        var exactCounterMethodName: String? = null
+        var dayFormatterMethodName: String? = null
+        classDefForEach { cls ->
+            if (localeCtrlType != null) return@classDefForEach
+            var foundExact: String? = null
+            var foundDayFmt: String? = null
+            for (m in cls.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                if (foundExact == null &&
+                    m.parameters.size == 2 &&
+                    m.parameters[0].type == "[I" &&
+                    m.parameters[1].type == "I" &&
+                    m.returnType == "Ljava/lang/String;"
+                ) {
+                    val hasK = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "K" }
+                    val hasDiv1000 = insns.any { it.opcode == Opcode.DIV_INT_LIT16 }
+                    if (hasK && hasDiv1000) foundExact = m.name
+                }
+                if (foundDayFmt == null &&
+                    m.parameters.isEmpty() &&
+                    m.returnType == "Lorg/telegram/messenger/time/FastDateFormat;"
+                ) {
+                    val has24H = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "formatterDay24H" }
+                    val hasHHmm = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "HH:mm" }
+                    if (has24H && hasHHmm) foundDayFmt = m.name
+                }
+            }
+            if (foundExact != null && foundDayFmt != null) {
+                localeCtrlType = cls.type
+                exactCounterMethodName = foundExact
+                dayFormatterMethodName = foundDayFmt
+            }
+        }
+        if (localeCtrlType != null) {
+            val mLocale = mutableClassDefBy(localeCtrlType!!)
+            if (exactCounterMethodName != null) {
+                mLocale.methods.firstOrNull {
+                    it.name == exactCounterMethodName &&
+                        it.parameters.size == 2 &&
+                        it.parameters[0].type == "[I" &&
+                        it.parameters[1].type == "I" &&
+                        it.returnType == "Ljava/lang/String;"
+                }?.addInstructions(
+                    0,
+                    """
+                    invoke-static {p0, p1}, $HOOKS_CLASS->formatExactCounter([II)Ljava/lang/String;
+                    move-result-object v0
+                    if-eqz v0, :vg_normal_counter
+                    return-object v0
+                    :vg_normal_counter
+                    nop
+                    """.trimIndent(),
+                )
+            }
+            // 11. Readability: Seconds in message timestamps (LocaleController.getFormatterDay)
+            if (dayFormatterMethodName != null) {
+                val dayMethod = mLocale.methods.firstOrNull {
+                    it.name == dayFormatterMethodName &&
+                        it.parameters.isEmpty() &&
+                        it.returnType == "Lorg/telegram/messenger/time/FastDateFormat;"
+                }
+                val insns = dayMethod?.implementation?.instructions
+                if (dayMethod != null && insns != null) {
+                    val retIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_OBJECT }
+                    if (retIdx >= 0) {
+                        val retReg = (insns[retIdx] as OneRegisterInstruction).registerA
+                        if (retReg < 16) {
+                            dayMethod.addInstructions(
+                                retIdx,
+                                """
+                                invoke-static {v$retReg}, $HOOKS_CLASS->maybeWrapDayFormatter(Ljava/lang/Object;)Ljava/lang/Object;
+                                move-result-object v$retReg
+                                check-cast v$retReg, Lorg/telegram/messenger/time/FastDateFormat;
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 12a. Privacy: Hide phone number in Settings header (already-matched settingsDef, method with " • @" and "store bundled ")
+        if (settingsDef != null) {
+            val mSettings = mutableClassDefBy(settingsDef)
+            val headerMethod = mSettings.methods.firstOrNull { m ->
+                val insns = m.implementation?.instructions ?: return@firstOrNull false
+                val hasBulletAt = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == " • @" }
+                val hasStoreBundled = insns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "store bundled " }
+                hasBulletAt && hasStoreBundled
+            }
+            val insns = headerMethod?.implementation?.instructions
+            if (headerMethod != null && insns != null) {
+                val bulletIdx = insns.indexOfFirst { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == " • @" }
+                if (bulletIdx >= 0) {
+                    for (i in bulletIdx until minOf(bulletIdx + 20, insns.size)) {
+                        val insn = insns[i]
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (ref is MethodReference &&
+                            ref.definingClass == "Landroid/widget/TextView;" &&
+                            ref.name == "setText" &&
+                            ref.parameterTypes == listOf("Ljava/lang/CharSequence;") &&
+                            insn is FiveRegisterInstruction
+                        ) {
+                            val textReg = insn.registerD
+                            if (textReg < 16) {
+                                headerMethod.addInstructions(
+                                    i,
+                                    """
+                                    invoke-static {v$textReg}, $HOOKS_CLASS->filterSettingsHeaderSubtitle(Ljava/lang/CharSequence;)Ljava/lang/CharSequence;
+                                    move-result-object v$textReg
+                                    """.trimIndent(),
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        // 12b. Privacy: Hide own phone number row in ProfileActivity (unobfuscated class)
+        val profileDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
+        if (profileDef != null) {
+            val mProfile = mutableClassDefBy(profileDef)
+            for (method in mProfile.methods) {
+                if (method.parameters.isNotEmpty() || method.returnType != "V") continue
+                val insns = method.implementation?.instructions ?: continue
+                var matchedIdx = -1
+                var phoneReg = -1
+                var userReg = -1
+                for (i in 0 until insns.size - 1) {
+                    val i0 = insns[i]
+                    val i1 = insns[i + 1]
+                    if (i0.opcode == Opcode.IGET_OBJECT && i1.opcode == Opcode.INVOKE_STATIC) {
+                        val fRef = (i0 as ReferenceInstruction).reference as? FieldReference ?: continue
+                        val mRef = (i1 as ReferenceInstruction).reference as? MethodReference ?: continue
+                        if (fRef.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                            fRef.name == "phone" &&
+                            fRef.type == "Ljava/lang/String;" &&
+                            mRef.definingClass == "Landroid/text/TextUtils;" &&
+                            mRef.name == "isEmpty"
+                        ) {
+                            val rPhone = (i0 as TwoRegisterInstruction).registerA
+                            val rUser = (i0 as TwoRegisterInstruction).registerB
+                            if (rPhone < 16 && rUser < 16) {
+                                matchedIdx = i
+                                phoneReg = rPhone
+                                userReg = rUser
+                                break
+                            }
+                        }
+                    }
+                }
+                if (matchedIdx >= 0) {
+                    method.addInstructions(
+                        matchedIdx + 1,
+                        """
+                        invoke-static {v$userReg, v$phoneReg}, $HOOKS_CLASS->filterOwnProfilePhone(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;
+                        move-result-object v$phoneReg
+                        """.trimIndent(),
+                    )
+                    break
+                }
+            }
+        }
+
+        // 13. Chat Ergonomics: Auto-expand long quotes (unobfuscated TLRPC$TL_messageEntityBlockquote)
+        val quoteDef = classDefByOrNull("Lorg/telegram/tgnet/TLRPC${'$'}TL_messageEntityBlockquote;")
+        if (quoteDef != null) {
+            val mQuote = mutableClassDefBy(quoteDef)
+            for (method in mQuote.methods) {
+                if (method.name != "readParams" && method.name != "deserializeFromJson") continue
+                val insns = method.implementation?.instructions ?: continue
+                val retIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+                if (retIdx >= 0) {
+                    method.addInstructions(
+                        retIdx,
+                        """
+                        invoke-static {}, $HOOKS_CLASS->shouldAutoExpandQuotes()Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_quote
+                        const/4 v0, 0x0
+                        iput-boolean v0, p0, Lorg/telegram/tgnet/TLRPC${'$'}MessageEntity;->collapsed:Z
+                        :vg_keep_quote
+                        nop
+                        """.trimIndent(),
+                    )
+                }
             }
         }
     }

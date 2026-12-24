@@ -17,6 +17,10 @@ public final class VortexGramPrefs {
     public static final String KEY_HIDE_ADS = "vg_hide_ads";
     public static final String KEY_HIDE_STORIES = "vg_hide_stories";
     public static final String KEY_HIDE_UPSELLS = "vg_hide_upsells";
+    public static final String KEY_EXACT_COUNTERS = "vg_exact_counters";
+    public static final String KEY_SHOW_SECONDS = "vg_show_seconds";
+    public static final String KEY_HIDE_PHONE_NUMBER = "vg_hide_phone_number";
+    public static final String KEY_AUTO_EXPAND_QUOTES = "vg_auto_expand_quotes";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -29,6 +33,8 @@ public final class VortexGramPrefs {
     public static final String FEATURE_IN_APP_CODES = "feat_in_app_codes_010";
     public static final String FEATURE_DIAGNOSTIC_LOGS = "feat_diagnostic_logs_010";
     public static final String FEATURE_ABOUT_UPDATER = "feat_about_updater_010";
+    public static final String FEATURE_READABILITY = "feat_readability_011";
+    public static final String FEATURE_CHAT_ERGONOMICS = "feat_chat_ergonomics_011";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -36,7 +42,9 @@ public final class VortexGramPrefs {
         FEATURE_DISABLE_UPDATES,
         FEATURE_IN_APP_CODES,
         FEATURE_DIAGNOSTIC_LOGS,
-        FEATURE_ABOUT_UPDATER
+        FEATURE_ABOUT_UPDATER,
+        FEATURE_READABILITY,
+        FEATURE_CHAT_ERGONOMICS
     };
 
     private static volatile Context appContext;
@@ -117,6 +125,34 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_HIDE_UPSELLS, v).apply();
     }
 
+    public static boolean isExactCounters(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_EXACT_COUNTERS, false);
+    }
+    public static void setExactCounters(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_EXACT_COUNTERS, v).apply();
+    }
+
+    public static boolean isShowSeconds(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_SHOW_SECONDS, false);
+    }
+    public static void setShowSeconds(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_SHOW_SECONDS, v).apply();
+    }
+
+    public static boolean isHidePhoneNumber(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_PHONE_NUMBER, false);
+    }
+    public static void setHidePhoneNumber(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_PHONE_NUMBER, v).apply();
+    }
+
+    public static boolean isAutoExpandQuotes(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_AUTO_EXPAND_QUOTES, false);
+    }
+    public static void setAutoExpandQuotes(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_AUTO_EXPAND_QUOTES, v).apply();
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -182,7 +218,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test8";
+        cachedVersion = "0.1.0-test11";
         return cachedVersion;
     }
 

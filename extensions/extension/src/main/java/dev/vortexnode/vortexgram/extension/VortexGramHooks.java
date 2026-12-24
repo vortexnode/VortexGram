@@ -84,6 +84,13 @@ public final class VortexGramHooks {
         "tuma zawadi"
     };
 
+    private static volatile Object lastOrigFormatter;
+    private static volatile Object lastSecFormatter;
+    private static volatile Method fastDateGetPattern;
+    private static volatile Method fastDateGetLocale;
+    private static volatile Method fastDateGetInstance;
+    private static volatile Field userSelfField;
+
     private VortexGramHooks() {}
 
     public static void onApplicationCreate(Context ctx) {
@@ -189,6 +196,107 @@ public final class VortexGramHooks {
             Context ctx = VortexGramPrefs.getAppContext();
             return ctx != null && VortexGramPrefs.isHideUpsells(ctx);
         } catch (Throwable ignored) { return false; }
+    }
+
+    public static String formatExactCounter(int[] rounded, int number) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isExactCounters(ctx)) {
+                if (rounded != null && rounded.length > 0) {
+                    rounded[0] = number;
+                }
+                VortexGramLogManager.recordExactCountersActive(ctx);
+                return String.valueOf(number);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    public static Object maybeWrapDayFormatter(Object original) {
+        if (original == null) return null;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isShowSeconds(ctx)) {
+                return original;
+            }
+            if (original == lastOrigFormatter && lastSecFormatter != null) {
+                return lastSecFormatter;
+            }
+            Class<?> cls = original.getClass();
+            if (fastDateGetPattern == null) {
+                fastDateGetPattern = cls.getMethod("getPattern");
+                fastDateGetLocale = cls.getMethod("getLocale");
+                fastDateGetInstance = cls.getMethod("getInstance", String.class, Locale.class);
+            }
+            Object patObj = fastDateGetPattern.invoke(original);
+            if (!(patObj instanceof String)) return original;
+            String pat = (String) patObj;
+            if (!pat.contains("mm") || pat.contains("ss")) {
+                return original;
+            }
+            String secPat = pat.replaceFirst("mm", "mm:ss");
+            Locale loc = (Locale) fastDateGetLocale.invoke(original);
+            Object wrapped = fastDateGetInstance.invoke(null, secPat, loc != null ? loc : Locale.US);
+            if (wrapped != null) {
+                lastOrigFormatter = original;
+                lastSecFormatter = wrapped;
+                VortexGramLogManager.recordShowSecondsActive(ctx, secPat);
+                return wrapped;
+            }
+        } catch (Throwable ignored) {}
+        return original;
+    }
+
+    public static CharSequence filterSettingsHeaderSubtitle(CharSequence text) {
+        if (text == null) return null;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isHidePhoneNumber(ctx)) {
+                return text;
+            }
+            String s = text.toString();
+            VortexGramLogManager.recordHidePhoneActive(ctx, "SettingsHeader");
+            int bulletAt = s.indexOf(" • @");
+            if (bulletAt >= 0) {
+                return s.substring(bulletAt + 3);
+            }
+            int atIdx = s.indexOf('@');
+            if (atIdx >= 0) {
+                return s.substring(atIdx);
+            }
+            return "";
+        } catch (Throwable ignored) {
+            return text;
+        }
+    }
+
+    public static String filterOwnProfilePhone(Object user, String phone) {
+        if (phone == null || phone.isEmpty() || user == null) return phone;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isHidePhoneNumber(ctx)) {
+                return phone;
+            }
+            if (userSelfField == null) {
+                userSelfField = user.getClass().getField("self");
+            }
+            if (userSelfField.getBoolean(user)) {
+                VortexGramLogManager.recordHidePhoneActive(ctx, "OwnProfile");
+                return null;
+            }
+        } catch (Throwable ignored) {}
+        return phone;
+    }
+
+    public static boolean shouldAutoExpandQuotes() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isAutoExpandQuotes(ctx)) {
+                VortexGramLogManager.recordAutoExpandQuotesActive(ctx);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public static void openSettings(Context ctx) {
