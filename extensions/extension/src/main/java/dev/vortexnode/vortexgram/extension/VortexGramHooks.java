@@ -33,6 +33,30 @@ public final class VortexGramHooks {
         }
     }
 
+
+    private static final String OFFICIAL_CERT_SHA256 = "49C1522548EBACD46CE322B6FD47F6092BB745D0F88082145CAF35E14DCC38E1";
+
+    public static String getSpoofedAppCertSha256(String actual) {
+        try {
+            boolean lower = false;
+            if (actual != null) {
+                for (int i = 0; i < actual.length(); i++) {
+                    char c = actual.charAt(i);
+                    if (c >= 'a' && c <= 'f') {
+                        lower = true;
+                        break;
+                    }
+                }
+            }
+            String spoofed = lower ? OFFICIAL_CERT_SHA256.toLowerCase(java.util.Locale.US) : OFFICIAL_CERT_SHA256;
+            VortexGramLogManager.i(VortexGramPrefs.getAppContext(),
+                "ConnectionsManager cert SHA-256 spoofed (actual=" + actual + " -> spoofed=" + spoofed + ")");
+            return spoofed;
+        } catch (Throwable t) {
+            return OFFICIAL_CERT_SHA256;
+        }
+    }
+
     public static boolean isDisableUpdateChecksEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();

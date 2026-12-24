@@ -1,21 +1,27 @@
 package dev.vortexnode.vortexgram.patches
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import org.w3c.dom.Element
 
 private const val TARGET_PACKAGE = "org.telegram.messenger.web"
+private const val TARGET_VERSION = "13.4.6"
 private const val HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramHooks;"
 private const val SETTINGS_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramSettingsActivity"
 private const val ABOUT_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramAboutActivity"
 
 private val TELEGRAM_COMPAT = Compatibility(
-    name = "Telegram",
+    name = "Telegram Web",
     packageName = TARGET_PACKAGE,
+    appIconColor = 0x26A5E4,
+    targets = listOf(AppTarget(version = TARGET_VERSION)),
 )
 
 private val vortexGramResourcePatch = resourcePatch(
@@ -28,7 +34,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test3\n"
+            ?: "version=0.1.0-test4\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -62,7 +68,7 @@ private val vortexGramResourcePatch = resourcePatch(
 @Suppress("unused")
 val vortexGramCorePatch = bytecodePatch(
     name = "VortexGram Core",
-    description = "Dedicated One UI 8 VortexGram Settings (20 locales, search, 2-rule teal dots), About VortexGram updater, diagnostic logging and stock updater toggle.",
+    description = "Dedicated One UI 8 VortexGram Settings (20 locales, search, 2-rule teal dots), About VortexGram updater, diagnostic logging, certificate spoof and stock updater toggle.",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
     extendWith("extensions/vortexgram.rve")
@@ -85,7 +91,39 @@ val vortexGramCorePatch = bytecodePatch(
             """.trimIndent(),
         )
 
-        // 2. Hook ProfileActivity.onResume()V (.registers 10, p0 <= 15) to inject the single VortexGram Settings entry point.
+        // 2. Spoof original org.telegram.messenger.web signing cert SHA-256 in ConnectionsManager.<init>(I)V.
+        val connDef = classDefByOrNull("Lorg/telegram/tgnet/ConnectionsManager;")
+        if (connDef != null) {
+            val initMethod = mutableClassDefBy(connDef).methods.firstOrNull {
+                it.name == "<init>" && it.parameters.size == 1 && it.parameters[0].type == "I"
+            }
+            val insns = initMethod?.implementation?.instructions
+            if (initMethod != null && insns != null) {
+                val targetIdx = insns.indexOfFirst { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is MethodReference &&
+                        ref.definingClass == "Lorg/telegram/messenger/Utilities;" &&
+                        ref.name == "f" &&
+                        ref.parameterTypes == listOf("[B") &&
+                        ref.returnType == "Ljava/lang/String;"
+                }
+                if (targetIdx >= 0 && targetIdx + 1 < insns.size) {
+                    val moveInsn = insns[targetIdx + 1]
+                    if (moveInsn is OneRegisterInstruction) {
+                        val reg = moveInsn.registerA
+                        initMethod.addInstructions(
+                            targetIdx + 2,
+                            """
+                            invoke-static {v$reg}, $HOOKS_CLASS->getSpoofedAppCertSha256(Ljava/lang/String;)Ljava/lang/String;
+                            move-result-object v$reg
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Hook ProfileActivity.onResume()V (.registers 10, p0 <= 15) to inject the single VortexGram Settings entry point.
         val profileDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
             ?: error("ProfileActivity class not found")
 
@@ -100,7 +138,7 @@ val vortexGramCorePatch = bytecodePatch(
             """.trimIndent(),
         )
 
-        // 3. Hook LaunchActivity stock update check method (resolved dynamically by TL_help_getAppUpdate reference).
+        // 4. Hook LaunchActivity stock update check method (resolved dynamically by TL_help_getAppUpdate reference).
         val launchDef = classDefByOrNull("Lorg/telegram/ui/LaunchActivity;")
         if (launchDef != null) {
             val updateMethod = mutableClassDefBy(launchDef).methods.firstOrNull { method ->
