@@ -86,6 +86,78 @@ public final class VortexGramHooks {
      * Called from ProfileActivity.onResume()V (.registers 10).
      * Attaches a single One UI 8 VortexGram entry button when ProfileActivity is showing own Settings.
      */
+
+    /**
+     * Called from Telegram 13.4.6's dedicated Settings tab (R8-obfuscated SettingsActivity / Lg8a;).
+     */
+    public static void onSettingsResume(Object settingsActivity) {
+        if (settingsActivity == null) return;
+        try {
+            View fragmentView = readField(settingsActivity, "fragmentView", View.class);
+            if (!(fragmentView instanceof FrameLayout)) {
+                VortexGramLogManager.d(VortexGramPrefs.getAppContext(),
+                    "onSettingsResume: fragmentView is " + (fragmentView != null ? fragmentView.getClass().getName() : "null"));
+                return;
+            }
+            attachEntryButton((FrameLayout) fragmentView, 108);
+            VortexGramLogManager.d(fragmentView.getContext(), "onSettingsResume: VortexGram entry attached");
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "onSettingsResume failed", t);
+        }
+    }
+
+    private static void attachEntryButton(FrameLayout container, int bottomMarginDp) {
+        Context ctx = container.getContext();
+        if (ctx == null) return;
+
+        View existing = container.findViewWithTag(ENTRY_TAG);
+        if (existing != null) {
+            container.removeView(existing);
+        }
+
+        LinearLayout btn = new LinearLayout(ctx);
+        btn.setTag(ENTRY_TAG);
+        btn.setOrientation(LinearLayout.HORIZONTAL);
+        btn.setGravity(Gravity.CENTER_VERTICAL);
+        btn.setPadding(
+            VortexGramOneUi.dp(ctx, 16),
+            VortexGramOneUi.dp(ctx, 10),
+            VortexGramOneUi.dp(ctx, 16),
+            VortexGramOneUi.dp(ctx, 10)
+        );
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(VortexGramOneUi.getAccentColor(ctx));
+        bg.setCornerRadius(VortexGramOneUi.dpf(ctx, 22f));
+        btn.setBackground(bg);
+        btn.setElevation(VortexGramOneUi.dpf(ctx, 8f));
+
+        TextView label = new TextView(ctx);
+        label.setText(VortexGramLocales.t(ctx, "entry_btn"));
+        label.setTextColor(Color.WHITE);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btn.addView(label);
+
+        if (VortexGramPrefs.hasAnyNewFeatures(ctx)) {
+            btn.addView(VortexGramOneUi.createTealDot(ctx));
+        }
+
+        btn.setOnClickListener(v -> openSettings(v.getContext()));
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.END
+        );
+        lp.setMargins(0, 0, VortexGramOneUi.dp(ctx, 18), VortexGramOneUi.dp(ctx, bottomMarginDp));
+        container.addView(btn, lp);
+        btn.bringToFront();
+
+        if (VortexGramPrefs.hasPendingCrashDialog(ctx) && ctx instanceof Activity) {
+            showPendingCrashPrompt((Activity) ctx);
+        }
+    }
+
     public static void onProfileResume(Object profileActivity) {
         if (profileActivity == null) return;
         try {

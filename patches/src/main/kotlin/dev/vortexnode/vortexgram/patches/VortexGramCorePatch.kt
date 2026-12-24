@@ -34,7 +34,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test4\n"
+            ?: "version=0.1.0-test5\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -123,7 +123,21 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
-        // 3. Hook ProfileActivity.onResume()V (.registers 10, p0 <= 15) to inject the single VortexGram Settings entry point.
+        // 3a. Hook Telegram 13.4.6 dedicated Settings tab (Lg8a; / R8-fingerprinted SettingsActivity).
+        val targetSettingsDef = classDefByOrNull("Lg8a;")
+        if (targetSettingsDef != null) {
+            val sResume = mutableClassDefBy(targetSettingsDef).methods.firstOrNull {
+                it.name == "onResume" && it.parameters.isEmpty() && it.returnType == "V"
+            }
+            sResume?.addInstructions(
+                0,
+                """
+                invoke-static {p0}, $HOOKS_CLASS->onSettingsResume(Ljava/lang/Object;)V
+                """.trimIndent(),
+            )
+        }
+
+        // 3b. Hook ProfileActivity.onResume()V (.registers 10, p0 <= 15) as fallback.
         val profileDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
             ?: error("ProfileActivity class not found")
 
