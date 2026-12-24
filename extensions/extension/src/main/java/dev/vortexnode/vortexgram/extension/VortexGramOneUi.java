@@ -2,6 +2,7 @@ package dev.vortexnode.vortexgram.extension;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -10,6 +11,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -23,6 +25,12 @@ import android.widget.TextView;
 
 public final class VortexGramOneUi {
     public static final int TEAL_DOT_COLOR = 0xFF00BFA5;
+
+    public static final int ICON_INTERFACE = 1;
+    public static final int ICON_PRIVACY = 2;
+    public static final int ICON_UPDATES = 3;
+    public static final int ICON_LOGS = 4;
+    public static final int ICON_ABOUT = 5;
 
     private VortexGramOneUi() {}
 
@@ -51,7 +59,7 @@ public final class VortexGramOneUi {
                 return ctx.getResources().getColor(resId, ctx.getTheme());
             } catch (Throwable ignored) {}
         }
-        return dark ? 0xFF3E91FF : 0xFF0381FE;
+        return dark ? 0xFFB8A8FF : 0xFF5A3DB8;
     }
 
     public static int bgColor(Context ctx) {
@@ -74,6 +82,10 @@ public final class VortexGramOneUi {
         return isDark(ctx) ? 0xFF28282D : 0xFFE6E6EA;
     }
 
+    public static int rippleColor(Context ctx) {
+        return isDark(ctx) ? 0x26FFFFFF : 0x18000000;
+    }
+
     public static LinearLayout createCard(Context ctx) {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -89,14 +101,14 @@ public final class VortexGramOneUi {
         return card;
     }
 
-    public static TextView createSectionHeader(Context ctx, String title) {
-        TextView tv = new TextView(ctx);
-        tv.setText(title);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        tv.setTextColor(textSecondary(ctx));
-        tv.setPadding(dp(ctx, 26), dp(ctx, 8), dp(ctx, 26), dp(ctx, 6));
-        return tv;
+    public static RippleDrawable createRoundedRipple(Context ctx, int fillColor, float cornerDp) {
+        GradientDrawable content = new GradientDrawable();
+        content.setColor(fillColor);
+        content.setCornerRadius(dpf(ctx, cornerDp));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(dpf(ctx, cornerDp));
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor(ctx)), content, mask);
     }
 
     public static View createDivider(Context ctx) {
@@ -124,44 +136,141 @@ public final class VortexGramOneUi {
         return dot;
     }
 
-    public static View createIconBadge(Context ctx, String symbol, int bgColor) {
-        TextView badge = new TextView(ctx);
-        int sz = dp(ctx, 36);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
-        lp.setMarginEnd(dp(ctx, 14));
-        lp.gravity = Gravity.CENTER_VERTICAL;
+    public static View createVectorIconBadge(Context ctx, int iconType, int bgColor) {
+        VectorIconBadge badge = new VectorIconBadge(ctx, iconType, bgColor);
+        int size = dp(ctx, 36);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.setMarginEnd(dp(ctx, 16));
         badge.setLayoutParams(lp);
-        badge.setGravity(Gravity.CENTER);
-        badge.setText(symbol);
-        badge.setTextColor(Color.WHITE);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(bgColor);
-        gd.setCornerRadius(dpf(ctx, 12f));
-        badge.setBackground(gd);
         return badge;
     }
 
-    /** Crisp vector chevron drawn on Canvas (true One UI 8 stroke caps). */
-    public static final class VectorChevron extends View {
+    public static View createCircularMonogram(Context ctx, String letter, int bgColor, int sizeDp, int marginEndDp) {
+        TextView tv = new TextView(ctx);
+        tv.setText(letter);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        int size = dp(ctx, sizeDp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.setMarginEnd(dp(ctx, marginEndDp));
+        tv.setLayoutParams(lp);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL);
+        gd.setColor(bgColor);
+        tv.setBackground(gd);
+        return tv;
+    }
+
+    public static class VectorIconBadge extends View {
+        private final int iconType;
+        private final int bgColor;
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Path path = new Path();
+
+        public VectorIconBadge(Context ctx, int iconType, int bgColor) {
+            super(ctx);
+            this.iconType = iconType;
+            this.bgColor = bgColor;
+            bgPaint.setStyle(Paint.Style.FILL);
+            bgPaint.setColor(bgColor);
+            fgPaint.setColor(Color.WHITE);
+            fgPaint.setStrokeCap(Paint.Cap.ROUND);
+            fgPaint.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            float r = dpf(getContext(), 11f);
+            rect.set(0, 0, w, h);
+            canvas.drawRoundRect(rect, r, r, bgPaint);
+
+            float cx = w / 2f;
+            float cy = h / 2f;
+            float sw = dpf(getContext(), 2f);
+            fgPaint.setStrokeWidth(sw);
+
+            if (iconType == ICON_INTERFACE) {
+                // Clean One UI slider icon
+                fgPaint.setStyle(Paint.Style.STROKE);
+                float lx = w * 0.27f;
+                float rx = w * 0.73f;
+                float y1 = h * 0.37f;
+                float y2 = h * 0.63f;
+                canvas.drawLine(lx, y1, rx, y1, fgPaint);
+                canvas.drawLine(lx, y2, rx, y2, fgPaint);
+                fgPaint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(w * 0.60f, y1, dpf(getContext(), 2.8f), fgPaint);
+                canvas.drawCircle(w * 0.40f, y2, dpf(getContext(), 2.8f), fgPaint);
+            } else if (iconType == ICON_PRIVACY) {
+                // Clean shield outline
+                fgPaint.setStyle(Paint.Style.STROKE);
+                path.reset();
+                path.moveTo(cx, h * 0.24f);
+                path.lineTo(w * 0.72f, h * 0.33f);
+                path.lineTo(w * 0.70f, h * 0.54f);
+                path.quadTo(w * 0.66f, h * 0.70f, cx, h * 0.77f);
+                path.quadTo(w * 0.34f, h * 0.70f, w * 0.30f, h * 0.54f);
+                path.lineTo(w * 0.28f, h * 0.33f);
+                path.close();
+                canvas.drawPath(path, fgPaint);
+                path.reset();
+                path.moveTo(w * 0.41f, h * 0.50f);
+                path.lineTo(w * 0.48f, h * 0.57f);
+                path.lineTo(w * 0.61f, h * 0.43f);
+                canvas.drawPath(path, fgPaint);
+            } else if (iconType == ICON_UPDATES) {
+                // Clean key outline
+                fgPaint.setStyle(Paint.Style.STROKE);
+                canvas.drawCircle(w * 0.39f, cy, dpf(getContext(), 4.2f), fgPaint);
+                canvas.drawLine(w * 0.49f, cy, w * 0.74f, cy, fgPaint);
+                canvas.drawLine(w * 0.66f, cy, w * 0.66f, h * 0.60f, fgPaint);
+                canvas.drawLine(w * 0.74f, cy, w * 0.74f, h * 0.58f, fgPaint);
+            } else if (iconType == ICON_LOGS) {
+                // Clean terminal chevron + line
+                fgPaint.setStyle(Paint.Style.STROKE);
+                path.reset();
+                path.moveTo(w * 0.30f, h * 0.36f);
+                path.lineTo(w * 0.46f, cy);
+                path.lineTo(w * 0.30f, h * 0.64f);
+                canvas.drawPath(path, fgPaint);
+                canvas.drawLine(w * 0.52f, h * 0.62f, w * 0.72f, h * 0.62f, fgPaint);
+            } else {
+                // Crisp 'V' monogram for About
+                fgPaint.setStyle(Paint.Style.STROKE);
+                fgPaint.setStrokeWidth(dpf(getContext(), 2.6f));
+                path.reset();
+                path.moveTo(w * 0.31f, h * 0.32f);
+                path.lineTo(cx, h * 0.69f);
+                path.lineTo(w * 0.69f, h * 0.32f);
+                canvas.drawPath(path, fgPaint);
+            }
+        }
+    }
+
+    public static class VectorChevron extends View {
+        private final boolean left;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
-        private final boolean left;
 
-        public VectorChevron(Context ctx, boolean pointLeft, int color) {
+        public VectorChevron(Context ctx, boolean left, int color) {
             super(ctx);
-            this.left = pointLeft;
+            this.left = left;
             paint.setColor(color);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dpf(ctx, 2.1f));
+            paint.setStrokeWidth(dpf(ctx, 2.2f));
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            int s = dp(getContext(), 22);
+            int s = dp(getContext(), left ? 24 : 18);
             setMeasuredDimension(s, s);
         }
 
@@ -171,8 +280,8 @@ public final class VortexGramOneUi {
             float h = getHeight();
             float cx = w / 2f;
             float cy = h / 2f;
-            float dx = dpf(getContext(), 4.2f);
-            float dy = dpf(getContext(), 6.8f);
+            float dx = dpf(getContext(), left ? 4.5f : 3.2f);
+            float dy = dpf(getContext(), left ? 8.2f : 5.6f);
             path.reset();
             if (left) {
                 path.moveTo(cx + dx * 0.6f, cy - dy);
@@ -187,52 +296,53 @@ public final class VortexGramOneUi {
         }
     }
 
-    public interface OnCheckedListener { void onChanged(boolean checked); }
-    public interface OnSliderListener { void onValueChanged(int value); }
-
-    /** Exact One UI 8 32dp x 20dp animated switch. */
-    public static final class OneUiSwitch extends View {
+    public static class OneUiSwitch extends View {
+        private boolean checked;
+        private float progress;
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF trackRect = new RectF();
-        private boolean checked;
-        private float progress;
-        private final int accentColor;
-        private final int trackOffColor;
-        private ValueAnimator animator;
-        private OnCheckedListener listener;
+        private final int onTrackColor;
+        private final int offTrackColor;
+        private OnCheckedChangeListener listener;
+
+        public interface OnCheckedChangeListener {
+            void onChanged(boolean checked);
+        }
 
         public OneUiSwitch(Context ctx, boolean initial) {
             super(ctx);
             this.checked = initial;
             this.progress = initial ? 1f : 0f;
-            this.accentColor = getAccentColor(ctx);
-            this.trackOffColor = isDark(ctx) ? 0xFF4C4C52 : 0xFFB8B8C0;
-            setClickable(true);
-            setOnClickListener(v -> setChecked(!checked, true));
+            this.onTrackColor = getAccentColor(ctx);
+            this.offTrackColor = isDark(ctx) ? 0xFF4A4A52 : 0xFFC5C5CC;
+            thumbPaint.setColor(Color.WHITE);
         }
 
-        public void setOnCheckedListener(OnCheckedListener l) { this.listener = l; }
+        public void setOnCheckedChangeListener(OnCheckedChangeListener l) {
+            this.listener = l;
+        }
+
         public boolean isChecked() { return checked; }
 
         public void setChecked(boolean value, boolean notify) {
             if (this.checked == value) return;
             this.checked = value;
-            if (animator != null) animator.cancel();
-            animator = ValueAnimator.ofFloat(progress, value ? 1f : 0f);
-            animator.setDuration(180);
-            animator.setInterpolator(new DecelerateInterpolator());
-            animator.addUpdateListener(a -> {
+            ValueAnimator anim = ValueAnimator.ofFloat(progress, value ? 1f : 0f);
+            anim.setDuration(180);
+            anim.setInterpolator(new DecelerateInterpolator());
+            anim.addUpdateListener(a -> {
                 progress = (Float) a.getAnimatedValue();
                 invalidate();
             });
-            animator.start();
+            anim.start();
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             if (notify && listener != null) listener.onChanged(value);
         }
 
         @Override
-        protected void onMeasure(int wSpec, int hSpec) {
-            setMeasuredDimension(dp(getContext(), 32), dp(getContext(), 20));
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(dp(getContext(), 48), dp(getContext(), 28));
         }
 
         @Override
@@ -241,151 +351,172 @@ public final class VortexGramOneUi {
             float h = getHeight();
             float r = h / 2f;
             trackRect.set(0, 0, w, h);
-            trackPaint.setColor(blendColors(trackOffColor, accentColor, progress));
+            trackPaint.setColor(blendColor(offTrackColor, onTrackColor, progress));
             canvas.drawRoundRect(trackRect, r, r, trackPaint);
 
-            float pad = dpf(getContext(), 2.2f);
-            float thumbR = (h - pad * 2f) / 2f;
-            float cx = pad + thumbR + progress * (w - (pad + thumbR) * 2f);
-            thumbPaint.setColor(Color.WHITE);
-            canvas.drawCircle(cx, h / 2f, thumbR, thumbPaint);
+            float pad = dpf(getContext(), 3.2f);
+            float thumbR = r - pad;
+            float cx = pad + thumbR + progress * (w - 2f * (pad + thumbR));
+            canvas.drawCircle(cx, r, thumbR, thumbPaint);
         }
 
-        private static int blendColors(int from, int to, float ratio) {
+        private static int blendColor(int c1, int c2, float ratio) {
             float inv = 1f - ratio;
-            return Color.argb(
-                Math.round(Color.alpha(from) * inv + Color.alpha(to) * ratio),
-                Math.round(Color.red(from) * inv + Color.red(to) * ratio),
-                Math.round(Color.green(from) * inv + Color.green(to) * ratio),
-                Math.round(Color.blue(from) * inv + Color.blue(to) * ratio)
-            );
+            int a = Math.round(Color.alpha(c1) * inv + Color.alpha(c2) * ratio);
+            int r = Math.round(Color.red(c1) * inv + Color.red(c2) * ratio);
+            int g = Math.round(Color.green(c1) * inv + Color.green(c2) * ratio);
+            int b = Math.round(Color.blue(c1) * inv + Color.blue(c2) * ratio);
+            return Color.argb(a, r, g, b);
         }
     }
 
-    /** Custom Canvas One UI 8 slider: exact 4.5dp track, 18dp thumb (2dp stroke), 10dp horizontal padding, halo on drag. */
-    public static final class OneUiSlider extends View {
-        private final Paint trackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint trackFgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint thumbFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint thumbStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF rect = new RectF();
-
+    /** Unified One UI 8 slider: thick 14dp rounded capsule track + dark-core thumb with crisp accent ring. */
+    public static class OneUiSlider extends View {
         private final int min;
         private final int max;
         private int value;
-        private boolean dragging = false;
-        private OnSliderListener listener;
+        private boolean dragging;
+        private final int accent;
+        private final int inactiveTrack;
+        private final int thumbCoreColor;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private OnValueChangeListener listener;
 
-        public OneUiSlider(Context ctx, int min, int max, int current) {
-            super(ctx);
-            this.min = min;
-            this.max = Math.max(min + 1, max);
-            this.value = Math.max(min, Math.min(max, current));
-
-            int accent = getAccentColor(ctx);
-            trackBgPaint.setColor(isDark(ctx) ? 0xFF3A3A40 : 0xFFD4D4DC);
-            trackFgPaint.setColor(accent);
-            thumbFillPaint.setColor(Color.WHITE);
-            thumbStrokePaint.setColor(accent);
-            thumbStrokePaint.setStyle(Paint.Style.STROKE);
-            thumbStrokePaint.setStrokeWidth(dpf(ctx, 2.0f));
-            haloPaint.setColor(Color.argb(55, Color.red(accent), Color.green(accent), Color.blue(accent)));
+        public interface OnValueChangeListener {
+            void onChanged(int value);
         }
 
-        public void setOnSliderListener(OnSliderListener l) { this.listener = l; }
+        public OneUiSlider(Context ctx, int min, int max, int initial) {
+            super(ctx);
+            this.min = min;
+            this.max = max;
+            this.value = Math.max(min, Math.min(max, initial));
+            this.accent = getAccentColor(ctx);
+            this.inactiveTrack = isDark(ctx) ? 0xFF343342 : 0xFFD9D8E4;
+            this.thumbCoreColor = cardColor(ctx);
+        }
+
+        public void setOnValueChangeListener(OnValueChangeListener l) {
+            this.listener = l;
+        }
 
         @Override
-        protected void onMeasure(int wSpec, int hSpec) {
-            setMeasuredDimension(MeasureSpec.getSize(wSpec), dp(getContext(), 34));
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            setMeasuredDimension(w, dp(getContext(), 38));
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float padX = dpf(getContext(), 10f);
-            float trackH = dpf(getContext(), 4.5f);
-            float thumbR = dpf(getContext(), 9f);
-            float cy = getHeight() / 2f;
-            float left = padX;
-            float right = getWidth() - padX;
-            float span = Math.max(1f, right - left);
-            float frac = (float) (value - min) / (float) (max - min);
-            float cx = left + frac * span;
+            float w = getWidth();
+            float h = getHeight();
+            float cy = h / 2f;
+            float thumbOuterR = dpf(getContext(), dragging ? 11.5f : 10f);
+            float padX = dpf(getContext(), 12f);
+            float trackH = dpf(getContext(), 14f);
+            float trackR = trackH / 2f;
+            float usable = Math.max(1f, w - 2f * padX);
+            float frac = (max > min) ? (float) (value - min) / (float) (max - min) : 0f;
+            float cx = padX + frac * usable;
 
-            rect.set(left, cy - trackH / 2f, right, cy + trackH / 2f);
-            canvas.drawRoundRect(rect, trackH / 2f, trackH / 2f, trackBgPaint);
+            // Inactive full capsule track
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(inactiveTrack);
+            rect.set(padX - trackR * 0.6f, cy - trackH / 2f, w - padX + trackR * 0.6f, cy + trackH / 2f);
+            canvas.drawRoundRect(rect, trackR, trackR, paint);
 
-            rect.set(left, cy - trackH / 2f, cx, cy + trackH / 2f);
-            canvas.drawRoundRect(rect, trackH / 2f, trackH / 2f, trackFgPaint);
+            // Active filled capsule track
+            paint.setColor(accent);
+            rect.set(padX - trackR * 0.6f, cy - trackH / 2f, Math.max(padX, cx), cy + trackH / 2f);
+            canvas.drawRoundRect(rect, trackR, trackR, paint);
 
+            // Subtle touch halo while dragging
             if (dragging) {
-                canvas.drawCircle(cx, cy, dpf(getContext(), 15f), haloPaint);
+                paint.setColor((accent & 0x00FFFFFF) | 0x2E000000);
+                canvas.drawCircle(cx, cy, dpf(getContext(), 18f), paint);
             }
-            canvas.drawCircle(cx, cy, thumbR - dpf(getContext(), 1f), thumbFillPaint);
-            canvas.drawCircle(cx, cy, thumbR - dpf(getContext(), 1f), thumbStrokePaint);
+
+            // Dark-core thumb matching One UI 8 Settings slider
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(thumbCoreColor);
+            canvas.drawCircle(cx, cy, thumbOuterR, paint);
+
+            // Accent ring stroke around dark core
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dpf(getContext(), 2.2f));
+            paint.setColor(accent);
+            canvas.drawCircle(cx, cy, thumbOuterR - dpf(getContext(), 1.1f), paint);
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
-            float padX = dpf(getContext(), 10f);
-            float span = Math.max(1f, getWidth() - padX * 2f);
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    dragging = true;
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                    updateFromX(event.getX(), padX, span);
-                    invalidate();
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    updateFromX(event.getX(), padX, span);
-                    return true;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    dragging = false;
-                    updateFromX(event.getX(), padX, span);
-                    invalidate();
-                    return true;
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                dragging = true;
+                getParent().requestDisallowInterceptTouchEvent(true);
+                updateFromX(event.getX());
+                invalidate();
+                return true;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                updateFromX(event.getX());
+                return true;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                dragging = false;
+                getParent().requestDisallowInterceptTouchEvent(false);
+                invalidate();
+                return true;
             }
             return super.onTouchEvent(event);
         }
 
-        private void updateFromX(float x, float padX, float span) {
-            float frac = Math.max(0f, Math.min(1f, (x - padX) / span));
+        private void updateFromX(float x) {
+            float padX = dpf(getContext(), 12f);
+            float usable = Math.max(1f, getWidth() - 2f * padX);
+            float frac = Math.max(0f, Math.min(1f, (x - padX) / usable));
             int next = min + Math.round(frac * (max - min));
             if (next != value) {
                 value = next;
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                if (listener != null) listener.onValueChanged(value);
+                if (listener != null) listener.onChanged(value);
                 invalidate();
             }
         }
     }
 
     public static LinearLayout createNavRow(
-            Context ctx, String iconSymbol, int iconBg, String title, String subtitle,
-            boolean showDot, View.OnClickListener onClick) {
+        Context ctx, int iconType, int iconBg, String title, String subtitle, boolean isNew, View.OnClickListener onClick
+    ) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(ctx, 18), dp(ctx, 14), dp(ctx, 18), dp(ctx, 14));
         row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(createRoundedRipple(ctx, Color.TRANSPARENT, 20f));
 
-        row.addView(createIconBadge(ctx, iconSymbol, iconBg));
+        row.addView(createVectorIconBadge(ctx, iconType, iconBg));
 
         LinearLayout textCol = new LinearLayout(ctx);
         textCol.setOrientation(LinearLayout.VERTICAL);
         textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, dp(ctx, 10), 0);
 
-        LinearLayout titleLine = new LinearLayout(ctx);
-        titleLine.setOrientation(LinearLayout.HORIZONTAL);
-        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvTitle.setTextColor(textPrimary(ctx));
-        titleLine.addView(tvTitle);
-        if (showDot) titleLine.addView(createTealDot(ctx));
-        textCol.addView(titleLine);
+        tvTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        titleRow.addView(tvTitle);
+        if (isNew) {
+            titleRow.addView(createTealDot(ctx));
+        }
+        textCol.addView(titleRow);
 
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView tvSub = new TextView(ctx);
@@ -403,41 +534,48 @@ public final class VortexGramOneUi {
     }
 
     public static LinearLayout createSwitchRow(
-            Context ctx, String title, String subtitle, boolean initial,
-            boolean showDot, OnCheckedListener listener) {
+        Context ctx, String title, String subtitle, boolean checked, boolean isNew, OneUiSwitch.OnCheckedChangeListener listener
+    ) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(ctx, 20), dp(ctx, 14), dp(ctx, 20), dp(ctx, 14));
+        row.setPadding(dp(ctx, 20), dp(ctx, 15), dp(ctx, 18), dp(ctx, 15));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(createRoundedRipple(ctx, Color.TRANSPARENT, 20f));
 
         LinearLayout textCol = new LinearLayout(ctx);
         textCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        textLp.setMarginEnd(dp(ctx, 14));
-        textCol.setLayoutParams(textLp);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, dp(ctx, 14), 0);
 
-        LinearLayout titleLine = new LinearLayout(ctx);
-        titleLine.setOrientation(LinearLayout.HORIZONTAL);
-        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvTitle.setTextColor(textPrimary(ctx));
-        titleLine.addView(tvTitle);
-        if (showDot) titleLine.addView(createTealDot(ctx));
-        textCol.addView(titleLine);
+        titleRow.addView(tvTitle);
+        if (isNew) {
+            titleRow.addView(createTealDot(ctx));
+        }
+        textCol.addView(titleRow);
 
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView tvSub = new TextView(ctx);
             tvSub.setText(subtitle);
             tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tvSub.setTextColor(textSecondary(ctx));
-            tvSub.setPadding(0, dp(ctx, 2), 0, 0);
+            tvSub.setPadding(0, dp(ctx, 3), 0, 0);
             textCol.addView(tvSub);
         }
 
-        final OneUiSwitch sw = new OneUiSwitch(ctx, initial);
-        sw.setOnCheckedListener(listener);
+        OneUiSwitch sw = new OneUiSwitch(ctx, checked);
+        sw.setOnCheckedChangeListener(listener);
+
         row.addView(textCol);
         row.addView(sw);
         row.setOnClickListener(v -> sw.setChecked(!sw.isChecked(), true));
@@ -445,56 +583,69 @@ public final class VortexGramOneUi {
     }
 
     public static LinearLayout createActionRow(
-            Context ctx, String title, String subtitle, boolean showDot, View.OnClickListener onClick) {
+        Context ctx, String title, String subtitle, boolean isNew, View.OnClickListener onClick
+    ) {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(ctx, 20), dp(ctx, 14), dp(ctx, 20), dp(ctx, 14));
+        row.setPadding(dp(ctx, 20), dp(ctx, 15), dp(ctx, 20), dp(ctx, 15));
         row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(createRoundedRipple(ctx, Color.TRANSPARENT, 20f));
 
-        LinearLayout titleLine = new LinearLayout(ctx);
-        titleLine.setOrientation(LinearLayout.HORIZONTAL);
-        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvTitle.setTextColor(textPrimary(ctx));
-        titleLine.addView(tvTitle);
-        if (showDot) titleLine.addView(createTealDot(ctx));
-        row.addView(titleLine);
+        titleRow.addView(tvTitle);
+        if (isNew) {
+            titleRow.addView(createTealDot(ctx));
+        }
+        row.addView(titleRow);
 
         if (subtitle != null && !subtitle.isEmpty()) {
             TextView tvSub = new TextView(ctx);
             tvSub.setText(subtitle);
             tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
             tvSub.setTextColor(textSecondary(ctx));
-            tvSub.setPadding(0, dp(ctx, 2), 0, 0);
+            tvSub.setPadding(0, dp(ctx, 3), 0, 0);
             row.addView(tvSub);
         }
-        if (onClick != null) row.setOnClickListener(onClick);
+
+        row.setOnClickListener(onClick);
         return row;
     }
 
     public static LinearLayout createSliderRow(
-            Context ctx, String title, int min, int max, int current,
-            final String unitSuffix, boolean showDot, final OnSliderListener listener) {
+        Context ctx, String title, int min, int max, int current, String unitSuffix,
+        boolean isNew, OneUiSlider.OnValueChangeListener listener
+    ) {
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(ctx, 20), dp(ctx, 14), dp(ctx, 20), dp(ctx, 8));
+        wrap.setPadding(dp(ctx, 20), dp(ctx, 15), dp(ctx, 20), dp(ctx, 12));
 
-        LinearLayout header = new LinearLayout(ctx);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout top = new LinearLayout(ctx);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
 
-        LinearLayout titleWrap = new LinearLayout(ctx);
-        titleWrap.setOrientation(LinearLayout.HORIZONTAL);
-        titleWrap.setGravity(Gravity.CENTER_VERTICAL);
-        titleWrap.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
         TextView tvTitle = new TextView(ctx);
         tvTitle.setText(title);
         tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvTitle.setTextColor(textPrimary(ctx));
-        titleWrap.addView(tvTitle);
-        if (showDot) titleWrap.addView(createTealDot(ctx));
+        titleRow.addView(tvTitle);
+        if (isNew) {
+            titleRow.addView(createTealDot(ctx));
+        }
 
         final TextView tvVal = new TextView(ctx);
         tvVal.setText(current + " " + unitSuffix);
@@ -502,18 +653,21 @@ public final class VortexGramOneUi {
         tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvVal.setTextColor(getAccentColor(ctx));
 
-        header.addView(titleWrap);
-        header.addView(tvVal);
-        wrap.addView(header);
+        top.addView(titleRow);
+        top.addView(tvVal);
+        wrap.addView(top);
 
         OneUiSlider slider = new OneUiSlider(ctx, min, max, current);
-        slider.setOnSliderListener(val -> {
-            tvVal.setText(val + " " + unitSuffix);
-            if (listener != null) listener.onValueChanged(val);
-        });
-        wrap.addView(slider, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
+        );
+        sLp.setMargins(0, dp(ctx, 8), 0, 0);
+        slider.setLayoutParams(sLp);
+        slider.setOnValueChangeListener(value -> {
+            tvVal.setText(value + " " + unitSuffix);
+            if (listener != null) listener.onChanged(value);
+        });
+        wrap.addView(slider);
         return wrap;
     }
 }

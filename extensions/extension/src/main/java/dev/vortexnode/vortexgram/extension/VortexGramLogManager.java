@@ -1,6 +1,7 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
+import android.app.Application;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -8,7 +9,9 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Log;
 
@@ -24,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class VortexGramLogManager {
     private static final String TAG = "VortexGram";
@@ -34,15 +38,121 @@ public final class VortexGramLogManager {
     private static final Object LOCK = new Object();
 
     private static volatile boolean crashHandlerInstalled = false;
+    private static volatile boolean lifecycleInstalled = false;
+    private static volatile long processStartElapsed = SystemClock.elapsedRealtime();
+    private static volatile long foregroundStartElapsed = 0L;
+    private static volatile long totalForegroundMs = 0L;
+    private static volatile int startedActivities = 0;
+
+    private static final AtomicInteger adsBlocked = new AtomicInteger(0);
+    private static final AtomicInteger analyticsBlocked = new AtomicInteger(0);
+    private static final AtomicInteger updatesBlocked = new AtomicInteger(0);
+    private static final AtomicInteger upsellsBlocked = new AtomicInteger(0);
+    private static final AtomicInteger fgTransitions = new AtomicInteger(0);
+    private static final AtomicInteger bgTransitions = new AtomicInteger(0);
 
     private VortexGramLogManager() {}
 
     public static void init(Context ctx) {
         if (ctx == null) return;
         Context app = ctx.getApplicationContext();
+        processStartElapsed = SystemClock.elapsedRealtime();
         installCrashHandler(app);
+        installLifecycleMonitor(app);
         i(app, "=== VortexGram startup ===");
         i(app, buildDeviceHeader(app));
+        i(app, buildTelemetrySnapshot(app));
+    }
+
+    public static void recordAdBlocked(String source) {
+        int n = adsBlocked.incrementAndGet();
+        if (n <= 5 || n % 10 == 0) {
+            d(VortexGramPrefs.getAppContext(), "Ad blocked (" + source + "), total=" + n);
+        }
+    }
+
+    public static void recordAnalyticsBlocked(String source) {
+        int n = analyticsBlocked.incrementAndGet();
+        if (n <= 5 || n % 10 == 0) {
+            d(VortexGramPrefs.getAppContext(), "Analytics blocked (" + source + "), total=" + n);
+        }
+    }
+
+    public static void recordUpdateBlocked() {
+        int n = updatesBlocked.incrementAndGet();
+        d(VortexGramPrefs.getAppContext(), "Update check blocked, total=" + n);
+    }
+
+    public static void recordUpsellBlocked(String source) {
+        int n = upsellsBlocked.incrementAndGet();
+        if (n <= 5 || n % 10 == 0) {
+            d(VortexGramPrefs.getAppContext(), "Upsell blocked (" + source + "), total=" + n);
+        }
+    }
+
+    private static void installLifecycleMonitor(final Context app) {
+        if (lifecycleInstalled || !(app instanceof Application)) return;
+        lifecycleInstalled = true;
+        ((Application) app).registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(Activity activity, Bundle savedInstanceState) {}
+
+            @Override
+            public void onActivityStarted(Activity activity) {
+                if (startedActivities == 0) {
+                    foregroundStartElapsed = SystemClock.elapsedRealtime();
+                    int fg = fgTransitions.incrementAndGet();
+                    d(app, "App -> FOREGROUND (count=" + fg + ")");
+                }
+                startedActivities++;
+            }
+
+            @Override
+            public void onActivityResumed(Activity activity) {}
+
+            @Override
+            public void onActivityPaused(Activity activity) {}
+
+            @Override
+            public void onActivityStopped(Activity activity) {
+                if (startedActivities > 0) startedActivities--;
+                if (startedActivities == 0) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (foregroundStartElapsed > 0L) {
+                        totalForegroundMs += Math.max(0L, now - foregroundStartElapsed);
+                        foregroundStartElapsed = 0L;
+                    }
+                    int bg = bgTransitions.incrementAndGet();
+                    d(app, "App -> BACKGROUND (count=" + bg + ") | " + buildTelemetrySnapshot(app));
+                }
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
+
+            @Override
+            public void onActivityDestroyed(Activity activity) {}
+        });
+    }
+
+    public static String buildTelemetrySnapshot(Context ctx) {
+        Runtime rt = Runtime.getRuntime();
+        long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L);
+        long maxMb = rt.maxMemory() / (1024L * 1024L);
+        long uptimeSec = Math.max(0L, (SystemClock.elapsedRealtime() - processStartElapsed) / 1000L);
+        long fgSec = totalForegroundMs;
+        if (foregroundStartElapsed > 0L) {
+            fgSec += Math.max(0L, SystemClock.elapsedRealtime() - foregroundStartElapsed);
+        }
+        fgSec /= 1000L;
+        int threads = Thread.activeCount();
+        return "Telemetry: uptime=" + uptimeSec + "s"
+            + " | fg=" + fgSec + "s"
+            + " | transitions(fg/bg)=" + fgTransitions.get() + "/" + bgTransitions.get()
+            + " | ram=" + usedMb + "/" + maxMb + "MB"
+            + " | threads=" + threads
+            + " | blocked(ads/analytics/updates/upsells)="
+            + adsBlocked.get() + "/" + analyticsBlocked.get() + "/" + updatesBlocked.get() + "/" + upsellsBlocked.get();
     }
 
     private static void installCrashHandler(final Context app) {
@@ -89,6 +199,7 @@ public final class VortexGramLogManager {
         pw.println("=== VortexGram Crash Report ===");
         pw.println("Time: " + timestamp());
         pw.println(buildDeviceHeader(ctx));
+        pw.println(buildTelemetrySnapshot(ctx));
         pw.println("Thread: " + (t != null ? t.getName() : "unknown"));
         pw.println();
         e.printStackTrace(pw);
@@ -175,7 +286,8 @@ public final class VortexGramLogManager {
 
     public static String readFullLog(Context ctx) {
         StringBuilder sb = new StringBuilder();
-        sb.append(buildDeviceHeader(ctx)).append("\n\n");
+        sb.append(buildDeviceHeader(ctx)).append("\n");
+        sb.append(buildTelemetrySnapshot(ctx)).append("\n\n");
         String crash = readLastCrash(ctx);
         if (crash != null && !crash.isEmpty()) {
             sb.append(crash).append("\n");

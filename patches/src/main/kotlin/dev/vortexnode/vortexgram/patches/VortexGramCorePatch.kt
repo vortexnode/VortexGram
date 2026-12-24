@@ -35,7 +35,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test6\n"
+            ?: "version=0.1.0-test7\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -198,6 +198,28 @@ val vortexGramCorePatch = bytecodePatch(
                 if-eqz v0, :vg_allow_applog
                 return-void
                 :vg_allow_applog
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 7. Pass 2: Block channel sponsored messages (Ld97;->N1(J)La97; / TL_messages_getSponsoredMessages)
+        val msgCtrlDef = classDefByOrNull("Ld97;")
+        if (msgCtrlDef != null) {
+            mutableClassDefBy(msgCtrlDef).methods.firstOrNull {
+                it.name == "N1" &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "J" &&
+                    it.returnType == "La97;"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->isHideChannelAdsEnabled()Z
+                move-result v0
+                if-eqz v0, :vg_allow_ch_ads
+                const/4 v0, 0x0
+                return-object v0
+                :vg_allow_ch_ads
                 nop
                 """.trimIndent(),
             )
