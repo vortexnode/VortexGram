@@ -184,8 +184,7 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Автозагрузка медиа отключена для %d чат.",
                     "cyclic_folders", "Циклическая смена папок",
                     "cyclic_folders_sub", "Листает папки по кругу: с последней на первую и обратно",
-                    "autodownload_whitelist_empty_hint", "Список пока пуст.
-Выделите нужный канал или чат в списке, нажмите ⋮ и выберите «Автозагрузка фото и видео».",
+                    "autodownload_whitelist_empty_hint", "Список пока пуст.\nВыделите нужный канал или чат в списке, нажмите ⋮ и выберите «Автозагрузка фото и видео».",
                     "autodownload_whitelist_clear_all", "Очистить весь список",
                     "autodownload_whitelist_removed", "Удалено из белого списка",
                     "btn_clear", "Очистить"
@@ -332,8 +331,7 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Автозавантаження медіа вимкнено для %d чат.",
                     "cyclic_folders", "Циклічна зміна папок",
                     "cyclic_folders_sub", "Гортає папки по колу: з останньої на першу і назад",
-                    "autodownload_whitelist_empty_hint", "Список поки порожній.
-Виділіть потрібний канал або чат, натисніть ⋮ і виберіть «Автозавантаження фото й відео».",
+                    "autodownload_whitelist_empty_hint", "Список поки порожній.\nВиділіть потрібний канал або чат, натисніть ⋮ і виберіть «Автозавантаження фото й відео».",
                     "autodownload_whitelist_clear_all", "Очистити весь список",
                     "autodownload_whitelist_removed", "Видалено з білого списку",
                     "btn_clear", "Очистити"
@@ -480,8 +478,7 @@ public final class VortexGramLocales {
                     "autodownload_toast_disabled", "Autodescarga desactivada para %d chat(s)",
                     "cyclic_folders", "Cambio cíclico de carpetas",
                     "cyclic_folders_sub", "Recorre las carpetas en bucle de la última a la primera",
-                    "autodownload_whitelist_empty_hint", "La lista está vacía.
-Selecciona un canal o chat, toca ⋮ y elige «Descarga automática de fotos y videos».",
+                    "autodownload_whitelist_empty_hint", "La lista está vacía.\nSelecciona un canal o chat, toca ⋮ y elige «Descarga automática de fotos y videos».",
                     "autodownload_whitelist_clear_all", "Vaciar toda la lista",
                     "autodownload_whitelist_removed", "Eliminado de la lista blanca",
                     "btn_clear", "Borrar"
@@ -628,8 +625,7 @@ Selecciona un canal o chat, toca ⋮ y elige «Descarga automática de fotos y v
                     "autodownload_toast_disabled", "Download automático desativado para %d chat(s)",
                     "cyclic_folders", "Troca cíclica de pastas",
                     "cyclic_folders_sub", "Alterna pastas em ciclo da última para a primeira",
-                    "autodownload_whitelist_empty_hint", "A lista está vazia.
-Selecione um canal ou chat, toque em ⋮ e escolha \"Baixar fotos e vídeos automaticamente\".",
+                    "autodownload_whitelist_empty_hint", "A lista está vazia.\nSelecione um canal ou chat, toque em ⋮ e escolha \"Baixar fotos e vídeos automaticamente\".",
                     "autodownload_whitelist_clear_all", "Limpar toda a lista",
                     "autodownload_whitelist_removed", "Removido da lista branca",
                     "btn_clear", "Limpar"
@@ -776,8 +772,7 @@ Selecione um canal ou chat, toque em ⋮ e escolha \"Baixar fotos e vídeos auto
                     "autodownload_toast_disabled", "Autodownload deaktiviert für %d Chat(s)",
                     "cyclic_folders", "Zyklischer Ordnerwechsel",
                     "cyclic_folders_sub", "Wechselt Ordner endlos vom letzten zum ersten und zurück",
-                    "autodownload_whitelist_empty_hint", "Die Liste ist noch leer.
-Wähle einen Kanal oder Chat, tippe auf ⋮ und wähle „Fotos & Videos automatisch laden“.",
+                    "autodownload_whitelist_empty_hint", "Die Liste ist noch leer.\nWähle einen Kanal oder Chat, tippe auf ⋮ und wähle „Fotos & Videos automatisch laden“.",
                     "autodownload_whitelist_clear_all", "Gesamte Liste leeren",
                     "autodownload_whitelist_removed", "Aus der Liste entfernt",
                     "btn_clear", "Leeren"
@@ -924,8 +919,7 @@ Wähle einen Kanal oder Chat, tippe auf ⋮ und wähle „Fotos & Videos automat
                     "autodownload_toast_disabled", "Téléchargement auto désactivé pour %d chat(s)",
                     "cyclic_folders", "Défilement cyclique des dossiers",
                     "cyclic_folders_sub", "Boucle les dossiers de discussion du dernier au premier",
-                    "autodownload_whitelist_empty_hint", "La liste est vide.
-Sélectionnez un canal ou un chat, touchez ⋮ puis « Téléchargement auto photos et vidéos ».",
+                    "autodownload_whitelist_empty_hint", "La liste est vide.\nSélectionnez un canal ou un chat, touchez ⋮ puis « Téléchargement auto photos et vidéos ».",
                     "autodownload_whitelist_clear_all", "Vider toute la liste",
                     "autodownload_whitelist_removed", "Retiré de la liste blanche",
                     "btn_clear", "Effacer"
@@ -1072,8 +1066,7 @@ Sélectionnez un canal ou un chat, touchez ⋮ puis « Téléchargement auto pho
                     "autodownload_toast_disabled", "Download automatico disattivato per %d chat",
                     "cyclic_folders", "Cambio ciclico cartelle",
                     "cyclic_folders_sub", "Scorre le cartelle chat in ciclo dall'ultima alla prima",
-                    "autodownload_whitelist_empty_hint", "La lista è vuota.
-Seleziona un canale o una chat, tocca ⋮ e scegli «Download automatico foto e video».",
+                    "autodownload_whitelist_empty_hint", "La lista è vuota.\nSeleziona un canale o una chat, tocca ⋮ e scegli «Download automatico foto e video».",
                     "autodownload_whitelist_clear_all", "Svuota tutta la lista",
                     "autodownload_whitelist_removed", "Rimosso dalla lista bianca",
                     "btn_clear", "Svuota"
@@ -1220,8 +1213,7 @@ Seleziona un canale o una chat, tocca ⋮ e scegli «Download automatico foto e 
                     "autodownload_toast_disabled", "Autopobieranie wyłączone dla %d czat(ów)",
                     "cyclic_folders", "Cykliczne przełączanie folderów",
                     "cyclic_folders_sub", "Przewija foldery w pętli z ostatniego na pierwszy",
-                    "autodownload_whitelist_empty_hint", "Lista jest pusta.
-Zaznacz kanał lub czat, stuknij ⋮ i wybierz „Automatyczne pobieranie zdjęć i wideo”.",
+                    "autodownload_whitelist_empty_hint", "Lista jest pusta.\nZaznacz kanał lub czat, stuknij ⋮ i wybierz „Automatyczne pobieranie zdjęć i wideo”.",
                     "autodownload_whitelist_clear_all", "Wyczyść całą listę",
                     "autodownload_whitelist_removed", "Usunięto z białej listy",
                     "btn_clear", "Wyczyść"
@@ -1368,8 +1360,7 @@ Zaznacz kanał lub czat, stuknij ⋮ i wybierz „Automatyczne pobieranie zdję�
                     "autodownload_toast_disabled", "%d sohbet için otomatik indirme kapatıldı",
                     "cyclic_folders", "Döngüsel klasör geçişi",
                     "cyclic_folders_sub", "Sohbet klasörlerini sondan başa döngü halinde kaydırır",
-                    "autodownload_whitelist_empty_hint", "Liste henüz boş.
-Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik indir\" seçin.",
+                    "autodownload_whitelist_empty_hint", "Liste henüz boş.\nBir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik indir\" seçin.",
                     "autodownload_whitelist_clear_all", "Tüm listeyi temizle",
                     "autodownload_whitelist_removed", "Beyaz listeden kaldırıldı",
                     "btn_clear", "Temizle"
@@ -1516,8 +1507,7 @@ Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik 
                     "autodownload_toast_disabled", "تم إيقاف التنزيل التلقائي لـ %d محادثة",
                     "cyclic_folders", "التبديل الدوري للمجلدات",
                     "cyclic_folders_sub", "ينتقل بين مجلدات الدردشة بشكل دائري من الأخير إلى الأول",
-                    "autodownload_whitelist_empty_hint", "القائمة فارغة حاليا.
-حدد قناة أو محادثة، اضغط ⋮ واختر «تنزيل الصور والفيديو تلقائيا».",
+                    "autodownload_whitelist_empty_hint", "القائمة فارغة حاليا.\nحدد قناة أو محادثة، اضغط ⋮ واختر «تنزيل الصور والفيديو تلقائيا».",
                     "autodownload_whitelist_clear_all", "مسح القائمة بالكامل",
                     "autodownload_whitelist_removed", "تمت الإزالة من القائمة البيضاء",
                     "btn_clear", "مسح"
@@ -1664,8 +1654,7 @@ Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik 
                     "autodownload_toast_disabled", "دانلود خودکار برای %d گفتگو غیرفعال شد",
                     "cyclic_folders", "جابجایی چرخه‌ای پوشه‌ها",
                     "cyclic_folders_sub", "پوشه‌های گفتگو را به صورت چرخه‌ای از آخر به اول ورق می‌زند",
-                    "autodownload_whitelist_empty_hint", "فهرست هنوز خالی است.
-کانال یا گفتگویی را انتخاب کنید، ⋮ را بزنید و «دانلود خودکار عکس و ویدیو» را انتخاب کنید.",
+                    "autodownload_whitelist_empty_hint", "فهرست هنوز خالی است.\nکانال یا گفتگویی را انتخاب کنید، ⋮ را بزنید و «دانلود خودکار عکس و ویدیو» را انتخاب کنید.",
                     "autodownload_whitelist_clear_all", "پاک کردن کل فهرست",
                     "autodownload_whitelist_removed", "از فهرست سفید حذف شد",
                     "btn_clear", "پاک کردن"
@@ -1812,8 +1801,7 @@ Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik 
                     "autodownload_toast_disabled", "%d चैट के लिए ऑटो-डाउनलोड बंद",
                     "cyclic_folders", "फ़ोल्डर का चक्रीय बदलाव",
                     "cyclic_folders_sub", "आख़िरी फ़ोल्डर से पहले फ़ोल्डर तक लगातार स्वाइप करें",
-                    "autodownload_whitelist_empty_hint", "सूची अभी खाली है।
-कोई चैनल या चैट चुनें, ⋮ टैप करें और \"फ़ोटो और वीडियो ऑटो-डाउनलोड\" चुनें।",
+                    "autodownload_whitelist_empty_hint", "सूची अभी खाली है।\nकोई चैनल या चैट चुनें, ⋮ टैप करें और \"फ़ोटो और वीडियो ऑटो-डाउनलोड\" चुनें।",
                     "autodownload_whitelist_clear_all", "पूरी सूची साफ़ करें",
                     "autodownload_whitelist_removed", "व्हाइटलिस्ट से हटाया गया",
                     "btn_clear", "साफ़ करें"
@@ -1960,8 +1948,7 @@ Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik 
                     "autodownload_toast_disabled", "已为 %d 个聊天关闭自动下载",
                     "cyclic_folders", "循环切换文件夹",
                     "cyclic_folders_sub", "从最后一个文件夹无缝循环滑动到第一个文件夹",
-                    "autodownload_whitelist_empty_hint", "列表为空。
-长按选中频道或聊天，点击 ⋮ 并选择“自动下载照片和视频”。",
+                    "autodownload_whitelist_empty_hint", "列表为空。\n长按选中频道或聊天，点击 ⋮ 并选择“自动下载照片和视频”。",
                     "autodownload_whitelist_clear_all", "清空整个列表",
                     "autodownload_whitelist_removed", "已从白名单移除",
                     "btn_clear", "清空"
@@ -2108,8 +2095,7 @@ Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik 
                     "autodownload_toast_disabled", "%d件のチャットで自動ダウンロードを無効化",
                     "cyclic_folders", "フォルダのループ切替",
                     "cyclic_folders_sub", "最後のフォルダから最初のフォルダへ循環スワイプします",
-                    "autodownload_whitelist_empty_hint", "リストは空です。
-チャンネルまたはチャットを選択し、⋮ から「写真と動画を自動ダウンロード」を選んでください。",
+                    "autodownload_whitelist_empty_hint", "リストは空です。\nチャンネルまたはチャットを選択し、⋮ から「写真と動画を自動ダウンロード」を選んでください。",
                     "autodownload_whitelist_clear_all", "リストをすべてクリア",
                     "autodownload_whitelist_removed", "ホワイトリストから削除しました",
                     "btn_clear", "クリア"
@@ -2256,8 +2242,7 @@ Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik 
                     "autodownload_toast_disabled", "%d개 채팅의 자동 다운로드가 꺼졌습니다",
                     "cyclic_folders", "폴더 순환 전환",
                     "cyclic_folders_sub", "마지막 폴더에서 첫 폴더로 끊김 없이 순환 스와이프합니다",
-                    "autodownload_whitelist_empty_hint", "목록이 비어 있습니다.
-채널이나 채팅을 선택하고 ⋮ 를 눌러 \"사진 및 동영상 자동 다운로드\"를 선택하세요.",
+                    "autodownload_whitelist_empty_hint", "목록이 비어 있습니다.\n채널이나 채팅을 선택하고 ⋮ 를 눌러 \"사진 및 동영상 자동 다운로드\"를 선택하세요.",
                     "autodownload_whitelist_clear_all", "전체 목록 지우기",
                     "autodownload_whitelist_removed", "화이트리스트에서 제거됨",
                     "btn_clear", "지우기"
@@ -2404,8 +2389,7 @@ Bir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik 
                     "autodownload_toast_disabled", "Unduh otomatis mati untuk %d obrolan",
                     "cyclic_folders", "Peralihan folder melingkar",
                     "cyclic_folders_sub", "Geser folder obrolan secara melingkar dari terakhir ke pertama",
-                    "autodownload_whitelist_empty_hint", "Daftar masih kosong.
-Pilih saluran atau obrolan, ketuk ⋮ lalu pilih \"Unduh otomatis foto & video\".",
+                    "autodownload_whitelist_empty_hint", "Daftar masih kosong.\nPilih saluran atau obrolan, ketuk ⋮ lalu pilih \"Unduh otomatis foto & video\".",
                     "autodownload_whitelist_clear_all", "Hapus seluruh daftar",
                     "autodownload_whitelist_removed", "Dihapus dari daftar putih",
                     "btn_clear", "Hapus"
@@ -2552,8 +2536,7 @@ Pilih saluran atau obrolan, ketuk ⋮ lalu pilih \"Unduh otomatis foto & video\"
                     "autodownload_toast_disabled", "Đã tắt tự động tải cho %d cuộc trò chuyện",
                     "cyclic_folders", "Chuyển thư mục vòng tròn",
                     "cyclic_folders_sub", "Vuốt vòng từ thư mục cuối sang thư mục đầu và ngược lại",
-                    "autodownload_whitelist_empty_hint", "Danh sách đang trống.
-Chọn kênh hoặc đoạn chat, chạm ⋮ và chọn \"Tự động tải ảnh và video\".",
+                    "autodownload_whitelist_empty_hint", "Danh sách đang trống.\nChọn kênh hoặc đoạn chat, chạm ⋮ và chọn \"Tự động tải ảnh và video\".",
                     "autodownload_whitelist_clear_all", "Xóa toàn bộ danh sách",
                     "autodownload_whitelist_removed", "Đã xóa khỏi danh sách trắng",
                     "btn_clear", "Xóa"
@@ -2700,8 +2683,7 @@ Chọn kênh hoặc đoạn chat, chạm ⋮ và chọn \"Tự động tải ả
                     "autodownload_toast_disabled", "Automatisch laden uitgeschakeld voor %d chat(s)",
                     "cyclic_folders", "Cyclisch wisselen van mappen",
                     "cyclic_folders_sub", "Veeg naadloos van de laatste map terug naar de eerste",
-                    "autodownload_whitelist_empty_hint", "De lijst is nog leeg.
-Selecteer een kanaal of chat, tik op ⋮ en kies \"Foto's en video's automatisch downloaden\".",
+                    "autodownload_whitelist_empty_hint", "De lijst is nog leeg.\nSelecteer een kanaal of chat, tik op ⋮ en kies \"Foto's en video's automatisch downloaden\".",
                     "autodownload_whitelist_clear_all", "Hele lijst wissen",
                     "autodownload_whitelist_removed", "Verwijderd uit witte lijst",
                     "btn_clear", "Wissen"
@@ -2848,8 +2830,7 @@ Selecteer een kanaal of chat, tik op ⋮ en kies \"Foto's en video's automatisch
                     "autodownload_toast_disabled", "Kupakua kiotomatiki kumezimwa kwa gumzo %d",
                     "cyclic_folders", "Kubadilisha folda kwa mzunguko",
                     "cyclic_folders_sub", "Huzungusha folda za gumzo kutoka ya mwisho hadi ya kwanza",
-                    "autodownload_whitelist_empty_hint", "Orodha bado ni tupu.
-Chagua kituo au gumzo, gusa ⋮ kisha chagua \"Pakua picha na video kiotomatiki\".",
+                    "autodownload_whitelist_empty_hint", "Orodha bado ni tupu.\nChagua kituo au gumzo, gusa ⋮ kisha chagua \"Pakua picha na video kiotomatiki\".",
                     "autodownload_whitelist_clear_all", "Futa orodha yote",
                     "autodownload_whitelist_removed", "Imeondolewa kwenye orodha",
                     "btn_clear", "Futa"
@@ -2997,8 +2978,7 @@ Chagua kituo au gumzo, gusa ⋮ kisha chagua \"Pakua picha na video kiotomatiki\
                     "autodownload_toast_disabled", "Auto-download disabled for %d chat(s)",
                     "cyclic_folders", "Cyclic folder switching",
                     "cyclic_folders_sub", "Loops chat folders seamlessly from last to first and back",
-                    "autodownload_whitelist_empty_hint", "The whitelist is empty.
-Select a channel or chat, tap ⋮ and choose \"Auto-download photos & videos\".",
+                    "autodownload_whitelist_empty_hint", "The whitelist is empty.\nSelect a channel or chat, tap ⋮ and choose \"Auto-download photos & videos\".",
                     "autodownload_whitelist_clear_all", "Clear entire list",
                     "autodownload_whitelist_removed", "Removed from whitelist",
                     "btn_clear", "Clear"
