@@ -578,6 +578,52 @@ public final class VortexGramOneUi {
         return row;
     }
 
+    public static LinearLayout createSubNavRow(
+        Context ctx, String title, String subtitle, boolean isNew, View.OnClickListener onClick
+    ) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(ctx, 20), dp(ctx, 15), dp(ctx, 18), dp(ctx, 15));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setBackground(createRoundedRipple(ctx, Color.TRANSPARENT, 20f));
+
+        LinearLayout textCol = new LinearLayout(ctx);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        textCol.setPadding(0, 0, dp(ctx, 10), 0);
+
+        LinearLayout titleRow = new LinearLayout(ctx);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView tvTitle = new TextView(ctx);
+        tvTitle.setText(title);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tvTitle.setTextColor(textPrimary(ctx));
+        titleRow.addView(tvTitle);
+        if (isNew) {
+            titleRow.addView(createTealDot(ctx));
+        }
+        textCol.addView(titleRow);
+
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView tvSub = new TextView(ctx);
+            tvSub.setText(subtitle);
+            tvSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            tvSub.setTextColor(textSecondary(ctx));
+            tvSub.setPadding(0, dp(ctx, 2), 0, 0);
+            textCol.addView(tvSub);
+        }
+
+        row.addView(textCol);
+        row.addView(new VectorChevron(ctx, false, textSecondary(ctx)));
+        row.setOnClickListener(onClick);
+        return row;
+    }
+
     public static LinearLayout createSwitchRow(
         Context ctx, String title, String subtitle, boolean checked, boolean isNew, OneUiSwitch.OnCheckedChangeListener listener
     ) {

@@ -415,7 +415,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_CHATS),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -436,7 +437,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY),
             v -> showPage(PAGE_PRIVACY, true, false)
         ));
         body.addView(featuresCard);
@@ -677,6 +679,18 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "cyclic_folders=" + checked);
             }
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "quick_save_button"),
+            VortexGramLocales.t(this, "quick_save_button_sub"),
+            VortexGramPrefs.isQuickSaveButtonEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_CHATS),
+            checked -> {
+                VortexGramPrefs.setQuickSaveButtonEnabled(this, checked);
+                VortexGramLogManager.i(this, "quick_save_button=" + checked);
+            }
+        ));
         body.addView(card);
         return wrapScroll(body);
     }
@@ -762,9 +776,9 @@ public class VortexGramSettingsActivity extends Activity {
         card.addView(VortexGramOneUi.createDivider(this));
         int wlCount = VortexGramPrefs.getAutoDownloadWhitelistCount(this);
         String wlSub = wlCount > 0
-            ? VortexGramLocales.t(this, "autodownload_whitelist_sub").replace("%d", Integer.toString(wlCount))
+            ? VortexGramLocales.t(this, "autodownload_whitelist_count").replace("%d", Integer.toString(wlCount))
             : VortexGramLocales.t(this, "autodownload_whitelist_empty");
-        card.addView(VortexGramOneUi.createActionRow(
+        card.addView(VortexGramOneUi.createSubNavRow(
             this,
             VortexGramLocales.t(this, "autodownload_whitelist"),
             wlSub,
@@ -1012,6 +1026,18 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "confirm_before_call=" + checked);
             }
         ));
+        privCard.addView(VortexGramOneUi.createDivider(this));
+        privCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "allow_screenshots"),
+            VortexGramLocales.t(this, "allow_screenshots_sub"),
+            VortexGramPrefs.isAllowScreenshotsEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY),
+            checked -> {
+                VortexGramPrefs.setAllowScreenshotsEnabled(this, checked);
+                VortexGramLogManager.i(this, "allow_screenshots=" + checked);
+            }
+        ));
         body.addView(privCard);
         return wrapScroll(body);
     }
@@ -1118,6 +1144,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_keyboard_on_scroll"), "keyboard hide scroll chat клавиатура скрыть прокрутка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "always_add_to_folder"), "folder add to folder папка добавить в папку" },
             { PAGE_CHATS, VortexGramLocales.t(this, "cyclic_folders"), "cyclic folders loop tabs swipe циклическая смена папок папки" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
@@ -1134,6 +1161,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_PRIVACY, VortexGramLocales.t(this, "clean_url_trackers"), "utm url link tracker fbclid gclid ссылки трекеры очистка" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "open_links_external"), "external browser links url внешний браузер ссылки" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "confirm_before_call"), "confirm call audio video звонок подтверждение" },
+            { PAGE_PRIVACY, VortexGramLocales.t(this, "allow_screenshots"), "screenshots flag secure screen record protected скриншоты запись экрана запрет" },
             { PAGE_UPDATES_LOGIN, VortexGramLocales.t(this, "disable_updates"), "update telegram.org обновления" },
             { PAGE_UPDATES_LOGIN, VortexGramLocales.t(this, "in_app_codes"), "login passkey sms code вход коды" },
             { PAGE_LOGS, VortexGramLocales.t(this, "verbose_log"), "debug log battery логи батарея" },

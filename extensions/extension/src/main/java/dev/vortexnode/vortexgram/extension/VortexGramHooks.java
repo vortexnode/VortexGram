@@ -4,21 +4,30 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.WeakHashMap;
 
 public final class VortexGramHooks {
     private static final String OFFICIAL_CERT_SHA256 = "49C1522548EBACD46CE322B6FD47F6092BB745D0F88082145CAF35E14DCC38E1";
@@ -1508,5 +1517,331 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
         return nextPos;
+    }
+
+    public static boolean isCyclicFoldersEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            return ctx != null && VortexGramPrefs.isCyclicFoldersEnabled(ctx);
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static int filterWindowFlags(int flags) {
+        if ((flags & 0x2000) == 0) return flags;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isAllowScreenshotsEnabled(ctx)) {
+                VortexGramLogManager.recordAllowScreenshotsActive(ctx);
+                return flags & ~0x2000;
+            }
+        } catch (Throwable ignored) {}
+        return flags;
+    }
+
+    // Quick Save to Saved Messages ("cloud" button above Share button on posts)
+    private static volatile String qsSendHelperClassName;
+    private static volatile String qsSendHelperGetInstanceName;
+    private static volatile String qsSendHelperForwardName;
+    private static volatile String qsUserConfigGetIdName;
+    private static volatile String qsCellAccountFieldName;
+    private static volatile String qsGroupMessagesFieldName;
+
+    private static final WeakHashMap<View, RectF> quickSaveRects = new WeakHashMap<>();
+    private static final WeakHashMap<View, Boolean> quickSavePressed = new WeakHashMap<>();
+    private static Paint qsIconPaint;
+    private static Paint qsPressedOverlayPaint;
+    private static Method qsGetMessageObjMethod;
+    private static Method qsGetGroupMethod;
+    private static Field qsAccountField;
+    private static Field qsGroupListField;
+    private static Field qsMsgOwnerField;
+    private static Field qsPeerIdField;
+    private static Field qsPeerUserIdField;
+    private static Method qsSendHelperGetInstMethod;
+    private static Method qsSendHelperGetUserCfgMethod;
+    private static Method qsUserCfgGetIdMethod;
+    private static Method qsSendHelperFwdMethod;
+    private static volatile boolean qsReflectionReady = false;
+
+    public static void registerQuickSaveBridge(String packed) {
+        if (packed == null) return;
+        String[] parts = packed.split("\\|", -1);
+        if (parts.length < 6) return;
+        qsSendHelperClassName = parts[0];
+        qsSendHelperGetInstanceName = parts[1];
+        qsSendHelperForwardName = parts[2];
+        qsUserConfigGetIdName = parts[3];
+        qsCellAccountFieldName = parts[4];
+        qsGroupMessagesFieldName = parts[5];
+    }
+
+    private static void ensureQuickSaveReflection(View cell) {
+        if (qsReflectionReady) return;
+        try {
+            ClassLoader cl = cell.getClass().getClassLoader();
+            if (cl == null) cl = VortexGramHooks.class.getClassLoader();
+            Class<?> cellCls = cell.getClass();
+            if (qsGetMessageObjMethod == null) {
+                qsGetMessageObjMethod = cellCls.getMethod("getMessageObject");
+            }
+            if (qsGetGroupMethod == null) {
+                qsGetGroupMethod = cellCls.getMethod("getCurrentMessagesGroup");
+            }
+            if (qsAccountField == null && qsCellAccountFieldName != null) {
+                qsAccountField = cellCls.getDeclaredField(qsCellAccountFieldName);
+                qsAccountField.setAccessible(true);
+            }
+            if (qsSendHelperGetInstMethod == null && qsSendHelperClassName != null && qsSendHelperGetInstanceName != null) {
+                Class<?> shCls = cl.loadClass(qsSendHelperClassName);
+                qsSendHelperGetInstMethod = shCls.getDeclaredMethod(qsSendHelperGetInstanceName, int.class);
+                qsSendHelperGetInstMethod.setAccessible(true);
+                qsSendHelperGetUserCfgMethod = shCls.getMethod("getUserConfig");
+                for (Method m : shCls.getDeclaredMethods()) {
+                    if (m.getName().equals(qsSendHelperForwardName)) {
+                        Class<?>[] pts = m.getParameterTypes();
+                        if (pts.length == 12 && pts[0] == ArrayList.class && pts[1] == long.class) {
+                            m.setAccessible(true);
+                            qsSendHelperFwdMethod = m;
+                            break;
+                        }
+                    }
+                }
+            }
+            qsReflectionReady = (qsGetMessageObjMethod != null && qsSendHelperGetInstMethod != null && qsSendHelperFwdMethod != null);
+        } catch (Throwable ignored) {}
+    }
+
+    private static long getClientUserIdForCell(View cell) {
+        try {
+            ensureQuickSaveReflection(cell);
+            if (qsSendHelperGetInstMethod == null || qsSendHelperGetUserCfgMethod == null) return 0L;
+            int acc = (qsAccountField != null) ? qsAccountField.getInt(cell) : 0;
+            Object helper = qsSendHelperGetInstMethod.invoke(null, acc);
+            if (helper == null) return 0L;
+            Object userCfg = qsSendHelperGetUserCfgMethod.invoke(helper);
+            if (userCfg == null) return 0L;
+            if (qsUserCfgGetIdMethod == null && qsUserConfigGetIdName != null) {
+                qsUserCfgGetIdMethod = userCfg.getClass().getDeclaredMethod(qsUserConfigGetIdName);
+                qsUserCfgGetIdMethod.setAccessible(true);
+            }
+            if (qsUserCfgGetIdMethod != null) {
+                Object res = qsUserCfgGetIdMethod.invoke(userCfg);
+                if (res instanceof Long) return (Long) res;
+            }
+        } catch (Throwable ignored) {}
+        return 0L;
+    }
+
+    private static boolean isSavedMessagesCell(View cell) {
+        try {
+            ensureQuickSaveReflection(cell);
+            if (qsGetMessageObjMethod == null) return false;
+            Object msgObj = qsGetMessageObjMethod.invoke(cell);
+            if (msgObj == null) return true;
+            if (qsMsgOwnerField == null) {
+                for (Field f : msgObj.getClass().getDeclaredFields()) {
+                    if (f.getType().getName().endsWith("TLRPC$Message")) {
+                        f.setAccessible(true);
+                        qsMsgOwnerField = f;
+                        break;
+                    }
+                }
+            }
+            if (qsMsgOwnerField == null) return false;
+            Object owner = qsMsgOwnerField.get(msgObj);
+            if (owner == null) return false;
+            if (qsPeerIdField == null) {
+                qsPeerIdField = owner.getClass().getField("peer_id");
+            }
+            Object peer = qsPeerIdField.get(owner);
+            if (peer == null) return false;
+            if (qsPeerUserIdField == null) {
+                qsPeerUserIdField = peer.getClass().getField("user_id");
+            }
+            long peerUid = qsPeerUserIdField.getLong(peer);
+            if (peerUid == 0L) return false;
+            long myUid = getClientUserIdForCell(cell);
+            return myUid != 0L && peerUid == myUid;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static void drawQuickSaveButton(View cell, Canvas canvas, RectF shareRect, Paint bgPaint) {
+        if (cell == null || canvas == null || shareRect == null || bgPaint == null) return;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null || !VortexGramPrefs.isQuickSaveButtonEnabled(ctx)) {
+                quickSaveRects.remove(cell);
+                return;
+            }
+            if (shareRect.width() <= 0f || shareRect.height() <= 0f || isSavedMessagesCell(cell)) {
+                quickSaveRects.remove(cell);
+                return;
+            }
+            float density = ctx.getResources().getDisplayMetrics().density;
+            float size = Math.min(shareRect.width(), 32f * density);
+            if (size < 20f * density) size = 32f * density;
+            float gap = 8f * density;
+            float cx = shareRect.centerX();
+            float left = cx - size * 0.5f;
+            float right = cx + size * 0.5f;
+            float bottom = shareRect.top - gap;
+            float top = bottom - size;
+            if (top < 2f * density) {
+                quickSaveRects.remove(cell);
+                return;
+            }
+
+            RectF r = quickSaveRects.get(cell);
+            if (r == null) {
+                r = new RectF(left, top, right, bottom);
+                quickSaveRects.put(cell, r);
+            } else {
+                r.set(left, top, right, bottom);
+            }
+
+            float radius = size * 0.5f;
+            canvas.drawRoundRect(r, radius, radius, bgPaint);
+
+            Boolean pressed = quickSavePressed.get(cell);
+            if (pressed != null && pressed) {
+                if (qsPressedOverlayPaint == null) {
+                    qsPressedOverlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    qsPressedOverlayPaint.setColor(0x33000000);
+                }
+                canvas.drawRoundRect(r, radius, radius, qsPressedOverlayPaint);
+            }
+
+            if (qsIconPaint == null) {
+                qsIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                qsIconPaint.setColor(Color.WHITE);
+                qsIconPaint.setStyle(Paint.Style.FILL);
+            }
+
+            // Crisp vector Telegram Saved Messages cloud icon centered in r
+            float icx = r.centerX();
+            float icy = r.centerY() + 0.5f * density;
+            float u = size / 32f;
+
+            // Base rounded bar of the cloud
+            RectF base = new RectF(icx - 7.6f * u, icy - 0.6f * u, icx + 7.6f * u, icy + 5.2f * u);
+            canvas.drawRoundRect(base, 2.9f * u, 2.9f * u, qsIconPaint);
+            // Left smaller puff
+            canvas.drawCircle(icx - 3.6f * u, icy - 0.6f * u, 3.6f * u, qsIconPaint);
+            // Center-right main puff
+            canvas.drawCircle(icx + 1.1f * u, icy - 2.3f * u, 4.7f * u, qsIconPaint);
+            // Right edge puff
+            canvas.drawCircle(icx + 5.0f * u, icy + 1.4f * u, 3.3f * u, qsIconPaint);
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean onQuickSaveTouch(View cell, MotionEvent ev) {
+        if (cell == null || ev == null) return false;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null || !VortexGramPrefs.isQuickSaveButtonEnabled(ctx)) return false;
+            RectF r = quickSaveRects.get(cell);
+            if (r == null) return false;
+            float density = ctx.getResources().getDisplayMetrics().density;
+            float slop = 6f * density;
+            float x = ev.getX();
+            float y = ev.getY();
+            boolean inside = x >= (r.left - slop) && x <= (r.right + slop)
+                && y >= (r.top - slop) && y <= (r.bottom + slop);
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (inside) {
+                    quickSavePressed.put(cell, Boolean.TRUE);
+                    cell.invalidate();
+                    return true;
+                }
+                return false;
+            }
+            Boolean wasPressed = quickSavePressed.get(cell);
+            if (wasPressed == null || !wasPressed) return false;
+            if (action == MotionEvent.ACTION_MOVE) {
+                float moveSlop = 14f * density;
+                boolean near = x >= (r.left - moveSlop) && x <= (r.right + moveSlop)
+                    && y >= (r.top - moveSlop) && y <= (r.bottom + moveSlop);
+                if (!near) {
+                    quickSavePressed.put(cell, Boolean.FALSE);
+                    cell.invalidate();
+                    return false;
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_CANCEL) {
+                quickSavePressed.put(cell, Boolean.FALSE);
+                cell.invalidate();
+                return false;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                quickSavePressed.put(cell, Boolean.FALSE);
+                cell.invalidate();
+                if (inside) {
+                    cell.playSoundEffect(SoundEffectConstants.CLICK);
+                    performQuickSave(cell);
+                }
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static void performQuickSave(View cell) {
+        try {
+            Context ctx = cell.getContext();
+            ensureQuickSaveReflection(cell);
+            if (!qsReflectionReady) return;
+            ArrayList<Object> toForward = new ArrayList<>();
+            Object group = (qsGetGroupMethod != null) ? qsGetGroupMethod.invoke(cell) : null;
+            if (group != null) {
+                if (qsGroupListField == null && qsGroupMessagesFieldName != null) {
+                    qsGroupListField = group.getClass().getDeclaredField(qsGroupMessagesFieldName);
+                    qsGroupListField.setAccessible(true);
+                }
+                if (qsGroupListField != null) {
+                    Object listObj = qsGroupListField.get(group);
+                    if (listObj instanceof ArrayList<?>) {
+                        toForward.addAll((ArrayList<?>) listObj);
+                    }
+                }
+            }
+            if (toForward.isEmpty()) {
+                Object msgObj = qsGetMessageObjMethod.invoke(cell);
+                if (msgObj != null) toForward.add(msgObj);
+            }
+            if (toForward.isEmpty()) return;
+
+            int acc = (qsAccountField != null) ? qsAccountField.getInt(cell) : 0;
+            Object helper = qsSendHelperGetInstMethod.invoke(null, acc);
+            long myUid = getClientUserIdForCell(cell);
+            if (helper == null || myUid == 0L) return;
+
+            qsSendHelperFwdMethod.invoke(
+                helper,
+                toForward,
+                myUid,
+                Boolean.FALSE,
+                Boolean.FALSE,
+                Boolean.TRUE,
+                0,
+                0,
+                null,
+                -1,
+                0L,
+                0L,
+                null
+            );
+
+            VortexGramLogManager.recordQuickSaveActive(ctx);
+            VortexGramLogManager.d(ctx, "Quick saved " + toForward.size() + " message(s) to Saved Messages");
+            Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_saved"), Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            try {
+                VortexGramLogManager.w(cell.getContext(), "performQuickSave failed: " + t.getMessage());
+            } catch (Throwable ignored) {}
+        }
     }
 }

@@ -2183,6 +2183,293 @@ val vortexGramCorePatch = bytecodePatch(
                     }
                 }
             }
+
+            // Also prevent MainTabsActivity bottom-tab ViewPager from stealing horizontal folder swipe at first/last tab
+            val dClsForSwipe = mutableClassDefBy(dialogsActType!!)
+            val allowParentSwipeM = dClsForSwipe.methods.firstOrNull { method ->
+                if (method.parameters.size != 2 ||
+                    method.parameters[0].type != "Landroid/view/MotionEvent;" ||
+                    method.parameters[1].type != "Z" ||
+                    method.returnType != "Z"
+                ) {
+                    return@firstOrNull false
+                }
+                val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                var hasFirst = false
+                var hasLast = false
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (ref is MethodReference) {
+                        if (ref.name == "getFirstTabId") hasFirst = true
+                        if (ref.name == "getLastTabId") hasLast = true
+                    }
+                }
+                hasFirst && hasLast
+            }
+            val apsInsns = allowParentSwipeM?.implementation?.instructions?.toList()
+            if (allowParentSwipeM != null && apsInsns != null) {
+                val tabsCountIdx = apsInsns.indexOfFirst { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is MethodReference && ref.name == "getTabsCount"
+                }
+                if (tabsCountIdx > 0) {
+                    val ifLtIdx = (tabsCountIdx + 1 until minOf(tabsCountIdx + 6, apsInsns.size)).firstOrNull { k ->
+                        apsInsns[k].opcode == Opcode.IF_LT
+                    }
+                    if (ifLtIdx != null) {
+                        allowParentSwipeM.addInstructions(
+                            ifLtIdx + 1,
+                            """
+                            invoke-static {}, $HOOKS_CLASS->isCyclicFoldersEnabled()Z
+                            move-result v3
+                            if-eqz v3, :vg_cf_parent_keep
+                            const/4 v3, 0x0
+                            return v3
+                            :vg_cf_parent_keep
+                            nop
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 33. Chats: Quick Save to Saved Messages ("cloud" button above Share button on posts)
+        var chatCellType: String? = null
+        var groupMsgsType: String? = null
+        var cellAccountFieldName: String? = null
+        classDefForEach { cls ->
+            if (chatCellType != null) return@classDefForEach
+            val hasGetMsg = cls.methods.any { it.name == "getMessageObject" && it.parameters.isEmpty() }
+            if (!hasGetMsg) return@classDefForEach
+            val grpM = cls.methods.firstOrNull { it.name == "getCurrentMessagesGroup" && it.parameters.isEmpty() }
+                ?: return@classDefForEach
+            val hasActionBg = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is StringReference && ref.string == "paintChatActionBackgroundSelected"
+                } == true
+            }
+            if (hasActionBg) {
+                chatCellType = cls.type
+                groupMsgsType = grpM.returnType
+            }
+        }
+
+        var sendHelperType: String? = null
+        var sendHelperGetInstName: String? = null
+        var sendHelperFwdName: String? = null
+        var userCfgGetIdName: String? = null
+        classDefForEach { cls ->
+            if (sendHelperType != null) return@classDefForEach
+            val fwdM = cls.methods.firstOrNull { m ->
+                m.parameters.size == 12 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[1].type == "J" &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "Z" &&
+                    m.parameters[4].type == "Z" &&
+                    m.returnType == "I"
+            } ?: return@classDefForEach
+            val getInstM = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "I" &&
+                    m.returnType == cls.type
+            } ?: return@classDefForEach
+            val fwdInsns = fwdM.implementation?.instructions?.toList() ?: return@classDefForEach
+            var uidMethod: String? = null
+            for (k in fwdInsns.indices) {
+                val ref = (fwdInsns[k] as? ReferenceInstruction)?.reference
+                if (ref is MethodReference && ref.name == "getUserConfig" && ref.parameterTypes.isEmpty()) {
+                    for (j in k + 1 until minOf(k + 6, fwdInsns.size)) {
+                        val ref2 = (fwdInsns[j] as? ReferenceInstruction)?.reference
+                        if (ref2 is MethodReference && ref2.parameterTypes.isEmpty() && ref2.returnType == "J") {
+                            uidMethod = ref2.name
+                            break
+                        }
+                    }
+                    if (uidMethod != null) break
+                }
+            }
+            if (uidMethod != null) {
+                sendHelperType = cls.type
+                sendHelperGetInstName = getInstM.name
+                sendHelperFwdName = fwdM.name
+                userCfgGetIdName = uidMethod
+            }
+        }
+
+        var groupMsgsFieldName: String? = null
+        if (groupMsgsType != null) {
+            val gDef = classDefByOrNull(groupMsgsType!!)
+            groupMsgsFieldName = gDef?.fields?.firstOrNull { it.type == "Ljava/util/ArrayList;" }?.name
+        }
+
+        if (chatCellType != null && sendHelperType != null && sendHelperGetInstName != null &&
+            sendHelperFwdName != null && userCfgGetIdName != null
+        ) {
+            val ccCls = mutableClassDefBy(chatCellType!!)
+            // Find currentAccount int field on ChatMessageCell (read right before static (I)Lh5a; or (I)Ld97;)
+            for (m in ccCls.methods) {
+                if (cellAccountFieldName != null) break
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                for (k in 0 until insns.size - 1) {
+                    val r1 = (insns[k] as? ReferenceInstruction)?.reference
+                    val r2 = (insns[k + 1] as? ReferenceInstruction)?.reference
+                    if (r1 is FieldReference && r1.definingClass == chatCellType && r1.type == "I" &&
+                        r2 is MethodReference && r2.definingClass == sendHelperType && r2.name == sendHelperGetInstName
+                    ) {
+                        cellAccountFieldName = r1.name
+                        break
+                    }
+                }
+            }
+
+            // Register bridge in ApplicationLoader.onCreate
+            val shJavaName = sendHelperType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+            val packedBridge = listOf(
+                shJavaName,
+                sendHelperGetInstName!!,
+                sendHelperFwdName!!,
+                userCfgGetIdName!!,
+                cellAccountFieldName ?: "",
+                groupMsgsFieldName ?: "",
+            ).joinToString("|")
+
+            val appLoaderDef2 = classDefByOrNull("Lorg/telegram/messenger/ApplicationLoader;")
+            if (appLoaderDef2 != null) {
+                mutableClassDefBy(appLoaderDef2).methods.firstOrNull {
+                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+                }?.addInstructions(
+                    1,
+                    """
+                    const-string v0, "$packedBridge"
+                    invoke-static {v0}, $HOOKS_CLASS->registerQuickSaveBridge(Ljava/lang/String;)V
+                    """.trimIndent(),
+                )
+            }
+
+            // Hook drawShareButton / drawSideButton methods right after drawRoundRect(RectF, F, F, Paint)V
+            for (m in ccCls.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                val hasActionSelected = insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is StringReference && ref.string == "paintChatActionBackgroundSelected"
+                }
+                if (!hasActionSelected) continue
+                val patchPoints = mutableListOf<Triple<Int, Int, Triple<Int, Int, Int>>>()
+                for (j in insns.indices) {
+                    val rj = (insns[j] as? ReferenceInstruction)?.reference
+                    if (rj is MethodReference &&
+                        rj.definingClass == "Landroid/graphics/Canvas;" &&
+                        rj.name == "drawRoundRect" &&
+                        rj.parameterTypes == listOf("Landroid/graphics/RectF;", "F", "F", "Landroid/graphics/Paint;")
+                    ) {
+                        var thisReg = -1
+                        for (b in maxOf(0, j - 6) until j) {
+                            val rb = (insns[b] as? ReferenceInstruction)?.reference
+                            if (rb is MethodReference && rb.definingClass == chatCellType &&
+                                rb.parameterTypes == listOf("Ljava/lang/String;") &&
+                                rb.returnType == "Landroid/graphics/Paint;"
+                            ) {
+                                val fiThis = insns[b] as? FiveRegisterInstruction
+                                if (fiThis != null) thisReg = fiThis.registerC
+                            }
+                        }
+                        val fiDraw = insns[j] as? FiveRegisterInstruction
+                        if (fiDraw != null && thisReg in 0..15) {
+                            val cReg = fiDraw.registerC
+                            val rReg = fiDraw.registerD
+                            val pReg = fiDraw.registerG
+                            if (cReg in 0..15 && rReg in 0..15 && pReg in 0..15) {
+                                patchPoints.add(Triple(j + 1, thisReg, Triple(cReg, rReg, pReg)))
+                            }
+                        }
+                    }
+                }
+                for ((idx, thisReg, regs) in patchPoints.sortedByDescending { it.first }) {
+                    val (cReg, rReg, pReg) = regs
+                    m.addInstructions(
+                        idx,
+                        "invoke-static {v$thisReg, v$cReg, v$rReg, v$pReg}, $HOOKS_CLASS->drawQuickSaveButton(Landroid/view/View;Landroid/graphics/Canvas;Landroid/graphics/RectF;Landroid/graphics/Paint;)V",
+                    )
+                }
+            }
+
+            // Hook ChatMessageCell.onTouchEvent(MotionEvent)Z at index 0
+            ccCls.methods.firstOrNull {
+                it.name == "onTouchEvent" &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Landroid/view/MotionEvent;" &&
+                    it.returnType == "Z"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static/range {p0 .. p1}, $HOOKS_CLASS->onQuickSaveTouch(Landroid/view/View;Landroid/view/MotionEvent;)Z
+                move-result v0
+                if-eqz v0, :vg_qs_skip
+                const/4 v0, 0x1
+                return v0
+                :vg_qs_skip
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 34. Privacy: Allow screenshots everywhere (strip WindowManager.LayoutParams.FLAG_SECURE = 0x2000)
+        val secureTargets = mutableListOf<Pair<String, String>>()
+        classDefForEach { cls ->
+            if (cls.type.startsWith("Ldev/vortexnode/vortexgram/")) return@classDefForEach
+            for (m in cls.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                var hasFlagSecure = false
+                var hasWindowFlags = false
+                for (insn in insns) {
+                    if (insn is WideLiteralInstruction && insn.wideLiteral == 0x2000L) {
+                        hasFlagSecure = true
+                    }
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (ref is MethodReference && ref.definingClass == "Landroid/view/Window;" &&
+                        (ref.name == "setFlags" || ref.name == "addFlags")
+                    ) {
+                        hasWindowFlags = true
+                    }
+                }
+                if (hasFlagSecure && hasWindowFlags) {
+                    secureTargets.add(cls.type to m.name)
+                }
+            }
+        }
+        val secureByClass = secureTargets.groupBy({ it.first }, { it.second })
+        for ((clsType, methodNames) in secureByClass) {
+            val mCls = mutableClassDefBy(clsType)
+            val nameSet = methodNames.toSet()
+            for (m in mCls.methods) {
+                if (m.name !in nameSet) continue
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                val sites = mutableListOf<Pair<Int, Int>>()
+                for (k in insns.indices) {
+                    val ref = (insns[k] as? ReferenceInstruction)?.reference
+                    if (ref is MethodReference && ref.definingClass == "Landroid/view/Window;" &&
+                        (ref.name == "setFlags" || ref.name == "addFlags")
+                    ) {
+                        val fi = insns[k] as? FiveRegisterInstruction ?: continue
+                        val flagsReg = fi.registerD
+                        if (flagsReg in 0..15) {
+                            sites.add(k to flagsReg)
+                        }
+                    }
+                }
+                for ((idx, flagsReg) in sites.sortedByDescending { it.first }) {
+                    m.addInstructions(
+                        idx,
+                        """
+                        invoke-static {v$flagsReg}, $HOOKS_CLASS->filterWindowFlags(I)I
+                        move-result v$flagsReg
+                        """.trimIndent(),
+                    )
+                }
+            }
         }
     }
 }

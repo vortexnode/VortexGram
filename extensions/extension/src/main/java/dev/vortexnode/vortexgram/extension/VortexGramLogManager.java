@@ -79,6 +79,8 @@ public final class VortexGramLogManager {
     private static volatile boolean alwaysAddToFolderLogged = false;
     private static volatile boolean autoDownloadWhitelistLogged = false;
     private static volatile boolean cyclicFoldersLogged = false;
+    private static volatile boolean quickSaveLogged = false;
+    private static volatile boolean allowScreenshotsLogged = false;
     private static volatile long lastAutoDlDebugMs = 0L;
 
     private VortexGramLogManager() {}
@@ -337,6 +339,20 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordQuickSaveActive(Context ctx) {
+        if (!quickSaveLogged) {
+            quickSaveLogged = true;
+            i(ctx, "Quick save to Saved Messages hook active");
+        }
+    }
+
+    public static void recordAllowScreenshotsActive(Context ctx) {
+        if (!allowScreenshotsLogged) {
+            allowScreenshotsLogged = true;
+            i(ctx, "Allow screenshots (FLAG_SECURE removed) hook active");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -367,6 +383,8 @@ public final class VortexGramLogManager {
             + " | always_add_folder=" + VortexGramPrefs.isAlwaysAddToFolder(ctx)
             + " | autodl_whitelist=" + VortexGramPrefs.getAutoDownloadWhitelistCount(ctx)
             + " | cyclic_folders=" + VortexGramPrefs.isCyclicFoldersEnabled(ctx)
+            + " | quick_save=" + VortexGramPrefs.isQuickSaveButtonEnabled(ctx)
+            + " | allow_screenshots=" + VortexGramPrefs.isAllowScreenshotsEnabled(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
