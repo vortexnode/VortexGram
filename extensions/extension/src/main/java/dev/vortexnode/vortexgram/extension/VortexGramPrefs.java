@@ -13,6 +13,10 @@ public final class VortexGramPrefs {
 
     public static final String KEY_DISABLE_UPDATE_CHECKS = "vg_disable_update_checks";
     public static final String KEY_PREFER_IN_APP_LOGIN_CODES = "vg_prefer_in_app_login_codes";
+    public static final String KEY_DISABLE_ANALYTICS = "vg_disable_analytics";
+    public static final String KEY_HIDE_ADS = "vg_hide_ads";
+    public static final String KEY_HIDE_STORIES = "vg_hide_stories";
+    public static final String KEY_HIDE_UPSELLS = "vg_hide_upsells";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -20,6 +24,7 @@ public final class VortexGramPrefs {
     public static final String KEY_PENDING_CRASH_DIALOG = "vg_pending_crash_dialog";
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
+    public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
     public static final String FEATURE_DISABLE_UPDATES = "feat_disable_updates_010";
     public static final String FEATURE_IN_APP_CODES = "feat_in_app_codes_010";
     public static final String FEATURE_DIAGNOSTIC_LOGS = "feat_diagnostic_logs_010";
@@ -27,6 +32,7 @@ public final class VortexGramPrefs {
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
+        FEATURE_PRIVACY_CLEAN,
         FEATURE_DISABLE_UPDATES,
         FEATURE_IN_APP_CODES,
         FEATURE_DIAGNOSTIC_LOGS,
@@ -66,61 +72,74 @@ public final class VortexGramPrefs {
                 changed = true;
             }
         }
-        if (changed) {
-            ed.apply();
-        }
+        if (changed) ed.apply();
     }
 
     public static boolean isDisableUpdateChecks(Context ctx) {
         return prefs(ctx).getBoolean(KEY_DISABLE_UPDATE_CHECKS, true);
     }
-
-    public static void setDisableUpdateChecks(Context ctx, boolean enabled) {
-        prefs(ctx).edit().putBoolean(KEY_DISABLE_UPDATE_CHECKS, enabled).apply();
+    public static void setDisableUpdateChecks(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_DISABLE_UPDATE_CHECKS, v).apply();
     }
 
     public static boolean isPreferInAppLoginCodes(Context ctx) {
         return prefs(ctx).getBoolean(KEY_PREFER_IN_APP_LOGIN_CODES, false);
     }
+    public static void setPreferInAppLoginCodes(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_PREFER_IN_APP_LOGIN_CODES, v).apply();
+    }
 
-    public static void setPreferInAppLoginCodes(Context ctx, boolean enabled) {
-        prefs(ctx).edit().putBoolean(KEY_PREFER_IN_APP_LOGIN_CODES, enabled).apply();
+    public static boolean isDisableAnalytics(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_DISABLE_ANALYTICS, true);
+    }
+    public static void setDisableAnalytics(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_DISABLE_ANALYTICS, v).apply();
+    }
+
+    public static boolean isHideAds(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_ADS, true);
+    }
+    public static void setHideAds(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_ADS, v).apply();
+    }
+
+    public static boolean isHideStories(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_STORIES, false);
+    }
+    public static void setHideStories(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_STORIES, v).apply();
+    }
+
+    public static boolean isHideUpsells(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_UPSELLS, false);
+    }
+    public static void setHideUpsells(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_UPSELLS, v).apply();
     }
 
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
-
-    public static void setVerboseLogging(Context ctx, boolean enabled) {
-        prefs(ctx).edit().putBoolean(KEY_VERBOSE_LOGGING, enabled).apply();
+    public static void setVerboseLogging(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_VERBOSE_LOGGING, v).apply();
     }
 
     public static int getHighlightDays(Context ctx) {
         int val = prefs(ctx).getInt(KEY_HIGHLIGHT_DAYS, 7);
-        if (val < 1) return 1;
-        if (val > 30) return 30;
-        return val;
+        return Math.max(1, Math.min(30, val));
     }
-
     public static void setHighlightDays(Context ctx, int days) {
-        int clamped = Math.max(1, Math.min(30, days));
-        prefs(ctx).edit().putInt(KEY_HIGHLIGHT_DAYS, clamped).apply();
+        prefs(ctx).edit().putInt(KEY_HIGHLIGHT_DAYS, Math.max(1, Math.min(30, days))).apply();
     }
 
     public static boolean hasPendingCrashDialog(Context ctx) {
         return prefs(ctx).getBoolean(KEY_PENDING_CRASH_DIALOG, false);
     }
-
     public static void setPendingCrashDialog(Context ctx, boolean pending) {
         prefs(ctx).edit().putBoolean(KEY_PENDING_CRASH_DIALOG, pending).apply();
     }
 
-    /**
-     * Strictly 2 teal-dot dismissal rules:
-     * 1) Expiry of highlight_days since feature first appeared.
-     * 2) User explicitly tapped "Mark all as viewed".
-     * Never cleared on toggling switches, scrolling, or opening screens.
-     */
+    /** Strictly 2 teal-dot dismissal rules: highlight_days expiry OR "Mark all as viewed". */
     public static boolean isFeatureNew(Context ctx, String featureId) {
         SharedPreferences sp = prefs(ctx);
         long now = System.currentTimeMillis();
@@ -139,9 +158,7 @@ public final class VortexGramPrefs {
 
     public static boolean hasAnyNewFeatures(Context ctx) {
         for (String feat : ALL_FEATURES) {
-            if (isFeatureNew(ctx, feat)) {
-                return true;
-            }
+            if (isFeatureNew(ctx, feat)) return true;
         }
         return false;
     }
@@ -163,10 +180,9 @@ public final class VortexGramPrefs {
                         return cachedVersion;
                     }
                 }
-            } catch (Throwable ignored) {
-            }
+            } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test1";
+        cachedVersion = "0.1.0-test6";
         return cachedVersion;
     }
 

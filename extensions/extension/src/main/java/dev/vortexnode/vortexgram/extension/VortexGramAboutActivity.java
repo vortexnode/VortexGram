@@ -1,12 +1,13 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -17,7 +18,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,7 +32,7 @@ import java.nio.charset.StandardCharsets;
 public class VortexGramAboutActivity extends Activity {
     private static final String BUNDLE_URL = "https://raw.githubusercontent.com/vortexnode/VortexGram/main/patches-bundle.json";
     private static final String GITHUB_URL = "https://github.com/vortexnode/VortexGram";
-    private static final String TELEGRAM_URL = "https://t.me/VortexNode";
+    private static final String TELEGRAM_URL = "https://t.me/vortex_node";
 
     private TextView statusTv;
 
@@ -44,110 +44,177 @@ public class VortexGramAboutActivity extends Activity {
     }
 
     private void buildUi() {
+        final boolean dark = VortexGramOneUi.isDark(this);
+        final int accent = VortexGramOneUi.getAccentColor(this);
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(VortexGramOneUi.bgColor(this));
-        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-            @Override
-            public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                v.setPadding(
-                    insets.getSystemWindowInsetLeft(),
-                    insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(),
-                    insets.getSystemWindowInsetBottom()
-                );
-                return insets;
-            }
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(
+                insets.getSystemWindowInsetLeft(),
+                insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),
+                insets.getSystemWindowInsetBottom()
+            );
+            return insets;
         });
 
-        // Header
+        // Minimal top chevron bar (matching SBrowserX About screen)
         LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(VortexGramOneUi.dp(this, 16), VortexGramOneUi.dp(this, 14), VortexGramOneUi.dp(this, 16), VortexGramOneUi.dp(this, 10));
-
-        TextView backBtn = new TextView(this);
-        backBtn.setText("<");
-        backBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        backBtn.setTextColor(VortexGramOneUi.textPrimary(this));
-        backBtn.setPadding(VortexGramOneUi.dp(this, 8), VortexGramOneUi.dp(this, 4), VortexGramOneUi.dp(this, 16), VortexGramOneUi.dp(this, 4));
-        backBtn.setOnClickListener(v -> finish());
-
-        TextView titleTv = new TextView(this);
-        titleTv.setText(VortexGramLocales.t(this, "about_title"));
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        titleTv.setTextColor(VortexGramOneUi.textPrimary(this));
-
-        topBar.addView(backBtn);
-        topBar.addView(titleTv);
+        topBar.setPadding(
+            VortexGramOneUi.dp(this, 10),
+            VortexGramOneUi.dp(this, 10),
+            VortexGramOneUi.dp(this, 10),
+            VortexGramOneUi.dp(this, 4)
+        );
+        LinearLayout backWrap = new LinearLayout(this);
+        backWrap.setGravity(Gravity.CENTER);
+        backWrap.setPadding(
+            VortexGramOneUi.dp(this, 10),
+            VortexGramOneUi.dp(this, 10),
+            VortexGramOneUi.dp(this, 10),
+            VortexGramOneUi.dp(this, 10)
+        );
+        backWrap.addView(new VortexGramOneUi.VectorChevron(this, true, accent));
+        backWrap.setOnClickListener(v -> finish());
+        topBar.addView(backWrap);
         root.addView(topBar);
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0, VortexGramOneUi.dp(this, 12), 0, VortexGramOneUi.dp(this, 24));
+        // Center hero + info card
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);
+        center.setGravity(Gravity.CENTER_HORIZONTAL);
+        center.setPadding(VortexGramOneUi.dp(this, 22), 0, VortexGramOneUi.dp(this, 22), 0);
+        LinearLayout.LayoutParams centerLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        );
+        center.setGravity(Gravity.CENTER);
 
-        // Hero title
         TextView brand = new TextView(this);
         brand.setText("VortexGram");
-        brand.setGravity(Gravity.CENTER_HORIZONTAL);
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
-        brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        brand.setTextColor(VortexGramOneUi.getAccentColor(this));
-        body.addView(brand);
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
+        brand.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        brand.setTextColor(accent);
+        center.addView(brand);
 
-        final String ver = VortexGramPrefs.getBuildVersion(this);
-        final String infoLine = "v" + ver + " | " + getPackageName();
-        TextView verTv = new TextView(this);
-        verTv.setText(infoLine);
-        verTv.setGravity(Gravity.CENTER_HORIZONTAL);
-        verTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        verTv.setTextColor(VortexGramOneUi.textSecondary(this));
-        verTv.setPadding(0, VortexGramOneUi.dp(this, 6), 0, VortexGramOneUi.dp(this, 16));
-        verTv.setOnClickListener(v -> {
+        String ver = VortexGramPrefs.getBuildVersion(this);
+        TextView verTitle = new TextView(this);
+        verTitle.setText("v" + ver);
+        verTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        verTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        verTitle.setTextColor(VortexGramOneUi.textPrimary(this));
+        verTitle.setPadding(0, VortexGramOneUi.dp(this, 8), 0, 0);
+        center.addView(verTitle);
+
+        statusTv = new TextView(this);
+        statusTv.setText(VortexGramLocales.t(this, "update_latest"));
+        statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        statusTv.setTextColor(VortexGramOneUi.textSecondary(this));
+        statusTv.setPadding(0, VortexGramOneUi.dp(this, 6), 0, VortexGramOneUi.dp(this, 22));
+        center.addView(statusTv);
+
+        // Bordered info card (Base Telegram / Package)
+        LinearLayout infoCard = new LinearLayout(this);
+        infoCard.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(dark ? 0xFF0E0E11 : 0xFFFFFFFF);
+        cardBg.setCornerRadius(VortexGramOneUi.dpf(this, 18f));
+        cardBg.setStroke(Math.max(1, VortexGramOneUi.dp(this, 1)), dark ? 0xFF2B2B30 : 0xFFDADAE0);
+        infoCard.setBackground(cardBg);
+        infoCard.setPadding(
+            VortexGramOneUi.dp(this, 18),
+            VortexGramOneUi.dp(this, 14),
+            VortexGramOneUi.dp(this, 18),
+            VortexGramOneUi.dp(this, 14)
+        );
+        infoCard.addView(makeInfoRow("Base Telegram", "13.4.6"));
+        View sep = new View(this);
+        sep.setBackgroundColor(dark ? 0xFF232328 : 0xFFEAEAEF);
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+        sepLp.setMargins(0, VortexGramOneUi.dp(this, 10), 0, VortexGramOneUi.dp(this, 10));
+        infoCard.addView(sep, sepLp);
+        infoCard.addView(makeInfoRow("Package", getPackageName()));
+        infoCard.setOnClickListener(v -> {
             ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("VortexGram", VortexGramLogManager.buildDeviceHeader(this)));
                 Toast.makeText(this, VortexGramLocales.t(this, "version_copied"), Toast.LENGTH_SHORT).show();
             }
         });
-        body.addView(verTv);
+        center.addView(infoCard, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        root.addView(center, centerLp);
 
-        // Update check card
-        LinearLayout updCard = VortexGramOneUi.createCard(this);
-        LinearLayout checkRow = VortexGramOneUi.createActionRow(
-            this,
-            VortexGramLocales.t(this, "check_updates"),
-            "patches-bundle.json",
-            false,
-            v -> checkUpdates()
+        // Bottom 4 rounded tinted buttons (matching SBrowserX About screen)
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.VERTICAL);
+        btns.setPadding(
+            VortexGramOneUi.dp(this, 22),
+            VortexGramOneUi.dp(this, 8),
+            VortexGramOneUi.dp(this, 22),
+            VortexGramOneUi.dp(this, 28)
         );
-        updCard.addView(checkRow);
-        statusTv = new TextView(this);
-        statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        statusTv.setTextColor(VortexGramOneUi.getAccentColor(this));
-        statusTv.setPadding(VortexGramOneUi.dp(this, 20), 0, VortexGramOneUi.dp(this, 20), VortexGramOneUi.dp(this, 14));
-        statusTv.setVisibility(View.GONE);
-        updCard.addView(statusTv);
-        body.addView(updCard);
-
-        // Info & links card
-        LinearLayout linksCard = VortexGramOneUi.createCard(this);
-        linksCard.addView(VortexGramOneUi.createActionRow(this, VortexGramLocales.t(this, "whats_new"), "v" + ver, false, v -> showWhatsNew()));
-        linksCard.addView(VortexGramOneUi.createDivider(this));
-        linksCard.addView(VortexGramOneUi.createActionRow(this, VortexGramLocales.t(this, "links_github"), GITHUB_URL, false, v -> openUrl(GITHUB_URL)));
-        linksCard.addView(VortexGramOneUi.createDivider(this));
-        linksCard.addView(VortexGramOneUi.createActionRow(this, VortexGramLocales.t(this, "links_telegram"), TELEGRAM_URL, false, v -> openUrl(TELEGRAM_URL)));
-        body.addView(linksCard);
-
-        scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        btns.addView(makePillBtn(VortexGramLocales.t(this, "check_updates"), dark ? 0xFF1E1E22 : 0xFFE8E8EE, Color.TRANSPARENT, accent, v -> checkUpdates()));
+        btns.addView(makePillBtn("GitHub (vortexnode/VortexGram)", dark ? 0xFF1E172E : 0xFFEDE8F8, dark ? 0xFF5A4296 : 0xFFB8A2EA, dark ? 0xFFC5B3FF : 0xFF5A3DB8, v -> openUrl(GITHUB_URL)));
+        btns.addView(makePillBtn("Telegram (@vortex_node)", dark ? 0xFF0E2030 : 0xFFE4F1FC, dark ? 0xFF285F8A : 0xFF9AC6EA, dark ? 0xFF64B5F6 : 0xFF1565C0, v -> openUrl(TELEGRAM_URL)));
+        btns.addView(makePillBtn("Morphe Patch Source", dark ? 0xFF0C2319 : 0xFFE3F5ED, dark ? 0xFF1D6A4A : 0xFF8CD4B4, dark ? 0xFF4ADE80 : 0xFF127A48, v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Morphe Source", GITHUB_URL));
+                Toast.makeText(this, VortexGramLocales.t(this, "version_copied"), Toast.LENGTH_SHORT).show();
+            }
+        }));
+        root.addView(btns);
         setContentView(root);
     }
 
+    private LinearLayout makeInfoRow(String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView tvL = new TextView(this);
+        tvL.setText(label);
+        tvL.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvL.setTextColor(VortexGramOneUi.textSecondary(this));
+        tvL.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tvV = new TextView(this);
+        tvV.setText(value);
+        tvV.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        tvV.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tvV.setTextColor(VortexGramOneUi.textPrimary(this));
+        row.addView(tvL);
+        row.addView(tvV);
+        return row;
+    }
+
+    private TextView makePillBtn(String text, int bgColor, int strokeColor, int textColor, View.OnClickListener onClick) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setTextColor(textColor);
+        tv.setPadding(0, VortexGramOneUi.dp(this, 14), 0, VortexGramOneUi.dp(this, 14));
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(bgColor);
+        gd.setCornerRadius(VortexGramOneUi.dpf(this, 26f));
+        if (strokeColor != Color.TRANSPARENT) {
+            gd.setStroke(Math.max(1, VortexGramOneUi.dp(this, 1)), strokeColor);
+        }
+        tv.setBackground(gd);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        lp.setMargins(0, 0, 0, VortexGramOneUi.dp(this, 10));
+        tv.setLayoutParams(lp);
+        tv.setOnClickListener(onClick);
+        return tv;
+    }
+
     private void checkUpdates() {
-        statusTv.setVisibility(View.VISIBLE);
         statusTv.setText(VortexGramLocales.t(this, "checking_updates"));
         new Thread(() -> {
             String resultMsg;
@@ -169,7 +236,7 @@ public class VortexGramAboutActivity extends Activity {
                     if (!remoteVer.isEmpty() && !localVer.startsWith(remoteVer)) {
                         resultMsg = VortexGramLocales.t(this, "update_available") + "v" + remoteVer;
                     } else {
-                        resultMsg = VortexGramLocales.t(this, "update_latest") + " (v" + localVer + ")";
+                        resultMsg = VortexGramLocales.t(this, "update_latest");
                     }
                 } else {
                     resultMsg = VortexGramLocales.t(this, "update_failed") + " (HTTP " + code + ")";
@@ -183,23 +250,9 @@ public class VortexGramAboutActivity extends Activity {
         }).start();
     }
 
-    private void showWhatsNew() {
-        new AlertDialog.Builder(this)
-            .setTitle(VortexGramLocales.t(this, "whats_new") + " (v" + VortexGramPrefs.getBuildVersion(this) + ")")
-            .setMessage(
-                "- " + VortexGramLocales.t(this, "title_settings") + "\n"
-                + "- " + VortexGramLocales.t(this, "about_title") + "\n"
-                + "- " + VortexGramLocales.t(this, "sec_logs") + "\n"
-                + "- " + VortexGramLocales.t(this, "disable_updates")
-            )
-            .setPositiveButton(VortexGramLocales.t(this, "btn_close"), null)
-            .show();
-    }
-
     private void openUrl(String url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
     }
 }

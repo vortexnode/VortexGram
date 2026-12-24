@@ -5,6 +5,7 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -34,7 +35,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test5\n"
+            ?: "version=0.1.0-test6\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -68,30 +69,25 @@ private val vortexGramResourcePatch = resourcePatch(
 @Suppress("unused")
 val vortexGramCorePatch = bytecodePatch(
     name = "VortexGram Core",
-    description = "Dedicated One UI 8 VortexGram Settings (20 locales, search, 2-rule teal dots), About VortexGram updater, diagnostic logging, certificate spoof and stock updater toggle.",
+    description = "Dedicated One UI 8 VortexGram Settings (animated subsections, Canvas sliders, 20 locales, search), SBrowserX-style About updater, diagnostic logs, cert spoof, analytics & ads removal.",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
     extendWith("extensions/vortexgram.rve")
     dependsOn(vortexGramResourcePatch)
 
     execute {
-        // 1. Hook ApplicationLoader.onCreate()V to initialize prefs & diagnostic crash/hook logger.
+        // 1. ApplicationLoader.onCreate()V
         val appLoaderDef = classDefByOrNull("Lorg/telegram/messenger/a;")
             ?: classDefByOrNull("Lorg/telegram/messenger/ApplicationLoader;")
             ?: error("ApplicationLoader class not found")
-
-        val onCreateMethod = mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+        mutableClassDefBy(appLoaderDef).methods.firstOrNull {
             it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
-        } ?: error("ApplicationLoader.onCreate()V not found")
-
-        onCreateMethod.addInstructions(
+        }?.addInstructions(
             0,
-            """
-            invoke-static {p0}, $HOOKS_CLASS->onApplicationCreate(Landroid/content/Context;)V
-            """.trimIndent(),
+            "invoke-static {p0}, $HOOKS_CLASS->onApplicationCreate(Landroid/content/Context;)V",
         )
 
-        // 2. Spoof original org.telegram.messenger.web signing cert SHA-256 in ConnectionsManager.<init>(I)V.
+        // 2. ConnectionsManager.<init>(I)V cert SHA-256 spoof
         val connDef = classDefByOrNull("Lorg/telegram/tgnet/ConnectionsManager;")
         if (connDef != null) {
             val initMethod = mutableClassDefBy(connDef).methods.firstOrNull {
@@ -123,36 +119,26 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
-        // 3a. Hook Telegram 13.4.6 dedicated Settings tab (Lg8a; / R8-fingerprinted SettingsActivity).
-        val targetSettingsDef = classDefByOrNull("Lg8a;")
-        if (targetSettingsDef != null) {
-            val sResume = mutableClassDefBy(targetSettingsDef).methods.firstOrNull {
-                it.name == "onResume" && it.parameters.isEmpty() && it.returnType == "V"
+        // 3. Inject standalone VortexGram card at top of Telegram Settings tab (Lg8a;->b0(ArrayList)V, above Account)
+        val settingsDef = classDefByOrNull("Lg8a;")
+        if (settingsDef != null) {
+            val mSettings = mutableClassDefBy(settingsDef)
+            val fillMethod = mSettings.methods.firstOrNull {
+                it.name == "b0" && it.parameters.size == 1 && it.parameters[0].type == "Ljava/util/ArrayList;" && it.returnType == "V"
             }
-            sResume?.addInstructions(
-                0,
-                """
-                invoke-static {p0}, $HOOKS_CLASS->onSettingsResume(Ljava/lang/Object;)V
-                """.trimIndent(),
-            )
+            val insns = fillMethod?.implementation?.instructions
+            if (fillMethod != null && insns != null) {
+                val retIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+                if (retIdx >= 0) {
+                    fillMethod.addInstructions(
+                        retIdx,
+                        "invoke-static {p0, p1}, $HOOKS_CLASS->injectSettingsCard(Ljava/lang/Object;Ljava/util/ArrayList;)V",
+                    )
+                }
+            }
         }
 
-        // 3b. Hook ProfileActivity.onResume()V (.registers 10, p0 <= 15) as fallback.
-        val profileDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
-            ?: error("ProfileActivity class not found")
-
-        val onResumeMethod = mutableClassDefBy(profileDef).methods.firstOrNull {
-            it.name == "onResume" && it.parameters.isEmpty() && it.returnType == "V"
-        } ?: error("ProfileActivity.onResume()V not found")
-
-        onResumeMethod.addInstructions(
-            0,
-            """
-            invoke-static {p0}, $HOOKS_CLASS->onProfileResume(Ljava/lang/Object;)V
-            """.trimIndent(),
-        )
-
-        // 4. Hook LaunchActivity stock update check method (resolved dynamically by TL_help_getAppUpdate reference).
+        // 4. Disable stock telegram.org auto-update checks (LaunchActivity method referencing TL_help_getAppUpdate)
         val launchDef = classDefByOrNull("Lorg/telegram/ui/LaunchActivity;")
         if (launchDef != null) {
             val updateMethod = mutableClassDefBy(launchDef).methods.firstOrNull { method ->
@@ -164,19 +150,57 @@ val vortexGramCorePatch = bytecodePatch(
                         ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_help_getAppUpdate;"
                     } == true
             }
-            if (updateMethod != null) {
-                updateMethod.addInstructions(
-                    0,
-                    """
-                    invoke-static {}, $HOOKS_CLASS->isDisableUpdateChecksEnabled()Z
-                    move-result v0
-                    if-eqz v0, :vortexgram_allow_update
-                    return-void
-                    :vortexgram_allow_update
-                    nop
-                    """.trimIndent(),
-                )
-            }
+            updateMethod?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->isDisableUpdateChecksEnabled()Z
+                move-result v0
+                if-eqz v0, :vg_allow_upd
+                return-void
+                :vg_allow_upd
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 5. Pass 2: Block VideoAds loading when Hide Ads is enabled
+        val videoAdsDef = classDefByOrNull("Lorg/telegram/messenger/video/VideoAds;")
+        if (videoAdsDef != null) {
+            mutableClassDefBy(videoAdsDef).methods.firstOrNull {
+                it.name == "load" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->isHideAdsEnabled()Z
+                move-result v0
+                if-eqz v0, :vg_allow_vads
+                return-void
+                :vg_allow_vads
+                nop
+                """.trimIndent(),
+            )
+        }
+
+        // 6. Pass 2: Block TL_help_saveAppLog analytics upload in PushListenerController
+        val pushDef = classDefByOrNull("Lorg/telegram/messenger/PushListenerController;")
+        if (pushDef != null) {
+            mutableClassDefBy(pushDef).methods.firstOrNull { method ->
+                method.returnType == "V" &&
+                    method.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_help_saveAppLog;"
+                    } == true
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->isDisableAnalyticsEnabled()Z
+                move-result v0
+                if-eqz v0, :vg_allow_applog
+                return-void
+                :vg_allow_applog
+                nop
+                """.trimIndent(),
+            )
         }
     }
 }
