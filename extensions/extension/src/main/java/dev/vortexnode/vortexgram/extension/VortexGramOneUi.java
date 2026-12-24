@@ -707,7 +707,7 @@ public final class VortexGramOneUi {
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
-            float r = dpf(getContext(), 8.5f);
+            float r = dpf(getContext(), 9.2f);
             rect.set(0f, 0f, w, h);
             canvas.drawRoundRect(rect, r, r, bgPaint);
 

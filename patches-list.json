@@ -5,7 +5,11 @@
   "patches": [
     {
       "name": "VortexGram Core",
-      "description": "Dedicated One UI 8 VortexGram Settings (20 locales, live search, 2-rule teal dots), About VortexGram updater, built-in diagnostic logging and crash capture, and stock telegram.org updater toggle."
+      "description": "Dedicated One UI 8 VortexGram Settings (20 locales, live search, 2-rule teal dots), About VortexGram updater, built-in diagnostic logging and crash capture, ad/analytics/upsell/stories/update controls, and login fixes."
+    },
+    {
+      "name": "Change package and app name",
+      "description": "Optional clone patch (disabled by default): changes the package name (org.telegram.messenger.web or dev.vortexnode.gram), app display name (Telegram or VortexGram), permissions, provider authorities, and internal references."
     }
   ]
 }

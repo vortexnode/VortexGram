@@ -8,17 +8,20 @@ import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
 import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import org.w3c.dom.Element
 
-private const val TARGET_PACKAGE = "org.telegram.messenger.web"
-private const val TARGET_VERSION = "13.4.6"
+internal const val TARGET_PACKAGE = "org.telegram.messenger.web"
+internal const val TARGET_VERSION = "13.4.6"
 private const val HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramHooks;"
 private const val SETTINGS_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramSettingsActivity"
 private const val ABOUT_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramAboutActivity"
 
-private val TELEGRAM_COMPAT = Compatibility(
+internal val TELEGRAM_COMPAT = Compatibility(
     name = "Telegram Web",
     packageName = TARGET_PACKAGE,
     appIconColor = 0x26A5E4,
@@ -35,7 +38,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ?.getResourceAsStream("vortexgram_build_meta.properties")
             ?.bufferedReader(Charsets.UTF_8)
             ?.use { it.readText() }
-            ?: "version=0.1.0-test8\n"
+            ?: "version=0.1.0-test9\n"
 
         get("assets/vortexgram_build_meta.properties").apply {
             parentFile?.mkdirs()
@@ -69,7 +72,7 @@ private val vortexGramResourcePatch = resourcePatch(
 @Suppress("unused")
 val vortexGramCorePatch = bytecodePatch(
     name = "VortexGram Core",
-    description = "Dedicated One UI 8 VortexGram Settings (animated subsections, Canvas sliders, 20 locales, search), SBrowserX-style About updater, diagnostic logs, cert spoof, analytics & ads removal.",
+    description = "Dedicated One UI 8 VortexGram Settings (animated subsections, Canvas sliders, 20 locales, search), SBrowserX-style About updater, diagnostic logs, cert spoof, analytics, ads, stories & login controls.",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
     extendWith("extensions/vortexgram.rve")
@@ -119,12 +122,34 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
-        // 3. Inject standalone VortexGram card at top of Telegram Settings tab (Lg8a;->b0(ArrayList)V, above Account)
-        val settingsDef = classDefByOrNull("Lg8a;")
+        // 3. R8-resilient fingerprint for Telegram Settings tab (BaseFragment + fillItems(ArrayList)V referencing PREMIUM_GRACE)
+        var settingsType: String? = null
+        var settingsMethodName: String? = null
+        classDefForEach { cls ->
+            if (settingsType != null) return@classDefForEach
+            if (cls.superclass != "Lorg/telegram/ui/ActionBar/e;") return@classDefForEach
+            val match = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "PREMIUM_GRACE"
+                    } == true
+            }
+            if (match != null) {
+                settingsType = cls.type
+                settingsMethodName = match.name
+            }
+        }
+        val settingsDef = settingsType?.let { classDefByOrNull(it) } ?: classDefByOrNull("Lg8a;")
         if (settingsDef != null) {
             val mSettings = mutableClassDefBy(settingsDef)
             val fillMethod = mSettings.methods.firstOrNull {
-                it.name == "b0" && it.parameters.size == 1 && it.parameters[0].type == "Ljava/util/ArrayList;" && it.returnType == "V"
+                (settingsMethodName == null || it.name == settingsMethodName) &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    it.returnType == "V"
             }
             val insns = fillMethod?.implementation?.instructions
             if (fillMethod != null && insns != null) {
@@ -223,6 +248,130 @@ val vortexGramCorePatch = bytecodePatch(
                 nop
                 """.trimIndent(),
             )
+        }
+
+        // 8. Pass 2: Hide Stories bar in DialogsActivity (R8-resilient via getLastStoryViewer + updateStoriesVisibility(Z)V)
+        var dialogsType: String? = null
+        var storiesVisMethodName: String? = null
+        classDefForEach { cls ->
+            if (dialogsType != null) return@classDefForEach
+            if (cls.superclass != "Lorg/telegram/ui/ActionBar/e;") return@classDefForEach
+            val match = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Z" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference && ref.name == "getLastStoryViewer"
+                    } == true
+            }
+            if (match != null) {
+                dialogsType = cls.type
+                storiesVisMethodName = match.name
+            }
+        }
+        val dialogsDef = dialogsType?.let { classDefByOrNull(it) } ?: classDefByOrNull("Lgf3;")
+        if (dialogsDef != null && storiesVisMethodName != null) {
+            val mDialogs = mutableClassDefBy(dialogsDef)
+            val visMethod = mDialogs.methods.firstOrNull {
+                it.name == storiesVisMethodName &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Z" &&
+                    it.returnType == "V"
+            }
+            val insns = visMethod?.implementation?.instructions
+            if (visMethod != null && insns != null) {
+                // Find the sequence:
+                //   iput-boolean vM, p0, Lgf3;->M:Z
+                //   iget-boolean vOld, p0, Lgf3;->H0:Z
+                //   if-nez vM, :label
+                //   if-nez vHas, :label
+                for (i in 0 until insns.size - 4) {
+                    val i0 = insns[i]
+                    val i1 = insns[i + 1]
+                    val i2 = insns[i + 2]
+                    val i3 = insns[i + 3]
+                    if (i0.opcode == Opcode.IPUT_BOOLEAN &&
+                        i1.opcode == Opcode.IGET_BOOLEAN &&
+                        i2.opcode == Opcode.IF_NEZ &&
+                        i3.opcode == Opcode.IF_NEZ
+                    ) {
+                        val f0 = (i0 as ReferenceInstruction).reference as? FieldReference ?: continue
+                        val f1 = (i1 as ReferenceInstruction).reference as? FieldReference ?: continue
+                        if (f0.definingClass == dialogsDef.type && f1.definingClass == dialogsDef.type && f0.name != f1.name) {
+                            val regOnlySelf = (i0 as TwoRegisterInstruction).registerA
+                            val regScratch = (i1 as TwoRegisterInstruction).registerA
+                            val regCheck1 = (i2 as OneRegisterInstruction).registerA
+                            val regHasStories = (i3 as OneRegisterInstruction).registerA
+                            if (regCheck1 == regOnlySelf && regScratch != regOnlySelf && regScratch != regHasStories) {
+                                visMethod.addInstructions(
+                                    i,
+                                    """
+                                    invoke-static {}, $HOOKS_CLASS->isHideStoriesEnabled()Z
+                                    move-result v$regScratch
+                                    if-eqz v$regScratch, :vg_keep_stories
+                                    const/4 v$regOnlySelf, 0x0
+                                    const/4 v$regHasStories, 0x0
+                                    :vg_keep_stories
+                                    nop
+                                    """.trimIndent(),
+                                )
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 9. Pass 2: Prefer in-app login codes (R8-resilient via TL_codeSettings.allow_app_hash)
+        val loginClasses = mutableListOf<String>()
+        classDefForEach { cls ->
+            val hasCodeSettings = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    insn.opcode == Opcode.IPUT_BOOLEAN &&
+                        ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
+                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_codeSettings;" &&
+                                ref.name == "allow_app_hash"
+                        } == true
+                } == true
+            }
+            if (hasCodeSettings) loginClasses.add(cls.type)
+        }
+        for (clsType in loginClasses) {
+            val mCls = mutableClassDefBy(clsType)
+            for (method in mCls.methods) {
+                val insns = method.implementation?.instructions ?: continue
+                val appHashIdx = insns.indexOfFirst { insn ->
+                    insn.opcode == Opcode.IPUT_BOOLEAN &&
+                        ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
+                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_codeSettings;" &&
+                                ref.name == "allow_app_hash"
+                        } == true
+                }
+                if (appHashIdx < 0) continue
+                // If allow_firebase is set right before allow_app_hash using the same register, hook before allow_firebase so both become false.
+                val appHashReg = (insns[appHashIdx] as TwoRegisterInstruction).registerA
+                val insertIdx = if (appHashIdx > 0 &&
+                    insns[appHashIdx - 1].opcode == Opcode.IPUT_BOOLEAN &&
+                    ((insns[appHashIdx - 1] as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
+                        ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_codeSettings;" &&
+                            ref.name == "allow_firebase"
+                    } == true &&
+                    (insns[appHashIdx - 1] as TwoRegisterInstruction).registerA == appHashReg
+                ) {
+                    appHashIdx - 1
+                } else {
+                    appHashIdx
+                }
+                method.addInstructions(
+                    insertIdx,
+                    """
+                    invoke-static {v$appHashReg}, $HOOKS_CLASS->filterAllowAppHash(Z)Z
+                    move-result v$appHashReg
+                    """.trimIndent(),
+                )
+            }
         }
     }
 }

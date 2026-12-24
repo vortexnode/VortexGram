@@ -153,8 +153,21 @@ public final class VortexGramHooks {
     public static boolean isHideStoriesEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            return ctx != null && VortexGramPrefs.isHideStories(ctx);
+            boolean enabled = ctx != null && VortexGramPrefs.isHideStories(ctx);
+            if (enabled) VortexGramLogManager.recordStoriesHiddenOnce(ctx);
+            return enabled;
         } catch (Throwable ignored) { return false; }
+    }
+
+    public static boolean filterAllowAppHash(boolean original) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isPreferInAppLoginCodes(ctx)) {
+                VortexGramLogManager.i(ctx, "Prefer in-app login codes: allow_firebase/allow_app_hash forced false");
+                return false;
+            }
+        } catch (Throwable ignored) {}
+        return original;
     }
 
     public static boolean isHideUpsellsEnabled() {
@@ -204,7 +217,7 @@ public final class VortexGramHooks {
 
             int insertIdx = items.size() > 1 ? 1 : 0;
             items.add(insertIdx, customItem);
-            VortexGramLogManager.d(ctx, "injectSettingsCard: inserted at idx=" + insertIdx + " (total=" + items.size() + ")");
+            VortexGramLogManager.dInjectSettingsCard(ctx, insertIdx, items.size());
         } catch (Throwable t) {
             VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "injectSettingsCard failed", t);
         }
@@ -212,7 +225,7 @@ public final class VortexGramHooks {
 
     @SuppressWarnings({"rawtypes"})
     private static void filterUpsellItems(Context ctx, ArrayList items) {
-        int removed = 0;
+        java.util.ArrayList<String> removedTitles = new java.util.ArrayList<>();
         Field titleField = null;
         Field subField = null;
         Field viewTypeField = null;
@@ -237,12 +250,11 @@ public final class VortexGramHooks {
                 }
                 if (title != null && isUpsellTitle(title)) {
                     it.remove();
-                    removed++;
-                    VortexGramLogManager.recordUpsellBlocked(title);
+                    removedTitles.add(title);
                 }
             }
             // Collapse adjacent shadow/divider items left behind after removing the promo block
-            if (removed > 0 && viewTypeField != null) {
+            if (!removedTitles.isEmpty() && viewTypeField != null) {
                 Object prev = null;
                 Iterator it2 = items.iterator();
                 while (it2.hasNext()) {
@@ -250,7 +262,6 @@ public final class VortexGramHooks {
                     if (cur != null && prev != null) {
                         int vtPrev = viewTypeField.getInt(prev);
                         int vtCur = viewTypeField.getInt(cur);
-                        // In UItem, shadow/divider items have null title and identical viewType
                         Object tPrev = titleField != null ? titleField.get(prev) : null;
                         Object tCur = titleField != null ? titleField.get(cur) : null;
                         if (vtPrev == vtCur && tPrev == null && tCur == null) {
@@ -261,8 +272,8 @@ public final class VortexGramHooks {
                     prev = cur;
                 }
             }
-            if (removed > 0) {
-                VortexGramLogManager.i(ctx, "Filtered " + removed + " promo rows from Settings");
+            if (!removedTitles.isEmpty()) {
+                VortexGramLogManager.recordUpsellBatch(ctx, removedTitles);
             }
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "filterUpsellItems failed", t);
@@ -302,9 +313,9 @@ public final class VortexGramHooks {
         LinearLayout card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        // Inner padding tuned to align the 28dp squircle strictly above Telegram's native icons
+        // Inner padding pixel-aligned with Telegram's Account / Chat Settings icons (x=80px @ 411dp)
         card.setPadding(
-            VortexGramOneUi.dp(ctx, 10),
+            VortexGramOneUi.dp(ctx, 6),
             VortexGramOneUi.dp(ctx, 10),
             VortexGramOneUi.dp(ctx, 14),
             VortexGramOneUi.dp(ctx, 10)
@@ -315,7 +326,7 @@ public final class VortexGramHooks {
         card.setOnClickListener(openClick);
 
         // Fixed-brand Telegram-style squircle icon (28dp, blue-cyan gradient, never Material You tinted)
-        View badge = VortexGramOneUi.createVortexSquircleIcon(ctx, 28, 16);
+        View badge = VortexGramOneUi.createVortexSquircleIcon(ctx, 28, 18);
         badge.setClickable(false);
         badge.setFocusable(false);
         card.addView(badge);

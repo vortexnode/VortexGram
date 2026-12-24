@@ -50,6 +50,9 @@ public final class VortexGramLogManager {
     private static final AtomicInteger upsellsBlocked = new AtomicInteger(0);
     private static final AtomicInteger fgTransitions = new AtomicInteger(0);
     private static final AtomicInteger bgTransitions = new AtomicInteger(0);
+    private static volatile long lastUpsellBurstMs = 0L;
+    private static volatile long lastInjectLogMs = 0L;
+    private static volatile boolean storiesHiddenLogged = false;
 
     private VortexGramLogManager() {}
 
@@ -88,6 +91,33 @@ public final class VortexGramLogManager {
         if (n <= 5 || n % 10 == 0) {
             d(VortexGramPrefs.getAppContext(), "Upsell blocked (" + source + "), total=" + n);
         }
+    }
+
+    public static void recordUpsellBatch(Context ctx, java.util.List<String> titles) {
+        if (titles == null || titles.isEmpty()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastUpsellBurstMs < 1500L) return;
+        lastUpsellBurstMs = now;
+        int total = upsellsBlocked.addAndGet(titles.size());
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < titles.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(titles.get(i));
+        }
+        i(ctx, "Filtered " + titles.size() + " promo rows from Settings (" + sb + "), total=" + total);
+    }
+
+    public static void dInjectSettingsCard(Context ctx, int idx, int total) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastInjectLogMs < 1500L) return;
+        lastInjectLogMs = now;
+        d(ctx, "injectSettingsCard: inserted at idx=" + idx + " (total=" + total + ")");
+    }
+
+    public static void recordStoriesHiddenOnce(Context ctx) {
+        if (storiesHiddenLogged) return;
+        storiesHiddenLogged = true;
+        i(ctx, "Hide Stories bar active");
     }
 
     private static void installLifecycleMonitor(final Context app) {
