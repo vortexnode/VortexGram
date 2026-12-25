@@ -671,39 +671,48 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isConfirmSendSticker(Context ctx) {
-        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_STICKER, false);
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_CONFIRM_SEND_STICKER, false);
     }
 
     public static void setConfirmSendSticker(Context ctx, boolean enabled) {
-        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_STICKER, enabled).apply();
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_CONFIRM_SEND_STICKER, enabled).apply();
     }
 
     public static boolean isConfirmSendGif(Context ctx) {
-        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_GIF, false);
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_CONFIRM_SEND_GIF, false);
     }
 
     public static void setConfirmSendGif(Context ctx, boolean enabled) {
-        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_GIF, enabled).apply();
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_CONFIRM_SEND_GIF, enabled).apply();
     }
 
     public static boolean isConfirmSendVoice(Context ctx) {
-        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_VOICE, false);
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_CONFIRM_SEND_VOICE, false);
     }
 
     public static void setConfirmSendVoice(Context ctx, boolean enabled) {
-        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_VOICE, enabled).apply();
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_CONFIRM_SEND_VOICE, enabled).apply();
     }
 
     public static boolean isConfirmSendVideoNote(Context ctx) {
-        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false);
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false);
     }
 
     public static void setConfirmSendVideoNote(Context ctx, boolean enabled) {
-        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, enabled).apply();
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, enabled).apply();
     }
 
     public static boolean isAnySendConfirmEnabled(Context ctx) {
-        SharedPreferences p = getPrefs(ctx);
+        SharedPreferences p = prefs(ctx);
+        if (p == null) return false;
         return p.getBoolean(KEY_CONFIRM_SEND_STICKER, false)
             || p.getBoolean(KEY_CONFIRM_SEND_GIF, false)
             || p.getBoolean(KEY_CONFIRM_SEND_VOICE, false)
@@ -711,7 +720,8 @@ public final class VortexGramPrefs {
     }
 
     public static int getSendConfirmEnabledCount(Context ctx) {
-        SharedPreferences p = getPrefs(ctx);
+        SharedPreferences p = prefs(ctx);
+        if (p == null) return 0;
         int count = 0;
         if (p.getBoolean(KEY_CONFIRM_SEND_STICKER, false)) count++;
         if (p.getBoolean(KEY_CONFIRM_SEND_GIF, false)) count++;
