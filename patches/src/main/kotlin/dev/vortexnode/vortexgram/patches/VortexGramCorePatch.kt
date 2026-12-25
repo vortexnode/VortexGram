@@ -3448,7 +3448,7 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
         if (passkeyCbType != null && passkeyErrMethod != null) {
-            passkeyCbType?.let { mutableClassDefBy(it) }.methods.firstOrNull {
+            passkeyCbType?.let { mutableClassDefBy(it) }?.methods?.firstOrNull {
                 it.name == passkeyErrMethod &&
                     it.parameters.size == 1 &&
                     it.parameters[0].type == "Ljava/lang/Object;" &&
