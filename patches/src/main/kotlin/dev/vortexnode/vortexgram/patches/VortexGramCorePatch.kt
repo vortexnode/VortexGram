@@ -3162,6 +3162,264 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
+
+        // Extended Share Menu (ShareAlert structural hooks: compact Author/Caption bar, overflow menu, folder tabs)
+        val SHARE_MENU_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramShareMenu;"
+        var shareAlertType: String? = null
+        classDefForEach { cls ->
+            if (shareAlertType != null) return@classDefForEach
+            val hasExportedLink = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_exportedMessageLink;" }
+            if (!hasExportedLink) return@classDefForEach
+            val hasSingleStr = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "?single"
+                } == true
+            }
+            if (hasSingleStr) {
+                shareAlertType = cls.type
+            }
+        }
+        if (shareAlertType != null) {
+            val saType = shareAlertType!!
+            val saCls = classDefByOrNull(saType)
+            val mainCtor = saCls?.methods?.firstOrNull {
+                it.name == "<init>" && it.parameters.size >= 11 && it.parameters[0].type == "Landroid/content/Context;"
+            }
+            if (saCls != null && mainCtor != null) {
+                var frameLayoutField = ""
+                var listAdapterField = ""
+                var listAdapterType = ""
+                var adapterDialogsField = ""
+                var notifyMethodName = ""
+                var gridViewField = ""
+                var gridLayoutManagerField = ""
+                var setSpanCountMethodName = ""
+                var selectedDialogsField = ""
+                var updateSelectedMethod = ""
+                var currentAccountField = ""
+
+                // 1. currentAccountField from BottomSheet superclass
+                val superCls = saCls.superclass?.let { classDefByOrNull(it) }
+                currentAccountField = superCls?.fields?.firstOrNull { it.type == "I" }?.name ?: ""
+
+                // 2. listAdapterField (ShareDialogsAdapter: has ()V method calling ArrayList.clear & ArrayList.addAll)
+                for (f in saCls.fields) {
+                    val ft = f.type
+                    if (!ft.startsWith("L") || ft.startsWith("Ljava/") || ft.startsWith("Landroid/") || ft.startsWith("Lorg/telegram/")) continue
+                    val cand = classDefByOrNull(ft) ?: continue
+                    for (m in cand.methods) {
+                        if (m.parameters.isNotEmpty() || m.returnType != "V") continue
+                        val insns = m.implementation?.instructions?.toList() ?: continue
+                        var hasClear = false
+                        var addAllIdx = -1
+                        for ((idx, insn) in insns.withIndex()) {
+                            val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (mref.definingClass == "Ljava/util/ArrayList;" && mref.name == "clear") hasClear = true
+                            if (mref.definingClass == "Ljava/util/ArrayList;" && mref.name == "addAll") addAllIdx = idx
+                        }
+                        if (hasClear && addAllIdx != -1) {
+                            listAdapterField = f.name
+                            listAdapterType = ft
+                            adapterDialogsField = cand.fields.firstOrNull { it.type == "Ljava/util/ArrayList;" }?.name ?: ""
+                            for (j in (addAllIdx + 1) until minOf(insns.size, addAllIdx + 10)) {
+                                val mref = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                                if (mref.parameterTypes.isEmpty() && mref.returnType == "V" && !mref.definingClass.startsWith("Ljava/")) {
+                                    notifyMethodName = mref.name
+                                    break
+                                }
+                            }
+                            break
+                        }
+                    }
+                    if (listAdapterField.isNotEmpty()) break
+                }
+
+                // 3. frameLayoutField, gridViewField, gridLayoutManagerField from mainCtor instructions
+                val ctorInsns = mainCtor.implementation?.instructions?.toList() ?: emptyList()
+                var listAdapterAssignIdx = -1
+                for ((idx, insn) in ctorInsns.withIndex()) {
+                    if (insn.opcode == Opcode.IPUT_OBJECT) {
+                        val fref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (fref.definingClass != saType) continue
+                        if (frameLayoutField.isEmpty() && fref.type == "Landroid/widget/FrameLayout;") {
+                            frameLayoutField = fref.name
+                        }
+                        if (fref.name == listAdapterField && listAdapterAssignIdx == -1) {
+                            listAdapterAssignIdx = idx
+                        }
+                    }
+                }
+                if (listAdapterAssignIdx > 0) {
+                    // Find the gridViewField and gridLayoutManagerField assigned right before listAdapterField
+                    for (idx in (listAdapterAssignIdx - 1) downTo maxOf(0, listAdapterAssignIdx - 120)) {
+                        val insn = ctorInsns[idx]
+                        if (insn.opcode != Opcode.IPUT_OBJECT) continue
+                        val fref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (fref.definingClass != saType) continue
+                        val ft = fref.type
+                        if (!ft.startsWith("L") || ft.startsWith("Ljava/") || ft.startsWith("Landroid/")) continue
+                        val fCls = classDefByOrNull(ft) ?: continue
+                        if (gridLayoutManagerField.isEmpty()) {
+                            val hasIntCtor = fCls.methods.any { it.name == "<init>" && it.parameters.size == 1 && it.parameters[0].type == "I" }
+                            val intMethods = fCls.methods.filter { it.name != "<init>" && it.parameters.size == 1 && it.parameters[0].type == "I" && it.returnType == "V" }
+                            if (hasIntCtor && intMethods.size == 1) {
+                                gridLayoutManagerField = fref.name
+                                setSpanCountMethodName = intMethods[0].name
+                                continue
+                            }
+                        }
+                        if (gridViewField.isEmpty() && gridLayoutManagerField.isNotEmpty()) {
+                            // Main gridView is assigned right before its GridLayoutManager
+                            val hasSetOverScroll = fCls.methods.any { it.name == "onDraw" || it.name == "onTouchEvent" || it.name == "onInterceptTouchEvent" }
+                            if (hasSetOverScroll) {
+                                gridViewField = fref.name
+                                break
+                            }
+                        }
+                    }
+                }
+
+                // 4. selectedDialogsField + updateSelectedMethod (R0(I)V)
+                for (m in saCls.methods) {
+                    if (m.parameters.size != 1 || m.parameters[0].type != "I" || m.returnType != "V") continue
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    if (insns.size < 8) continue
+                    var candSparseField = ""
+                    var callsSize = false
+                    var callsBoolVoid = false
+                    for (insn in insns.take(15)) {
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference && ref.definingClass == saType && candSparseField.isEmpty()) {
+                            val ft = ref.type
+                            if (ft.startsWith("L") && !ft.startsWith("Ljava/") && !ft.startsWith("Landroid/") && !ft.startsWith("Lorg/telegram/")) {
+                                candSparseField = ref.name
+                            }
+                        } else if (ref is MethodReference) {
+                            if (ref.parameterTypes.isEmpty() && ref.returnType == "I" && candSparseField.isNotEmpty()) {
+                                callsSize = true
+                            } else if (ref.definingClass == saType && ref.parameterTypes.size == 1 && ref.parameterTypes[0] == "Z" && ref.returnType == "V") {
+                                callsBoolVoid = true
+                            }
+                        }
+                    }
+                    if (candSparseField.isNotEmpty() && callsSize && callsBoolVoid) {
+                        selectedDialogsField = candSparseField
+                        updateSelectedMethod = m.name
+                        break
+                    }
+                }
+
+                if (frameLayoutField.isNotEmpty() && gridViewField.isNotEmpty() && listAdapterField.isNotEmpty()) {
+                    val packed = listOf(
+                        frameLayoutField,
+                        gridViewField,
+                        gridLayoutManagerField,
+                        listAdapterField,
+                        selectedDialogsField,
+                        updateSelectedMethod,
+                        adapterDialogsField,
+                        currentAccountField,
+                        notifyMethodName,
+                        setSpanCountMethodName,
+                    ).joinToString("|")
+
+                    mutableClassDefBy(saType).methods.firstOrNull {
+                        it.name == "<init>" && it.parameters.size == mainCtor.parameters.size &&
+                            it.parameters[0].type == "Landroid/content/Context;"
+                    }?.let { mutCtor ->
+                        val retIdx = mutCtor.implementation!!.instructions.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+                        if (retIdx >= 0) {
+                            mutCtor.addInstructions(
+                                retIdx,
+                                """
+                                move-object/from16 v0, p0
+                                const-string v1, "$packed"
+                                invoke-static {v0, v1}, $SHARE_MENU_CLASS->onShareAlertCreated(Ljava/lang/Object;Ljava/lang/String;)V
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+
+                // 5. Hook SendMessagesHelper.forwardMessages (p0) + ShareAlert send lambda (r9a) for drop_author / hide_caption
+                val sendHelperType2 = findControllerType("getSendMessagesHelper")
+                if (sendHelperType2 != null) {
+                    val shCls = classDefByOrNull(sendHelperType2)
+                    val fwdMethod = shCls?.methods?.firstOrNull { m ->
+                        m.returnType == "I" && m.parameters.size >= 10 &&
+                            m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                            m.parameters[1].type == "J" &&
+                            m.parameters[2].type == "Z" &&
+                            m.parameters[3].type == "Z" &&
+                            m.parameters[4].type == "Z"
+                    }
+                    if (fwdMethod != null) {
+                        mutableClassDefBy(sendHelperType2).methods.firstOrNull {
+                            it.name == fwdMethod.name && it.parameters.size == fwdMethod.parameters.size && it.returnType == "I"
+                        }?.addInstructions(
+                            0,
+                            """
+                            move/from16 v0, p4
+                            invoke-static {v0}, $SHARE_MENU_CLASS->overrideActiveDropAuthor(Z)Z
+                            move-result v0
+                            move/from16 p4, v0
+                            move/from16 v0, p5
+                            invoke-static {v0}, $SHARE_MENU_CLASS->overrideActiveHideCaption(Z)Z
+                            move-result v0
+                            move/from16 p5, v0
+                            """.trimIndent(),
+                        )
+
+                        // Find ShareAlert send lambda structurally
+                        var sendLambdaType: String? = null
+                        var sendLambdaField: String? = null
+                        var sendLambdaMethod: String? = null
+                        classDefForEach { cls ->
+                            if (sendLambdaType != null) return@classDefForEach
+                            val saF = cls.fields.firstOrNull { it.type == saType } ?: return@classDefForEach
+                            val m = cls.methods.firstOrNull { candM ->
+                                candM.parameters.size == 1 && candM.returnType == "V" &&
+                                    candM.implementation?.instructions?.any { insn ->
+                                        val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                        mref != null && mref.definingClass == sendHelperType2 && mref.name == fwdMethod.name
+                                    } == true
+                            }
+                            if (m != null) {
+                                sendLambdaType = cls.type
+                                sendLambdaField = saF.name
+                                sendLambdaMethod = m.name
+                            }
+                        }
+                        if (sendLambdaType != null && sendLambdaField != null && sendLambdaMethod != null) {
+                            mutableClassDefBy(sendLambdaType!!).methods.firstOrNull {
+                                it.name == sendLambdaMethod && it.parameters.size == 1 && it.returnType == "V"
+                            }?.let { mutLambda ->
+                                val retIndices = mutLambda.implementation!!.instructions
+                                    .withIndex()
+                                    .filter { it.value.opcode == Opcode.RETURN_VOID }
+                                    .map { it.index }
+                                    .sortedDescending()
+                                for (rIdx in retIndices) {
+                                    mutLambda.addInstructions(
+                                        rIdx,
+                                        "invoke-static {}, $SHARE_MENU_CLASS->endSend()V",
+                                    )
+                                }
+                                mutLambda.addInstructions(
+                                    0,
+                                    """
+                                    move-object/from16 v0, p0
+                                    iget-object v0, v0, $sendLambdaType->$sendLambdaField:$saType
+                                    invoke-static {v0}, $SHARE_MENU_CLASS->beginSend(Ljava/lang/Object;)V
+                                    """.trimIndent(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Passkey login error diagnostic hook (R8-resilient fingerprint on CredentialManager callback)
         var passkeyCbType: String? = null
         var passkeyErrMethod: String? = null

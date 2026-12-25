@@ -2110,6 +2110,19 @@ public final class VortexGramHooks {
             long myUid = getClientUserIdForCell(cell);
             if (helper == null || myUid == 0L) return;
 
+            if (isAnyMessageNoForwards(helper, toForward)) {
+                int savedCount = performNoForwardsQuickSave(ctx, helper, toForward, myUid);
+                if (savedCount > 0) {
+                    VortexGramLogManager.recordQuickSaveActive(ctx);
+                    VortexGramLogManager.d(ctx, "Quick saved " + savedCount + " noforwards message(s) via local copy");
+                    Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_saved"), Toast.LENGTH_SHORT).show();
+                } else {
+                    VortexGramLogManager.d(ctx, "Quick save noforwards: media not downloaded locally yet");
+                    Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_download_first"), Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+
             qsSendHelperFwdMethod.invoke(
                 helper,
                 toForward,
@@ -3017,6 +3030,7 @@ public final class VortexGramHooks {
             final String mediaFieldName) {
         try {
             if (helper == null || params == null) return false;
+            VortexGramShareMenu.onBeforeSendParamsActive(params);
             if (sApprovedSendParams.remove(params)) {
                 return false;
             }
@@ -3257,4 +3271,357 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
     }
+
+    public static Object getSendMessagesHelperInstance(int account) {
+        try {
+            if (qsSendHelperGetInstMethod != null) {
+                return qsSendHelperGetInstMethod.invoke(null, account);
+            }
+            if (qsSendHelperClassName != null && !qsSendHelperClassName.isEmpty()) {
+                Class<?> cls = Class.forName(qsSendHelperClassName);
+                for (Method m : cls.getDeclaredMethods()) {
+                    if (java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                        && m.getParameterTypes().length == 1
+                        && m.getParameterTypes()[0] == int.class
+                        && m.getReturnType() == cls) {
+                        m.setAccessible(true);
+                        qsSendHelperGetInstMethod = m;
+                        return m.invoke(null, account);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static Field qsMsgOwnerField;
+    private static Method qsFileLoaderGetPathMethod;
+    private static Method qsPreparePhotoMethod;
+    private static Method qsPrepareDocsMethod;
+    private static Method qsSendParamsSendMethod;
+    private static Method qsSendParamsOfTextMethod;
+    private static Method qsSendParamsOfSimpleMethod;
+
+    private static Object extractMessageOwner(Object msgObj) {
+        if (msgObj == null) return null;
+        try {
+            if (qsMsgOwnerField == null) {
+                for (Field f : msgObj.getClass().getDeclaredFields()) {
+                    if (f.getType().getName().endsWith("TLRPC$Message")) {
+                        f.setAccessible(true);
+                        qsMsgOwnerField = f;
+                        break;
+                    }
+                }
+            }
+            return qsMsgOwnerField != null ? qsMsgOwnerField.get(msgObj) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isAnyMessageNoForwards(Object sendHelper, ArrayList<Object> messages) {
+        try {
+            Object mc = null;
+            Method getChatLong = null;
+            for (Object msgObj : messages) {
+                Object owner = extractMessageOwner(msgObj);
+                if (owner == null) continue;
+                try {
+                    Field nf = owner.getClass().getField("noforwards");
+                    if (nf.getBoolean(owner)) return true;
+                } catch (Throwable ignored) {}
+
+                // Also check source chat/channel noforwards flag
+                try {
+                    Field peerF = owner.getClass().getField("peer_id");
+                    Object peer = peerF.get(owner);
+                    if (peer != null) {
+                        long chatId = 0L;
+                        try {
+                            long chId = peer.getClass().getField("channel_id").getLong(peer);
+                            if (chId != 0L) chatId = chId;
+                        } catch (Throwable ignored) {}
+                        if (chatId == 0L) {
+                            try {
+                                long cId = peer.getClass().getField("chat_id").getLong(peer);
+                                if (cId != 0L) chatId = cId;
+                            } catch (Throwable ignored) {}
+                        }
+                        if (chatId != 0L) {
+                            if (mc == null) {
+                                Method gmc = sendHelper.getClass().getMethod("getMessagesController");
+                                mc = gmc.invoke(sendHelper);
+                            }
+                            if (mc != null && getChatLong == null) {
+                                for (Method m : mc.getClass().getDeclaredMethods()) {
+                                    Class<?>[] pts = m.getParameterTypes();
+                                    if (pts.length == 1 && pts[0] == Long.class
+                                        && m.getReturnType().getName().endsWith("TLRPC$Chat")) {
+                                        m.setAccessible(true);
+                                        getChatLong = m;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (mc != null && getChatLong != null) {
+                                Object chat = getChatLong.invoke(mc, Long.valueOf(chatId));
+                                if (chat != null) {
+                                    Field cnf = chat.getClass().getField("noforwards");
+                                    if (cnf.getBoolean(chat)) return true;
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int performNoForwardsQuickSave(Context ctx, Object sendHelper, ArrayList<Object> messages, long myUid) {
+        int saved = 0;
+        try {
+            Method getAccInst = sendHelper.getClass().getMethod("getAccountInstance");
+            Object accInst = getAccInst.invoke(sendHelper);
+            Method getFileLoader = sendHelper.getClass().getMethod("getFileLoader");
+            Object fileLoader = getFileLoader.invoke(sendHelper);
+
+            if (qsFileLoaderGetPathMethod == null && fileLoader != null) {
+                for (Method m : fileLoader.getClass().getDeclaredMethods()) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                        && pts.length == 1
+                        && pts[0].getName().endsWith("TLRPC$Message")
+                        && m.getReturnType() == java.io.File.class) {
+                        m.setAccessible(true);
+                        qsFileLoaderGetPathMethod = m;
+                        break;
+                    }
+                }
+            }
+
+            for (Object msgObj : messages) {
+                Object owner = extractMessageOwner(msgObj);
+                if (owner == null) continue;
+
+                String text = null;
+                ArrayList<Object> entities = null;
+                Object media = null;
+                try { text = (String) owner.getClass().getField("message").get(owner); } catch (Throwable ignored) {}
+                try { entities = (ArrayList<Object>) owner.getClass().getField("entities").get(owner); } catch (Throwable ignored) {}
+                try { media = owner.getClass().getField("media").get(owner); } catch (Throwable ignored) {}
+
+                boolean hasRealMedia = false;
+                boolean isPhoto = false;
+                String mime = null;
+                if (media != null) {
+                    String mName = media.getClass().getSimpleName();
+                    if (!mName.contains("Empty") && !mName.contains("WebPage")) {
+                        hasRealMedia = true;
+                        isPhoto = mName.contains("Photo");
+                        try {
+                            Object doc = media.getClass().getField("document").get(media);
+                            if (doc != null) {
+                                mime = (String) doc.getClass().getField("mime_type").get(doc);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                }
+
+                if (hasRealMedia && qsFileLoaderGetPathMethod != null && accInst != null) {
+                    java.io.File localFile = (java.io.File) qsFileLoaderGetPathMethod.invoke(null, owner);
+                    if (localFile != null && localFile.exists() && localFile.length() > 0L) {
+                        String path = localFile.getAbsolutePath();
+                        boolean sentMedia = false;
+                        if (isPhoto) {
+                            sentMedia = invokePrepareSendingPhoto(sendHelper.getClass(), accInst, path, myUid, text, entities);
+                        }
+                        if (!sentMedia) {
+                            sentMedia = invokePrepareSendingDocuments(sendHelper.getClass(), accInst, path, text, mime, myUid);
+                        }
+                        if (sentMedia) {
+                            saved++;
+                            continue;
+                        }
+                    } else if (text != null && !text.isEmpty()) {
+                        if (invokeSendTextToPeer(sendHelper, text, entities, myUid)) {
+                            saved++;
+                        }
+                    }
+                } else if (text != null && !text.isEmpty()) {
+                    if (invokeSendTextToPeer(sendHelper, text, entities, myUid)) {
+                        saved++;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "performNoForwardsQuickSave error: " + t.getMessage());
+        }
+        return saved;
+    }
+
+    private static boolean invokePrepareSendingPhoto(
+        Class<?> helperCls, Object accInst, String path, long peer, String caption, ArrayList<Object> entities
+    ) {
+        try {
+            if (qsPreparePhotoMethod == null) {
+                for (Method m : helperCls.getDeclaredMethods()) {
+                    if (!java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length >= 18
+                        && pts[0].isInstance(accInst)
+                        && pts[1] == String.class
+                        && pts[2] == String.class
+                        && pts[3] == android.net.Uri.class
+                        && pts[4] == long.class) {
+                        m.setAccessible(true);
+                        qsPreparePhotoMethod = m;
+                        break;
+                    }
+                }
+            }
+            if (qsPreparePhotoMethod == null) return false;
+            Class<?>[] pts = qsPreparePhotoMethod.getParameterTypes();
+            Object[] args = new Object[pts.length];
+            int arrayListSeen = 0;
+            boolean notifySet = false;
+            for (int i = 0; i < pts.length; i++) {
+                Class<?> pt = pts[i];
+                if (i == 0) args[i] = accInst;
+                else if (i == 1 || i == 2) args[i] = path;
+                else if (i == 4) args[i] = Long.valueOf(peer);
+                else if (pt == CharSequence.class) args[i] = caption;
+                else if (pt == ArrayList.class) {
+                    arrayListSeen++;
+                    if (arrayListSeen == 2) args[i] = entities;
+                } else if (pt == boolean.class) {
+                    if (!notifySet) {
+                        args[i] = Boolean.TRUE;
+                        notifySet = true;
+                    } else {
+                        args[i] = Boolean.FALSE;
+                    }
+                } else if (pt == int.class) args[i] = Integer.valueOf(0);
+                else if (pt == long.class) args[i] = Long.valueOf(0L);
+            }
+            qsPreparePhotoMethod.invoke(null, args);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean invokePrepareSendingDocuments(
+        Class<?> helperCls, Object accInst, String path, String caption, String mime, long peer
+    ) {
+        try {
+            if (qsPrepareDocsMethod == null) {
+                for (Method m : helperCls.getDeclaredMethods()) {
+                    if (!java.lang.reflect.Modifier.isStatic(m.getModifiers())) continue;
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length == 11
+                        && pts[0].isInstance(accInst)
+                        && pts[1] == ArrayList.class
+                        && pts[2] == ArrayList.class
+                        && pts[3] == ArrayList.class
+                        && pts[4] == CharSequence.class
+                        && pts[5] == String.class
+                        && pts[6] == long.class) {
+                        m.setAccessible(true);
+                        qsPrepareDocsMethod = m;
+                        break;
+                    }
+                }
+            }
+            if (qsPrepareDocsMethod == null) return false;
+            ArrayList<String> paths = new ArrayList<>();
+            paths.add(path);
+            ArrayList<String> origPaths = new ArrayList<>();
+            origPaths.add(path);
+            qsPrepareDocsMethod.invoke(
+                null,
+                accInst,
+                paths,
+                origPaths,
+                null,
+                caption,
+                mime != null ? mime : "application/octet-stream",
+                Long.valueOf(peer),
+                null,
+                null,
+                Boolean.TRUE,
+                Integer.valueOf(0)
+            );
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean invokeSendTextToPeer(Object sendHelper, String text, ArrayList<Object> entities, long peer) {
+        try {
+            if (qsSendParamsSendMethod == null) {
+                for (Method m : sendHelper.getClass().getDeclaredMethods()) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length == 1 && m.getReturnType() == void.class) {
+                        Class<?> pCls = pts[0];
+                        if (pCls.isPrimitive() || pCls.getName().startsWith("java.") || pCls.getName().startsWith("android.")) continue;
+                        // SendMessageParams has TLRPC$TL_photo and TLRPC$TL_document fields
+                        boolean hasPhoto = false, hasDoc = false;
+                        for (Field f : pCls.getDeclaredFields()) {
+                            String tn = f.getType().getName();
+                            if (tn.endsWith("TLRPC$TL_photo")) hasPhoto = true;
+                            if (tn.endsWith("TLRPC$TL_document")) hasDoc = true;
+                        }
+                        if (hasPhoto && hasDoc) {
+                            m.setAccessible(true);
+                            qsSendParamsSendMethod = m;
+                            for (Method sm : pCls.getDeclaredMethods()) {
+                                if (!java.lang.reflect.Modifier.isStatic(sm.getModifiers()) || sm.getReturnType() != pCls) continue;
+                                Class<?>[] spts = sm.getParameterTypes();
+                                if (spts.length == 2 && spts[0] == long.class && spts[1] == String.class) {
+                                    sm.setAccessible(true);
+                                    qsSendParamsOfSimpleMethod = sm;
+                                } else if (spts.length >= 10 && spts[0] == String.class && spts[1] == long.class) {
+                                    sm.setAccessible(true);
+                                    qsSendParamsOfTextMethod = sm;
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (qsSendParamsSendMethod == null) return false;
+            Object params = null;
+            if (qsSendParamsOfTextMethod != null) {
+                Class<?>[] spts = qsSendParamsOfTextMethod.getParameterTypes();
+                Object[] args = new Object[spts.length];
+                int boolIdx = 0;
+                for (int i = 0; i < spts.length; i++) {
+                    Class<?> pt = spts[i];
+                    if (i == 0) args[i] = text;
+                    else if (i == 1) args[i] = Long.valueOf(peer);
+                    else if (pt == ArrayList.class) args[i] = entities;
+                    else if (pt == boolean.class) {
+                        // First boolean is searchLinks (true), second is notify (true), rest false
+                        args[i] = (boolIdx < 2) ? Boolean.TRUE : Boolean.FALSE;
+                        boolIdx++;
+                    } else if (pt == int.class) args[i] = Integer.valueOf(0);
+                    else if (pt == long.class) args[i] = Long.valueOf(0L);
+                }
+                params = qsSendParamsOfTextMethod.invoke(null, args);
+            } else if (qsSendParamsOfSimpleMethod != null) {
+                params = qsSendParamsOfSimpleMethod.invoke(null, Long.valueOf(peer), text);
+            }
+            if (params != null) {
+                qsSendParamsSendMethod.invoke(sendHelper, params);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
 }

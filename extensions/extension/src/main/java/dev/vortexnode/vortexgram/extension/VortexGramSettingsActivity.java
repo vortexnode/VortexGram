@@ -456,7 +456,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QUICK_SHARE),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QUICK_SHARE)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_EXTENDED_SHARE),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -768,6 +769,18 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setQuickShareButtonEnabled(this, checked);
                 VortexGramLogManager.i(this, "quick_share_button=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "extended_share_menu"),
+            VortexGramLocales.t(this, "extended_share_menu_sub"),
+            VortexGramPrefs.isExtendedShareMenuEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_EXTENDED_SHARE),
+            checked -> {
+                VortexGramPrefs.setExtendedShareMenuEnabled(this, checked);
+                VortexGramLogManager.i(this, "extended_share_menu=" + checked);
             }
         ));
         card.addView(VortexGramOneUi.createDivider(this));
@@ -1585,6 +1598,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_video_note"), "confirm video note round circle send подтверждение кружки видеосообщения" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_photo"), "confirm photo image picture send подтверждение фото картинка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },

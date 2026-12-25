@@ -64,6 +64,8 @@ public final class VortexGramPrefs {
     public static final String KEY_CONFIRM_SEND_VIDEO_NOTE = "vg_confirm_send_video_note";
     public static final String KEY_CONFIRM_SEND_PHOTO = "vg_confirm_send_photo";
     public static final String KEY_QUICK_SHARE_BUTTON = "vg_quick_share_button";
+    public static final String KEY_EXTENDED_SHARE_MENU = "vg_extended_share_menu";
+    public static final String KEY_SHARE_AS_LIST = "vg_share_as_list";
     private static final String KEY_DELETED_MESSAGES_STORE = "vg_deleted_messages_v1";
     public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
     public static final String VIDEO_QUALITY_BEST = "best";
@@ -110,6 +112,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_CLEANUP_PACK = "feat_cleanup_pack_033";
     public static final String FEATURE_SEND_CONFIRM = "feat_send_confirm_034";
     public static final String FEATURE_QUICK_SHARE = "feat_quick_share_035";
+    public static final String FEATURE_EXTENDED_SHARE = "feat_extended_share_036";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -142,7 +145,8 @@ public final class VortexGramPrefs {
         FEATURE_ANTI_DELETE,
         FEATURE_CLEANUP_PACK,
         FEATURE_SEND_CONFIRM,
-        FEATURE_QUICK_SHARE
+        FEATURE_QUICK_SHARE,
+        FEATURE_EXTENDED_SHARE
     };
 
     private static volatile Context appContext;
@@ -754,5 +758,25 @@ public final class VortexGramPrefs {
     public static void setQuickShareButtonEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_QUICK_SHARE_BUTTON, enabled).apply();
+    }
+
+    public static boolean isExtendedShareMenuEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_EXTENDED_SHARE_MENU, false);
+    }
+
+    public static void setExtendedShareMenuEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_EXTENDED_SHARE_MENU, enabled).apply();
+    }
+
+    public static boolean isShareAsList(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_SHARE_AS_LIST, false);
+    }
+
+    public static void setShareAsList(Context ctx, boolean asList) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_SHARE_AS_LIST, asList).apply();
     }
 }
