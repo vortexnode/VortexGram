@@ -1470,47 +1470,6 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
-        // 24. Privacy: Disable screenshot notifications (SendMessagesHelper.sendScreenshotMessage)
-        var screenshotHelperType: String? = null
-        var screenshotMethodName: String? = null
-        classDefForEach { cls ->
-            if (screenshotHelperType != null) return@classDefForEach
-            val m = cls.methods.firstOrNull { method ->
-                method.parameters.size == 3 &&
-                    method.parameters[0].type == "J" &&
-                    method.parameters[2].type == "Z" &&
-                    method.returnType == "Z" &&
-                    method.implementation?.instructions?.any { insn ->
-                        val ref = (insn as? ReferenceInstruction)?.reference
-                        ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_sendScreenshotNotification;"
-                    } == true
-            }
-            if (m != null) {
-                screenshotHelperType = cls.type
-                screenshotMethodName = m.name
-            }
-        }
-        if (screenshotHelperType != null && screenshotMethodName != null) {
-            mutableClassDefBy(screenshotHelperType!!).methods.firstOrNull {
-                it.name == screenshotMethodName &&
-                    it.parameters.size == 3 &&
-                    it.parameters[0].type == "J" &&
-                    it.parameters[2].type == "Z" &&
-                    it.returnType == "Z"
-            }?.addInstructions(
-                0,
-                """
-                invoke-static {}, $HOOKS_CLASS->shouldBlockScreenshotNotification()Z
-                move-result v0
-                if-eqz v0, :vg_allow_ss
-                const/4 v0, 0x0
-                return v0
-                :vg_allow_ss
-                nop
-                """.trimIndent(),
-            )
-        }
-
         // 25. Privacy: Clean URL trackers & UTM parameters before opening links (Browser.openUrl)
         var browserType: String? = null
         var openUrlMethodName: String? = null
@@ -2511,60 +2470,5 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
-        // 34. Privacy: Allow screenshots everywhere (strip WindowManager.LayoutParams.FLAG_SECURE = 0x2000)
-        val secureTargets = mutableListOf<Pair<String, String>>()
-        classDefForEach { cls ->
-            if (cls.type.startsWith("Ldev/vortexnode/vortexgram/")) return@classDefForEach
-            for (m in cls.methods) {
-                val insns = m.implementation?.instructions?.toList() ?: continue
-                var hasFlagSecure = false
-                var hasWindowFlags = false
-                for (insn in insns) {
-                    if (insn is WideLiteralInstruction && insn.wideLiteral == 0x2000L) {
-                        hasFlagSecure = true
-                    }
-                    val ref = (insn as? ReferenceInstruction)?.reference
-                    if (ref is MethodReference && ref.definingClass == "Landroid/view/Window;" &&
-                        (ref.name == "setFlags" || ref.name == "addFlags")
-                    ) {
-                        hasWindowFlags = true
-                    }
-                }
-                if (hasFlagSecure && hasWindowFlags) {
-                    secureTargets.add(cls.type to m.name)
-                }
-            }
-        }
-        val secureByClass = secureTargets.groupBy({ it.first }, { it.second })
-        for ((clsType, methodNames) in secureByClass) {
-            val mCls = mutableClassDefBy(clsType)
-            val nameSet = methodNames.toSet()
-            for (m in mCls.methods) {
-                if (m.name !in nameSet) continue
-                val insns = m.implementation?.instructions?.toList() ?: continue
-                val sites = mutableListOf<Pair<Int, Int>>()
-                for (k in insns.indices) {
-                    val ref = (insns[k] as? ReferenceInstruction)?.reference
-                    if (ref is MethodReference && ref.definingClass == "Landroid/view/Window;" &&
-                        (ref.name == "setFlags" || ref.name == "addFlags")
-                    ) {
-                        val fi = insns[k] as? FiveRegisterInstruction ?: continue
-                        val flagsReg = fi.registerD
-                        if (flagsReg in 0..15) {
-                            sites.add(k to flagsReg)
-                        }
-                    }
-                }
-                for ((idx, flagsReg) in sites.sortedByDescending { it.first }) {
-                    m.addInstructions(
-                        idx,
-                        """
-                        invoke-static {v$flagsReg}, $HOOKS_CLASS->filterWindowFlags(I)I
-                        move-result v$flagsReg
-                        """.trimIndent(),
-                    )
-                }
-            }
-        }
     }
 }

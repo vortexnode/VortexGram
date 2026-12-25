@@ -994,18 +994,6 @@ public class VortexGramSettingsActivity extends Activity {
         privCard.addView(VortexGramOneUi.createDivider(this));
         privCard.addView(VortexGramOneUi.createSwitchRow(
             this,
-            VortexGramLocales.t(this, "disable_screenshot_notice"),
-            VortexGramLocales.t(this, "disable_screenshot_notice_sub"),
-            VortexGramPrefs.isDisableScreenshotNotification(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY),
-            checked -> {
-                VortexGramPrefs.setDisableScreenshotNotification(this, checked);
-                VortexGramLogManager.i(this, "disable_screenshot_notice=" + checked);
-            }
-        ));
-        privCard.addView(VortexGramOneUi.createDivider(this));
-        privCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
             VortexGramLocales.t(this, "clean_url_trackers"),
             VortexGramLocales.t(this, "clean_url_trackers_sub"),
             VortexGramPrefs.isCleanUrlTrackers(this),
@@ -1039,19 +1027,48 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "confirm_before_call=" + checked);
             }
         ));
-        privCard.addView(VortexGramOneUi.createDivider(this));
-        privCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
-            VortexGramLocales.t(this, "allow_screenshots"),
-            VortexGramLocales.t(this, "allow_screenshots_sub"),
-            VortexGramPrefs.isAllowScreenshotsEnabled(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY),
-            checked -> {
-                VortexGramPrefs.setAllowScreenshotsEnabled(this, checked);
-                VortexGramLogManager.i(this, "allow_screenshots=" + checked);
-            }
-        ));
         body.addView(privCard);
+
+        if (VortexGramHooks.isRestrictionsPatched()) {
+            body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "group_restrictions_bypass")));
+            LinearLayout restCard = VortexGramOneUi.createCard(this);
+            restCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "bypass_restrictions"),
+                VortexGramLocales.t(this, "bypass_restrictions_sub"),
+                VortexGramPrefs.isBypassRestrictions(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_RESTRICTIONS_PATCH),
+                checked -> {
+                    VortexGramPrefs.setBypassRestrictions(this, checked);
+                    VortexGramLogManager.i(this, "bypass_restrictions=" + checked);
+                }
+            ));
+            restCard.addView(VortexGramOneUi.createDivider(this));
+            restCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "allow_screenshots"),
+                VortexGramLocales.t(this, "allow_screenshots_sub"),
+                VortexGramPrefs.isAllowScreenshotsEnabled(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY),
+                checked -> {
+                    VortexGramPrefs.setAllowScreenshotsEnabled(this, checked);
+                    VortexGramLogManager.i(this, "allow_screenshots=" + checked);
+                }
+            ));
+            restCard.addView(VortexGramOneUi.createDivider(this));
+            restCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "disable_screenshot_notice"),
+                VortexGramLocales.t(this, "disable_screenshot_notice_sub"),
+                VortexGramPrefs.isDisableScreenshotNotification(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY),
+                checked -> {
+                    VortexGramPrefs.setDisableScreenshotNotification(this, checked);
+                    VortexGramLogManager.i(this, "disable_screenshot_notice=" + checked);
+                }
+            ));
+            body.addView(restCard);
+        }
         return wrapScroll(body);
     }
 
@@ -1171,11 +1188,9 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_stories"), "stories истории" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_upsells"), "premium stars gifts промо звезды подарки" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_phone_number"), "phone number hide номер телефона скрыть" },
-            { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_screenshot_notice"), "screenshot notification anti скриншот уведомление" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "clean_url_trackers"), "utm url link tracker fbclid gclid ссылки трекеры очистка" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "open_links_external"), "external browser links url внешний браузер ссылки" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "confirm_before_call"), "confirm call audio video звонок подтверждение" },
-            { PAGE_PRIVACY, VortexGramLocales.t(this, "allow_screenshots"), "screenshots flag secure screen record protected скриншоты запись экрана запрет" },
             { PAGE_UPDATES_LOGIN, VortexGramLocales.t(this, "disable_updates"), "update telegram.org обновления" },
             { PAGE_UPDATES_LOGIN, VortexGramLocales.t(this, "in_app_codes"), "login passkey sms code вход коды" },
             { PAGE_LOGS, VortexGramLocales.t(this, "verbose_log"), "debug log battery логи батарея" },
@@ -1184,7 +1199,21 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_LOGS, VortexGramLocales.t(this, "log_crash"), "crash error сбой ошибка" },
         };
 
-        for (final String[] it : items) {
+        if (VortexGramHooks.isRestrictionsPatched()) {
+            String[][] restItems = new String[][] {
+                { PAGE_PRIVACY, VortexGramLocales.t(this, "bypass_restrictions"), "bypass restrictions noforwards copy save forward channel обход ограничений копирование сохранение пересылка каналы" },
+                { PAGE_PRIVACY, VortexGramLocales.t(this, "allow_screenshots"), "screenshots flag secure screen record protected скриншоты запись экрана запрет" },
+                { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_screenshot_notice"), "screenshot notification anti скриншот уведомление" },
+            };
+            for (final String[] it : restItems) {
+                if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
+                    if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
+                    card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));
+                    count++;
+                }
+            }
+        }
+                for (final String[] it : items) {
             if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
                 if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
                 card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));

@@ -83,6 +83,7 @@ public final class VortexGramLogManager {
     private static volatile boolean allowScreenshotsLogged = false;
     private static volatile boolean quickSaveRenderedLogged = false;
     private static volatile boolean peerIdLogged = false;
+    private static volatile boolean bypassRestrictionsLogged = false;
     private static volatile long lastAutoDlDebugMs = 0L;
 
     private VortexGramLogManager() {}
@@ -369,6 +370,13 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordBypassRestrictionsActive(Context ctx) {
+        if (!bypassRestrictionsLogged) {
+            bypassRestrictionsLogged = true;
+            i(ctx, "Bypass channel/chat restrictions (noforwards) hook active");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -402,6 +410,7 @@ public final class VortexGramLogManager {
             + " | quick_save=" + VortexGramPrefs.isQuickSaveButtonEnabled(ctx)
             + " | allow_screenshots=" + VortexGramPrefs.isAllowScreenshotsEnabled(ctx)
             + " | show_peer_id=" + VortexGramPrefs.isShowPeerId(ctx)
+            + " | bypass_restrictions=" + VortexGramPrefs.isBypassRestrictions(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

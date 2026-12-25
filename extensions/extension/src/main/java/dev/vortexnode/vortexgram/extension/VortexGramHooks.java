@@ -563,6 +563,26 @@ public final class VortexGramHooks {
         return localPremiumPatched;
     }
 
+    private static volatile boolean restrictionsPatched = false;
+
+    public static void markRestrictionsPatched() {
+        restrictionsPatched = true;
+    }
+
+    public static boolean isRestrictionsPatched() {
+        return restrictionsPatched;
+    }
+
+    public static boolean shouldBypassRestrictions() {
+        Context ctx = appContext;
+        if (ctx == null) return false;
+        boolean enabled = VortexGramPrefs.isBypassRestrictions(ctx);
+        if (enabled) {
+            VortexGramLogManager.recordBypassRestrictionsActive(ctx);
+        }
+        return enabled;
+    }
+
     public static boolean isLocalPremiumEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
