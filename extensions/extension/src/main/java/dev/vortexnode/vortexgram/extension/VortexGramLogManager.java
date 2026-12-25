@@ -5,12 +5,19 @@ import android.app.Application;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Debug;
 import android.os.Environment;
+import android.os.PowerManager;
+import android.os.Process;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Log;
@@ -87,18 +94,126 @@ public final class VortexGramLogManager {
     private static volatile boolean defaultVideoQualityLogged = false;
     private static volatile long lastAutoDlDebugMs = 0L;
 
+    // Power, process starts, push transport, and anomaly telemetry
+    private static final String TELEMETRY_PREFS = "vortexgram_telemetry";
+    private static volatile boolean screenMonitorInstalled = false;
+    private static volatile boolean screenOn = true;
+    private static volatile int processStartCount = 1;
+    private static volatile long prevStartGapSec = -1L;
+    private static volatile long lastCpuTimeMs = 0L;
+    private static volatile long lastCpuCheckElapsedMs = 0L;
+    private static final AtomicInteger screenOnCount = new AtomicInteger(0);
+    private static final AtomicInteger screenOffCount = new AtomicInteger(0);
+    private static final AtomicInteger pushRegCount = new AtomicInteger(0);
+    private static final AtomicInteger fcmPushCount = new AtomicInteger(0);
+    private static final AtomicInteger hcmPushCount = new AtomicInteger(0);
+    private static final AtomicInteger nativeServiceStarts = new AtomicInteger(0);
+    private static final AtomicInteger nativeServiceDestroys = new AtomicInteger(0);
+    private static final AtomicInteger keepAliveWakeups = new AtomicInteger(0);
+    private static final AtomicInteger warningCount = new AtomicInteger(0);
+    private static final AtomicInteger errorCount = new AtomicInteger(0);
+    private static final AtomicInteger anomalyCount = new AtomicInteger(0);
+    private static volatile String lastPushTransport = "none";
+    private static volatile String lastPushTokenStatus = "pending";
+    private static volatile long lastPushLatencyMs = -1L;
+
     private VortexGramLogManager() {}
 
     public static void init(Context ctx) {
         if (ctx == null) return;
         Context app = ctx.getApplicationContext();
         processStartElapsed = SystemClock.elapsedRealtime();
+        lastCpuTimeMs = Process.getElapsedCpuTime();
+        lastCpuCheckElapsedMs = processStartElapsed;
+        recordProcessColdStart(app);
         installCrashHandler(app);
         installLifecycleMonitor(app);
-        i(app, "=== VortexGram startup ===");
+        installScreenMonitor(app);
+        i(app, "=== VortexGram startup (cold_start #" + processStartCount
+            + (prevStartGapSec >= 0 ? ", prev_start=" + prevStartGapSec + "s ago" : ", first_recorded") + ") ===");
         i(app, buildDeviceHeader(app));
+        i(app, buildPushConfigSnapshot(app));
         i(app, buildPrefsSnapshot(app));
         i(app, buildTelemetrySnapshot(app));
+    }
+
+    private static void recordProcessColdStart(Context app) {
+        try {
+            SharedPreferences sp = app.getSharedPreferences(TELEMETRY_PREFS, Context.MODE_PRIVATE);
+            int prev = sp.getInt("process_starts", 0);
+            long prevWall = sp.getLong("last_start_wall_ms", 0L);
+            long nowWall = System.currentTimeMillis();
+            processStartCount = prev + 1;
+            if (prevWall > 0L && nowWall >= prevWall) {
+                prevStartGapSec = (nowWall - prevWall) / 1000L;
+            } else {
+                prevStartGapSec = -1L;
+            }
+            sp.edit()
+                .putInt("process_starts", processStartCount)
+                .putLong("last_start_wall_ms", nowWall)
+                .apply();
+        } catch (Throwable ignored) {}
+    }
+
+    private static String buildPushConfigSnapshot(Context app) {
+        boolean tgPushService = true;
+        boolean tgPushConnection = true;
+        try {
+            SharedPreferences tgSp = app.getSharedPreferences("mainconfig", Context.MODE_PRIVATE);
+            tgPushService = tgSp.getBoolean("pushService", true);
+            tgPushConnection = tgSp.getBoolean("pushConnection", true);
+        } catch (Throwable ignored) {}
+        boolean ignoreOpt = false;
+        boolean powerSave = false;
+        try {
+            PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                powerSave = pm.isPowerSaveMode();
+                if (Build.VERSION.SDK_INT >= 23) {
+                    ignoreOpt = pm.isIgnoringBatteryOptimizations(app.getPackageName());
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "PushConfig: tg_pushService=" + tgPushService
+            + " | tg_pushConnection=" + tgPushConnection
+            + " | ignore_battery_opt=" + ignoreOpt
+            + " | power_save=" + powerSave;
+    }
+
+    private static void installScreenMonitor(final Context app) {
+        if (screenMonitorInstalled) return;
+        screenMonitorInstalled = true;
+        try {
+            PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                screenOn = pm.isInteractive();
+            }
+            BroadcastReceiver rx = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent == null) return;
+                    String action = intent.getAction();
+                    if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                        screenOn = true;
+                        int n = screenOnCount.incrementAndGet();
+                        d(app, "Screen -> ON (count=" + n + ")");
+                    } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                        screenOn = false;
+                        int n = screenOffCount.incrementAndGet();
+                        d(app, "Screen -> OFF (count=" + n + ") | " + buildTelemetrySnapshot(app));
+                    }
+                }
+            };
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            if (Build.VERSION.SDK_INT >= 33) {
+                app.registerReceiver(rx, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                app.registerReceiver(rx, filter);
+            }
+        } catch (Throwable ignored) {}
     }
 
     public static void recordAdBlocked(String source) {
@@ -475,18 +590,75 @@ public final class VortexGramLogManager {
         Runtime rt = Runtime.getRuntime();
         long usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L);
         long maxMb = rt.maxMemory() / (1024L * 1024L);
-        long uptimeSec = Math.max(0L, (SystemClock.elapsedRealtime() - processStartElapsed) / 1000L);
+        long nativeMb = Debug.getNativeHeapAllocatedSize() / (1024L * 1024L);
+        long pssMb = -1L;
+        try {
+            Debug.MemoryInfo mi = new Debug.MemoryInfo();
+            Debug.getMemoryInfo(mi);
+            pssMb = mi.getTotalPss() / 1024L;
+        } catch (Throwable ignored) {}
+
+        long nowElapsed = SystemClock.elapsedRealtime();
+        long uptimeMs = Math.max(1L, nowElapsed - processStartElapsed);
+        long uptimeSec = uptimeMs / 1000L;
         long fgSec = totalForegroundMs;
         if (foregroundStartElapsed > 0L) {
-            fgSec += Math.max(0L, SystemClock.elapsedRealtime() - foregroundStartElapsed);
+            fgSec += Math.max(0L, nowElapsed - foregroundStartElapsed);
         }
         fgSec /= 1000L;
+        long bgSec = Math.max(0L, uptimeSec - fgSec);
+
+        long cpuTotalMs = Process.getElapsedCpuTime();
+        long cpuPct = (cpuTotalMs * 100L) / uptimeMs;
+        long deltaElapsed = nowElapsed - lastCpuCheckElapsedMs;
+        long deltaCpu = Math.max(0L, cpuTotalMs - lastCpuTimeMs);
+        if (deltaElapsed >= 10000L) {
+            long intervalPct = (deltaCpu * 100L) / deltaElapsed;
+            if (startedActivities == 0 && intervalPct >= 15L) {
+                recordAnomaly(ctx, "High background CPU: " + intervalPct + "% (" + deltaCpu + "ms in " + (deltaElapsed / 1000L) + "s)");
+            }
+            lastCpuTimeMs = cpuTotalMs;
+            lastCpuCheckElapsedMs = nowElapsed;
+        }
+        if (maxMb > 0L && (usedMb * 100L / maxMb) >= 85L) {
+            recordAnomaly(ctx, "High Java heap: " + usedMb + "/" + maxMb + "MB");
+        } else if (pssMb >= 500L) {
+            recordAnomaly(ctx, "High total PSS memory: " + pssMb + "MB");
+        }
+
+        String batteryStr = "n/a";
+        if (ctx != null) {
+            try {
+                Intent bat = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                if (bat != null) {
+                    int lvl = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                    int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                    int pct = (lvl >= 0 && scale > 0) ? (lvl * 100 / scale) : -1;
+                    int plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+                    String plugStr = plugged == BatteryManager.BATTERY_PLUGGED_AC ? "ac"
+                        : plugged == BatteryManager.BATTERY_PLUGGED_USB ? "usb"
+                        : plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS ? "wireless" : "bat";
+                    int tempTenths = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+                    String tempStr = tempTenths > 0 ? String.format(Locale.US, "%.1fC", tempTenths / 10.0f) : "?C";
+                    batteryStr = pct + "%(" + plugStr + "," + tempStr + ")";
+                }
+            } catch (Throwable ignored) {}
+        }
+
         int threads = Thread.activeCount();
-        return "Telemetry: uptime=" + uptimeSec + "s"
-            + " | fg=" + fgSec + "s"
-            + " | transitions(fg/bg)=" + fgTransitions.get() + "/" + bgTransitions.get()
-            + " | ram=" + usedMb + "/" + maxMb + "MB"
+        return "Telemetry: starts=" + processStartCount
+            + " | uptime=" + uptimeSec + "s(fg=" + fgSec + "s,bg=" + bgSec + "s)"
+            + " | fg/bg=" + fgTransitions.get() + "/" + bgTransitions.get()
+            + " | scr=" + (screenOn ? "ON" : "OFF") + "(" + screenOnCount.get() + "/" + screenOffCount.get() + ")"
+            + " | cpu=" + cpuTotalMs + "ms(" + cpuPct + "%)"
+            + " | bat=" + batteryStr
+            + " | ram(java/native/pss)=" + usedMb + "/" + maxMb + "MB/" + nativeMb + "MB/" + (pssMb >= 0 ? pssMb + "MB" : "n/a")
             + " | threads=" + threads
+            + " | push(mode=" + lastPushTransport + ",token=" + lastPushTokenStatus
+            + ",fcm/hcm=" + fcmPushCount.get() + "/" + hcmPushCount.get()
+            + ",nativeSvc=" + nativeServiceStarts.get() + "/" + nativeServiceDestroys.get()
+            + ",keepAlive=" + keepAliveWakeups.get() + ")"
+            + " | health(W/E/A)=" + warningCount.get() + "/" + errorCount.get() + "/" + anomalyCount.get()
             + " | blocked(ads/analytics/updates/upsells/stories)="
             + adsBlocked.get() + "/" + analyticsBlocked.get() + "/" + updatesBlocked.get() + "/" + upsellsBlocked.get() + "/" + storiesHidden.get();
     }
@@ -555,11 +727,19 @@ public final class VortexGramLogManager {
     }
 
     public static void w(Context ctx, String msg) {
+        warningCount.incrementAndGet();
         Log.w(TAG, msg);
         appendRaw(ctx, "W", msg);
     }
 
+    public static void recordAnomaly(Context ctx, String msg) {
+        int n = anomalyCount.incrementAndGet();
+        Log.w(TAG, "[ANOMALY #" + n + "] " + msg);
+        appendRaw(ctx, "ANOMALY", "#" + n + " " + msg);
+    }
+
     public static void e(Context ctx, String msg, Throwable t) {
+        errorCount.incrementAndGet();
         Log.e(TAG, msg, t);
         String full = msg;
         if (t != null) {
@@ -718,5 +898,60 @@ public final class VortexGramLogManager {
     public static void recordAntiDeleteBlocked(Context ctx, long channelKey, int count) {
         if (ctx == null || count <= 0) return;
         i(ctx, "Anti-Delete kept " + count + " message(s) (channelKey=" + channelKey + ")");
+    }
+
+    public static void recordPushRegistration(int pushType, String token) {
+        Context ctx = VortexGramPrefs.getAppContext();
+        String typeName = pushType == 2 ? "FCM" : (pushType == 13 ? "HCM" : ("type=" + pushType));
+        lastPushTransport = typeName;
+        int n = pushRegCount.incrementAndGet();
+        if (token == null || token.trim().isEmpty()) {
+            lastPushTokenStatus = "EMPTY";
+            recordAnomaly(ctx, "Push registration returned EMPTY token (" + typeName + ", attempt=" + n + ") -> Telegram will rely on built-in NotificationsService");
+        } else {
+            lastPushTokenStatus = "ok(" + token.length() + ")";
+            i(ctx, "Push registered (" + typeName + ", token_len=" + token.length() + ", total_regs=" + n + ")");
+        }
+    }
+
+    public static void recordPushReceived(int pushType, long sentTimeMs) {
+        Context ctx = VortexGramPrefs.getAppContext();
+        String typeName = pushType == 2 ? "FCM" : "HCM";
+        int total = (pushType == 2) ? fcmPushCount.incrementAndGet() : hcmPushCount.incrementAndGet();
+        long latency = (sentTimeMs > 0L) ? Math.max(0L, System.currentTimeMillis() - sentTimeMs) : -1L;
+        lastPushLatencyMs = latency;
+        if (total <= 10 || total % 10 == 0) {
+            i(ctx, "Push received via " + typeName + " (total=" + total
+                + (latency >= 0L ? ", latency=" + latency + "ms" : "") + ")");
+        }
+    }
+
+    public static void recordNativePushServiceEvent(boolean created) {
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (created) {
+            int n = nativeServiceStarts.incrementAndGet();
+            i(ctx, "Built-in NotificationsService started (count=" + n + ", pushToken=" + lastPushTokenStatus + ")");
+        } else {
+            int n = nativeServiceDestroys.incrementAndGet();
+            d(ctx, "Built-in NotificationsService destroyed/restarting (count=" + n + ")");
+            if (n == 3 || (n > 3 && n % 5 == 0)) {
+                recordAnomaly(ctx, "Built-in NotificationsService restarted " + n + " times in one session");
+            }
+        }
+    }
+
+    public static void recordKeepAliveWakeup() {
+        Context ctx = VortexGramPrefs.getAppContext();
+        int n = keepAliveWakeups.incrementAndGet();
+        if (n <= 5 || n % 10 == 0) {
+            d(ctx, "KeepAliveJob background wakeup (count=" + n + ")");
+        }
+    }
+
+    public static void recordPasskeyError(Object errorObj) {
+        Context ctx = VortexGramPrefs.getAppContext();
+        String cls = errorObj != null ? errorObj.getClass().getName() : "null";
+        String msg = errorObj != null ? String.valueOf(errorObj) : "null";
+        recordAnomaly(ctx, "Passkey login failed: " + cls + " -> " + msg);
     }
 }

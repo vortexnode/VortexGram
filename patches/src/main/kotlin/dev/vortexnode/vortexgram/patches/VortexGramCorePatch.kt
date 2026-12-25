@@ -2576,5 +2576,100 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
+        // 36. Telemetry hooks: Push transport (FCM vs native NotificationsService), KeepAliveJob wakeups, Passkey diagnostics
+        val pushCtrlDef = classDefByOrNull("Lorg/telegram/messenger/PushListenerController;")
+        if (pushCtrlDef != null) {
+            val mPushCtrl = mutableClassDefBy(pushCtrlDef)
+            mPushCtrl.methods.firstOrNull {
+                it.name == "sendRegistrationToServer" &&
+                    it.parameters.size == 2 &&
+                    it.parameters[0].type == "I" &&
+                    it.parameters[1].type == "Ljava/lang/String;" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                "invoke-static {p0, p1}, $HOOKS_CLASS->onPushRegistration(ILjava/lang/String;)V",
+            )
+            mPushCtrl.methods.firstOrNull {
+                it.name == "processRemoteMessage" &&
+                    it.parameters.size == 3 &&
+                    it.parameters[0].type == "I" &&
+                    it.parameters[1].type == "Ljava/lang/String;" &&
+                    it.parameters[2].type == "J" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                "invoke-static {p0, p2, p3}, $HOOKS_CLASS->onPushReceived(IJ)V",
+            )
+        }
+
+        val notifSvcDef = classDefByOrNull("Lorg/telegram/messenger/NotificationsService;")
+        if (notifSvcDef != null) {
+            val mNotifSvc = mutableClassDefBy(notifSvcDef)
+            mNotifSvc.methods.firstOrNull {
+                it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                "invoke-static {}, $HOOKS_CLASS->onNativeNotificationsServiceCreate()V",
+            )
+            mNotifSvc.methods.firstOrNull {
+                it.name == "onDestroy" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                "invoke-static {}, $HOOKS_CLASS->onNativeNotificationsServiceDestroy()V",
+            )
+        }
+
+        val keepAliveDef = classDefByOrNull("Lorg/telegram/messenger/KeepAliveJob;")
+        if (keepAliveDef != null) {
+            val mKeepAlive = mutableClassDefBy(keepAliveDef)
+            mKeepAlive.methods.firstOrNull {
+                it.name == "onHandleWork" &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Landroid/content/Intent;" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                "invoke-static {}, $HOOKS_CLASS->onKeepAliveWakeup()V",
+            )
+        }
+
+        // Passkey login error diagnostic hook (R8-resilient fingerprint on CredentialManager callback)
+        var passkeyCbType: String? = null
+        var passkeyErrMethod: String? = null
+        classDefForEach { cls ->
+            if (passkeyCbType != null) return@classDefForEach
+            val hasAuthJson = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string ==
+                        "androidx.credentials.BUNDLE_KEY_AUTHENTICATION_RESPONSE_JSON"
+                } == true
+            }
+            if (!hasAuthJson) return@classDefForEach
+            val errM = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Ljava/lang/Object;" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "CANCELLED"
+                    } == true
+            }
+            if (errM != null) {
+                passkeyCbType = cls.type
+                passkeyErrMethod = errM.name
+            }
+        }
+        if (passkeyCbType != null && passkeyErrMethod != null) {
+            mutableClassDefBy(passkeyCbType!!).methods.firstOrNull {
+                it.name == passkeyErrMethod &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Ljava/lang/Object;" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                "invoke-static {p1}, $HOOKS_CLASS->onPasskeyError(Ljava/lang/Object;)V",
+            )
+        }
+
     }
 }

@@ -2610,4 +2610,40 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) {}
         return timeStr;
     }
+
+    public static void onPushRegistration(int pushType, String token) {
+        try {
+            VortexGramLogManager.recordPushRegistration(pushType, token);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void onPushReceived(int pushType, long sentTime) {
+        try {
+            VortexGramLogManager.recordPushReceived(pushType, sentTime);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void onNativeNotificationsServiceCreate() {
+        try {
+            VortexGramLogManager.recordNativePushServiceEvent(true);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void onNativeNotificationsServiceDestroy() {
+        try {
+            VortexGramLogManager.recordNativePushServiceEvent(false);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void onKeepAliveWakeup() {
+        try {
+            VortexGramLogManager.recordKeepAliveWakeup();
+        } catch (Throwable ignored) {}
+    }
+
+    public static void onPasskeyError(Object errorObj) {
+        try {
+            VortexGramLogManager.recordPasskeyError(errorObj);
+        } catch (Throwable ignored) {}
+    }
 }

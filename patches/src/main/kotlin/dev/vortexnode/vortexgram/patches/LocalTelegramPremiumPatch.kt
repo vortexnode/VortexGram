@@ -119,12 +119,17 @@ val localTelegramPremiumPatch = bytecodePatch(
         if (translateCtrlType != null) {
             val mTranslateCtrl = mutableClassDefBy(translateCtrlType!!)
 
-            // (a) Stage batch size 20 -> 6 in pushToTranslate / pushPollToTranslate (anchored by 0x61a8 = 25000 chars)
+            // (a) Stage batch size 20 -> 3 and char cap 25000 (0x61a8) -> 4000 (0xfa0)
+            //     so the first visible screen of a newly opened channel translates quickly in light packets.
             for (m in mTranslateCtrl.methods) {
                 val insns = m.implementation?.instructions?.toList() ?: continue
                 for (i in insns.indices) {
                     val lit = insns[i] as? WideLiteralInstruction ?: continue
-                    if (lit.wideLiteral == 0x61a8L) {
+                    if (lit.wideLiteral == 0x61a8L &&
+                        (lit.opcode == Opcode.CONST_16 || lit.opcode == Opcode.CONST)
+                    ) {
+                        val charReg = (lit as OneRegisterInstruction).registerA
+                        m.replaceInstruction(i, "const/16 v$charReg, 0xfa0")
                         val end = minOf(insns.size - 1, i + 15)
                         for (j in (i + 1)..end) {
                             val batchInsn = insns[j]
@@ -133,7 +138,7 @@ val localTelegramPremiumPatch = bytecodePatch(
                                 (batchInsn.opcode == Opcode.CONST_16 || batchInsn.opcode == Opcode.CONST)
                             ) {
                                 val reg = (batchInsn as OneRegisterInstruction).registerA
-                                m.replaceInstruction(j, "const/16 v$reg, 0x6")
+                                m.replaceInstruction(j, "const/16 v$reg, 0x3")
                                 break
                             }
                         }
