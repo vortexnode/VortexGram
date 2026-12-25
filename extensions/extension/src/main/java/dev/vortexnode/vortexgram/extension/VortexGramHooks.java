@@ -2507,4 +2507,107 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
     }
+
+    public static boolean shouldTranslateOwnMessages() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return false;
+            return VortexGramPrefs.isTranslateOwnMessages(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isAntiDeleteEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return false;
+            return VortexGramPrefs.isAntiDeleteMessages(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static java.util.ArrayList<Integer> filterDeletedMessages(java.util.ArrayList<Integer> messages) {
+        if (messages == null || messages.isEmpty()) return messages;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return messages;
+            VortexGramPrefs.recordDeletedMessages(ctx, 0L, messages);
+            VortexGramLogManager.recordAntiDeleteBlocked(ctx, 0L, messages.size());
+            return new java.util.ArrayList<>();
+        } catch (Throwable ignored) {
+            return messages;
+        }
+    }
+
+    public static java.util.ArrayList<Integer> filterDeletedChannelMessages(long negChannelId, java.util.ArrayList<Integer> messages) {
+        if (messages == null || messages.isEmpty()) return messages;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return messages;
+            VortexGramPrefs.recordDeletedMessages(ctx, negChannelId, messages);
+            VortexGramLogManager.recordAntiDeleteBlocked(ctx, negChannelId, messages.size());
+            return new java.util.ArrayList<>();
+        } catch (Throwable ignored) {
+            return messages;
+        }
+    }
+
+    private static volatile Field antiDelMsgOwnerField;
+    private static volatile Field antiDelMsgIdField;
+    private static volatile Field antiDelPeerIdField;
+    private static volatile Field antiDelPeerChanField;
+
+    public static String decorateDeletedTimeString(Object msgObj, String timeStr) {
+        if (msgObj == null || timeStr == null || timeStr.isEmpty()) return timeStr;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return timeStr;
+
+            Field mf = antiDelMsgOwnerField;
+            if (mf == null) {
+                for (Field f : msgObj.getClass().getFields()) {
+                    if ("org.telegram.tgnet.TLRPC$Message".equals(f.getType().getName())) {
+                        f.setAccessible(true);
+                        mf = f;
+                        antiDelMsgOwnerField = f;
+                        break;
+                    }
+                }
+            }
+            if (mf == null) return timeStr;
+            Object tlMsg = mf.get(msgObj);
+            if (tlMsg == null) return timeStr;
+
+            Field idF = antiDelMsgIdField;
+            Field peerF = antiDelPeerIdField;
+            if (idF == null || peerF == null) {
+                Class<?> msgCls = tlMsg.getClass();
+                idF = msgCls.getField("id");
+                peerF = msgCls.getField("peer_id");
+                antiDelMsgIdField = idF;
+                antiDelPeerIdField = peerF;
+            }
+            int msgId = idF.getInt(tlMsg);
+            long chanKey = 0L;
+            Object peerObj = peerF.get(tlMsg);
+            if (peerObj != null) {
+                Field cf = antiDelPeerChanField;
+                if (cf == null) {
+                    cf = peerObj.getClass().getField("channel_id");
+                    antiDelPeerChanField = cf;
+                }
+                long cid = cf.getLong(peerObj);
+                if (cid != 0L) chanKey = -cid;
+            }
+            if (VortexGramPrefs.isMessageDeleted(ctx, chanKey, msgId)) {
+                String mark = VortexGramLocales.t(ctx, "deleted_mark");
+                if (mark != null && !mark.isEmpty() && !timeStr.startsWith(mark)) {
+                    return mark + " " + timeStr;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return timeStr;
+    }
 }

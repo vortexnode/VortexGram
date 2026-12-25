@@ -9,16 +9,16 @@
     },
     {
       "name": "Local Telegram Premium",
-      "description": "Unlocks client-side Telegram Premium features (whole-chat native auto-translation respecting language exclusions, Premium app icons, and local UI options). Enabled by default when patching, while the switch starts OFF and must be enabled manually in VortexGram Settings. Server-side features (4 GB uploads, voice transcription, public badge, >10 folders) remain enforced by Telegram servers."
+      "description": "Unlocks client-side Telegram Premium features (native top channel/chat translation bar with fast staged batching, optional translation of own outgoing messages, Premium app icons, and local UI options). Enabled by default when patching, while toggles start OFF and must be enabled manually in VortexGram Settings. Server-side features (4 GB uploads, voice transcription, public badge, >10 folders) remain enforced by Telegram servers."
     },
     {
       "name": "Restrictions & Anti-Delete",
-      "description": "Bypasses channel and group content restrictions (copy, save media, forward), allows screenshots everywhere (strips FLAG_SECURE), and disables screenshot notifications. Enabled by default when patching; individual toggles start OFF in VortexGram Settings."
+      "description": "Bypasses channel and group content restrictions (copy, save media, forward), allows screenshots everywhere (strips FLAG_SECURE), disables screenshot notifications, and keeps deleted messages with a localized deleted mark. Enabled by default when patching; individual toggles start OFF in VortexGram Settings."
     },
     {
       "name": "Change package and app name",
       "description": "Enabled by default (dev.vortexnode.gram / VortexGram): changes the package name, app display name, permissions, provider authorities, and internal references so VortexGram can be installed alongside official Telegram."
     }
   ],
-  "version": "0.1.0-test23b"
+  "version": "0.1.0-test26"
 }

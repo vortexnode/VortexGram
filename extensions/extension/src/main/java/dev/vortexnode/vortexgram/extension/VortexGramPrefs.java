@@ -49,6 +49,9 @@ public final class VortexGramPrefs {
     public static final String KEY_ALLOW_SCREENSHOTS = "vg_allow_screenshots";
     public static final String KEY_SHOW_PEER_ID = "vg_show_peer_id";
     public static final String KEY_BYPASS_RESTRICTIONS = "vg_bypass_restrictions";
+    public static final String KEY_TRANSLATE_OWN_MESSAGES = "vg_translate_own_messages";
+    public static final String KEY_ANTI_DELETE_MESSAGES = "vg_anti_delete_messages";
+    private static final String KEY_DELETED_MESSAGES_STORE = "vg_deleted_messages_v1";
     public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
     public static final String VIDEO_QUALITY_BEST = "best";
     public static final String VIDEO_QUALITY_AUTO = "auto";
@@ -89,6 +92,8 @@ public final class VortexGramPrefs {
     public static final String FEATURE_WAVE2_B6_APPEARANCE = "feat_wave2_b6_appearance_022";
     public static final String FEATURE_RESTRICTIONS_PATCH = "feat_restrictions_patch_023";
     public static final String FEATURE_VIDEO_QUALITY = "feat_video_quality_024";
+    public static final String FEATURE_TRANSLATE_OWN = "feat_translate_own_026";
+    public static final String FEATURE_ANTI_DELETE = "feat_anti_delete_026";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -116,7 +121,9 @@ public final class VortexGramPrefs {
         FEATURE_WAVE2_B5_PRIVACY,
         FEATURE_WAVE2_B6_APPEARANCE,
         FEATURE_RESTRICTIONS_PATCH,
-        FEATURE_VIDEO_QUALITY
+        FEATURE_VIDEO_QUALITY,
+        FEATURE_TRANSLATE_OWN,
+        FEATURE_ANTI_DELETE
     };
 
     private static volatile Context appContext;
@@ -443,6 +450,76 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_BYPASS_RESTRICTIONS, v).apply();
     }
 
+    public static boolean isTranslateOwnMessages(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_TRANSLATE_OWN_MESSAGES, false);
+    }
+
+    public static void setTranslateOwnMessages(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_TRANSLATE_OWN_MESSAGES, v).apply();
+    }
+
+    public static boolean isAntiDeleteMessages(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ANTI_DELETE_MESSAGES, false);
+    }
+
+    public static void setAntiDeleteMessages(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_ANTI_DELETE_MESSAGES, v).apply();
+    }
+
+    private static final Object DELETED_LOCK = new Object();
+    private static java.util.LinkedHashSet<String> deletedCache;
+
+    private static java.util.LinkedHashSet<String> ensureDeletedCache(Context ctx) {
+        if (deletedCache != null) return deletedCache;
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        try {
+            String raw = prefs(ctx).getString(KEY_DELETED_MESSAGES_STORE, "");
+            if (raw != null && !raw.isEmpty()) {
+                String[] parts = raw.split(";");
+                for (String p : parts) {
+                    if (p != null && !p.isEmpty()) set.add(p);
+                }
+            }
+        } catch (Throwable ignored) {}
+        deletedCache = set;
+        return deletedCache;
+    }
+
+    public static void recordDeletedMessages(Context ctx, long channelKey, java.util.List<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        synchronized (DELETED_LOCK) {
+            java.util.LinkedHashSet<String> set = ensureDeletedCache(ctx);
+            boolean changed = false;
+            for (Integer id : ids) {
+                if (id == null) continue;
+                String key = channelKey + ":" + id;
+                if (set.add(key)) changed = true;
+            }
+            if (!changed) return;
+            while (set.size() > 2000) {
+                java.util.Iterator<String> it = set.iterator();
+                if (it.hasNext()) {
+                    it.next();
+                    it.remove();
+                } else {
+                    break;
+                }
+            }
+            StringBuilder sb = new StringBuilder(set.size() * 14);
+            for (String k : set) {
+                if (sb.length() > 0) sb.append(';');
+                sb.append(k);
+            }
+            prefs(ctx).edit().putString(KEY_DELETED_MESSAGES_STORE, sb.toString()).apply();
+        }
+    }
+
+    public static boolean isMessageDeleted(Context ctx, long channelKey, int msgId) {
+        synchronized (DELETED_LOCK) {
+            return ensureDeletedCache(ctx).contains(channelKey + ":" + msgId);
+        }
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -508,7 +585,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test25";
+        cachedVersion = "0.1.0-test26";
         return cachedVersion;
     }
 

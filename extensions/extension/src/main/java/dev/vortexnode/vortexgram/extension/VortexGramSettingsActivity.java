@@ -409,7 +409,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B6_APPEARANCE)
-                || (VortexGramHooks.isLocalPremiumPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM)),
+                || (VortexGramHooks.isLocalPremiumPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_TRANSLATE_OWN))),
             v -> showPage(PAGE_APPEARANCE, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -447,7 +447,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_ERGONOMICS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY)
+                || (VortexGramHooks.isRestrictionsPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_RESTRICTIONS_PATCH) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ANTI_DELETE))),
             v -> showPage(PAGE_PRIVACY, true, false)
         ));
         body.addView(featuresCard);
@@ -554,6 +555,18 @@ public class VortexGramSettingsActivity extends Activity {
                     VortexGramPrefs.setLocalPremium(this, checked);
                     VortexGramLogManager.i(this, "local_premium=" + checked);
                     markRestartNeeded();
+                }
+            ));
+            visualCard.addView(VortexGramOneUi.createDivider(this));
+            visualCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "translate_own_messages"),
+                VortexGramLocales.t(this, "translate_own_messages_sub"),
+                VortexGramPrefs.isTranslateOwnMessages(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_TRANSLATE_OWN),
+                checked -> {
+                    VortexGramPrefs.setTranslateOwnMessages(this, checked);
+                    VortexGramLogManager.i(this, "translate_own_messages=" + checked);
                 }
             ));
         }
@@ -1183,6 +1196,18 @@ public class VortexGramSettingsActivity extends Activity {
             restCard.addView(VortexGramOneUi.createDivider(this));
             restCard.addView(VortexGramOneUi.createSwitchRow(
                 this,
+                VortexGramLocales.t(this, "anti_delete_messages"),
+                VortexGramLocales.t(this, "anti_delete_messages_sub"),
+                VortexGramPrefs.isAntiDeleteMessages(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ANTI_DELETE),
+                checked -> {
+                    VortexGramPrefs.setAntiDeleteMessages(this, checked);
+                    VortexGramLogManager.i(this, "anti_delete_messages=" + checked);
+                }
+            ));
+            restCard.addView(VortexGramOneUi.createDivider(this));
+            restCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
                 VortexGramLocales.t(this, "allow_screenshots"),
                 VortexGramLocales.t(this, "allow_screenshots_sub"),
                 VortexGramPrefs.isAllowScreenshotsEnabled(this),
@@ -1301,6 +1326,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_peer_id"), "peer id user chat channel profile copy айди профиль копировать" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "local_premium"), "premium translate autotranslate icons премиум автоперевод иконки" },
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "translate_own_messages"), "translate own outgoing my messages перевод мои исходящие сообщения автоперевод" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "highlight_days"), "highlight dot days подсветка" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "mark_all_viewed"), "clear dots viewed просмотрено" },
             { PAGE_CHATS, VortexGramLocales.t(this, "auto_expand_quotes"), "quote quotes expand цитаты разворачивать" },
@@ -1340,6 +1366,7 @@ public class VortexGramSettingsActivity extends Activity {
         if (VortexGramHooks.isRestrictionsPatched()) {
             String[][] restItems = new String[][] {
                 { PAGE_PRIVACY, VortexGramLocales.t(this, "bypass_restrictions"), "bypass restrictions noforwards copy save forward channel обход ограничений копирование сохранение пересылка каналы" },
+                { PAGE_PRIVACY, VortexGramLocales.t(this, "anti_delete_messages"), "anti delete deleted messages history mark антиудаление удаленные сообщения пометка" },
                 { PAGE_PRIVACY, VortexGramLocales.t(this, "allow_screenshots"), "screenshots flag secure screen record protected скриншоты запись экрана запрет" },
                 { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_screenshot_notice"), "screenshot notification anti скриншот уведомление" },
             };

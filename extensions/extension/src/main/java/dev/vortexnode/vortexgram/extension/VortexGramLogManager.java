@@ -420,6 +420,8 @@ public final class VortexGramLogManager {
             + " | show_peer_id=" + VortexGramPrefs.isShowPeerId(ctx)
             + " | bypass_restrictions=" + VortexGramPrefs.isBypassRestrictions(ctx)
             + " | video_quality=" + VortexGramPrefs.getDefaultVideoQuality(ctx)
+            + " | translate_own=" + VortexGramPrefs.isTranslateOwnMessages(ctx)
+            + " | anti_delete=" + VortexGramPrefs.isAntiDeleteMessages(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
@@ -711,5 +713,10 @@ public final class VortexGramLogManager {
         send.putExtra(Intent.EXTRA_SUBJECT, "VortexGram Diagnostic Log");
         send.putExtra(Intent.EXTRA_TEXT, content);
         activity.startActivity(Intent.createChooser(send, VortexGramLocales.t(activity, "log_share")));
+    }
+
+    public static void recordAntiDeleteBlocked(Context ctx, long channelKey, int count) {
+        if (ctx == null || count <= 0) return;
+        i(ctx, "Anti-Delete kept " + count + " message(s) (channelKey=" + channelKey + ")");
     }
 }

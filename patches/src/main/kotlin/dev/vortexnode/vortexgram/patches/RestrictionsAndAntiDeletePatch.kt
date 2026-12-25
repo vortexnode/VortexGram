@@ -4,6 +4,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
@@ -16,7 +17,7 @@ private const val RESTRICTIONS_HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extensi
 @Suppress("unused")
 val restrictionsAndAntiDeletePatch = bytecodePatch(
     name = "Restrictions & Anti-Delete",
-    description = "Bypasses channel and group content restrictions (copy, save media, forward), allows screenshots everywhere (strips FLAG_SECURE), and disables screenshot notifications. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
+    description = "Bypasses channel and group content restrictions (copy, save media, forward), allows screenshots everywhere (strips FLAG_SECURE), disables screenshot notifications, and keeps deleted messages with a localized deleted mark. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -132,8 +133,6 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
         }
 
         // 4. Bypass channel/group content restrictions (TLRPC$Chat.noforwards & TLRPC$Message.noforwards)
-        //    Hooks every UI/controller read (IGET_BOOLEAN) outside tgnet serialization and admin channel editor,
-        //    using zero extra registers and reverting instantly when the user toggles the setting OFF.
         val noForwardsTargets = mutableListOf<Pair<String, String>>()
         classDefForEach { cls ->
             val t = cls.type
@@ -195,6 +194,156 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                         nop
                         """.trimIndent(),
                     )
+                }
+            }
+        }
+
+        // 5. Anti-Delete: intercept TL_updateDeleteMessages & TL_updateDeleteChannelMessages in MessagesController
+        var msgCtrlType: String? = null
+        var processUpdatesMethodName: String? = null
+        classDefForEach { cls ->
+            if (msgCtrlType != null) return@classDefForEach
+            val target = cls.methods.firstOrNull { m ->
+                val insns = m.implementation?.instructions ?: return@firstOrNull false
+                var hasDelMsg = false
+                var hasDelChan = false
+                for (insn in insns) {
+                    if (insn.opcode == Opcode.IGET_OBJECT) {
+                        val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (ref.name == "messages" && ref.type == "Ljava/util/ArrayList;") {
+                            if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteMessages;") {
+                                hasDelMsg = true
+                            } else if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteChannelMessages;") {
+                                hasDelChan = true
+                            }
+                        }
+                    }
+                }
+                hasDelMsg && hasDelChan
+            }
+            if (target != null) {
+                msgCtrlType = cls.type
+                processUpdatesMethodName = target.name
+            }
+        }
+
+        if (msgCtrlType != null && processUpdatesMethodName != null) {
+            val mCls = mutableClassDefBy(msgCtrlType!!)
+            val m = mCls.methods.firstOrNull { it.name == processUpdatesMethodName && it.implementation != null }
+            val insns = m?.implementation?.instructions?.toList()
+            if (m != null && insns != null) {
+                // Collect (indexAfterIget, smaliBlock) and insert in descending index order
+                val insertions = mutableListOf<Pair<Int, String>>()
+                for (k in insns.indices) {
+                    val insn = insns[k]
+                    if (insn.opcode != Opcode.IGET_OBJECT) continue
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (ref.name != "messages" || ref.type != "Ljava/util/ArrayList;") continue
+
+                    if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteMessages;") {
+                        val msgReg = (insn as TwoRegisterInstruction).registerA
+                        if (msgReg in 0..15) {
+                            insertions.add(
+                                (k + 1) to """
+                                invoke-static {v$msgReg}, $RESTRICTIONS_HOOKS_CLASS->filterDeletedMessages(Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                                move-result-object v$msgReg
+                                """.trimIndent(),
+                            )
+                        }
+                    } else if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteChannelMessages;") {
+                        val msgReg = (insn as TwoRegisterInstruction).registerA
+                        // Look back up to 15 instructions for NEG_LONG of channel_id (already holds -channel_id)
+                        var chanReg = -1
+                        val start = maxOf(0, k - 15)
+                        for (j in (k - 1) downTo start) {
+                            if (insns[j].opcode == Opcode.NEG_LONG) {
+                                chanReg = (insns[j] as TwoRegisterInstruction).registerA
+                                break
+                            }
+                        }
+                        if (msgReg in 0..15 && chanReg in 0..14) {
+                            insertions.add(
+                                (k + 1) to """
+                                invoke-static {v$chanReg, v${chanReg + 1}, v$msgReg}, $RESTRICTIONS_HOOKS_CLASS->filterDeletedChannelMessages(JLjava/util/ArrayList;)Ljava/util/ArrayList;
+                                move-result-object v$msgReg
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+                for ((idx, code) in insertions.sortedByDescending { it.first }) {
+                    m.addInstructions(idx, code)
+                }
+            }
+        }
+
+        // 6. Anti-Delete UI mark: decorate time string in ChatMessageCell.measureTime (after L3 time formatter)
+        var cellType: String? = null
+        var measureTimeName: String? = null
+        classDefForEach { cls ->
+            if (cellType != null) return@classDefForEach
+            val target = cls.methods.firstOrNull { m ->
+                if (m.parameters.size != 1 || m.returnType != "V") return@firstOrNull false
+                val insns = m.implementation?.instructions ?: return@firstOrNull false
+                var hasVideoPending = false
+                var hasViaBusinessBot = false
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;") {
+                        if (ref.name == "video_processing_pending" && ref.type == "Z") hasVideoPending = true
+                        if (ref.name == "via_business_bot_id" && ref.type == "J") hasViaBusinessBot = true
+                    }
+                }
+                hasVideoPending && hasViaBusinessBot
+            }
+            if (target != null) {
+                cellType = cls.type
+                measureTimeName = target.name
+            }
+        }
+
+        if (cellType != null && measureTimeName != null) {
+            val mCls = mutableClassDefBy(cellType!!)
+            val m = mCls.methods.firstOrNull {
+                it.name == measureTimeName && it.parameters.size == 1 && it.returnType == "V"
+            }
+            val insns = m?.implementation?.instructions?.toList()
+            if (m != null && insns != null) {
+                for (k in insns.indices) {
+                    val insn = insns[k]
+                    if (insn.opcode != Opcode.INVOKE_STATIC) continue
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (ref.definingClass != cellType ||
+                        ref.returnType != "Ljava/lang/String;" ||
+                        ref.parameterTypes.size != 4 ||
+                        ref.parameterTypes[2].toString() != "Z" ||
+                        ref.parameterTypes[3].toString() != "I"
+                    ) continue
+                    if (k + 1 >= insns.size || insns[k + 1].opcode != Opcode.MOVE_RESULT_OBJECT) continue
+
+                    // Verify video_processing_pending is read within next 10 instructions
+                    val end = minOf(insns.size - 1, k + 10)
+                    val followedByVideoPending = (k + 2..end).any { j ->
+                        ((insns[j] as? ReferenceInstruction)?.reference as? FieldReference)?.let { fRef ->
+                            fRef.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
+                                fRef.name == "video_processing_pending"
+                        } == true
+                    }
+                    if (!followedByVideoPending) continue
+
+                    val fi = insn as? FiveRegisterInstruction ?: continue
+                    val msgObjReg = fi.registerD
+                    val strReg = (insns[k + 1] as OneRegisterInstruction).registerA
+                    if (msgObjReg in 0..15 && strReg in 0..15) {
+                        m.addInstructions(
+                            k + 2,
+                            """
+                            invoke-static {v$msgObjReg, v$strReg}, $RESTRICTIONS_HOOKS_CLASS->decorateDeletedTimeString(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;
+                            move-result-object v$strReg
+                            """.trimIndent(),
+                        )
+                        break
+                    }
                 }
             }
         }
