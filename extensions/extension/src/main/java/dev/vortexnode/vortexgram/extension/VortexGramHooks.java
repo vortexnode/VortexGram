@@ -3033,8 +3033,17 @@ public final class VortexGramHooks {
                     } catch (Throwable ignored) {}
                 }
             }
-            if (doc == null) return false;
+            boolean isPhoto = false;
+            boolean isSticker = false;
+            boolean isGif = false;
+            boolean isVoice = false;
+            boolean isVideoNote = false;
 
+            if (doc == null) {
+                Object photo = readPhotoField(params);
+                if (photo == null) return false;
+                isPhoto = true;
+            } else {
             Object attrsObj = null;
             try {
                 attrsObj = doc.getClass().getField("attributes").get(doc);
@@ -3042,11 +3051,6 @@ public final class VortexGramHooks {
             if (!(attrsObj instanceof java.util.List)) return false;
             java.util.List<?> attrs = (java.util.List<?>) attrsObj;
             if (attrs.isEmpty()) return false;
-
-            boolean isSticker = false;
-            boolean isGif = false;
-            boolean isVoice = false;
-            boolean isVideoNote = false;
 
             for (int i = 0; i < attrs.size(); i++) {
                 Object attr = attrs.get(i);
@@ -3071,9 +3075,14 @@ public final class VortexGramHooks {
                 }
             }
 
+            }
+
             final String kind;
             final String msgKey;
-            if (isSticker && VortexGramPrefs.isConfirmSendSticker(ctx)) {
+            if (isPhoto && VortexGramPrefs.isConfirmSendPhoto(ctx)) {
+                kind = "photo";
+                msgKey = "confirm_send_photo_msg";
+            } else if (isSticker && VortexGramPrefs.isConfirmSendSticker(ctx)) {
                 kind = "sticker";
                 msgKey = "confirm_send_sticker_msg";
             } else if (isVideoNote && VortexGramPrefs.isConfirmSendVideoNote(ctx)) {
@@ -3169,5 +3178,83 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static volatile Field sSendPhotoField;
+    private static volatile boolean sSendPhotoFieldChecked = false;
+    private static volatile Field sQuickShareByteField;
+    private static volatile Field sQuickShareMsgOwnerField;
+    private static volatile Field sQuickShareMsgIdField;
+    private static final AtomicBoolean sQuickShareLogged = new AtomicBoolean(false);
+
+    private static Object readPhotoField(Object params) {
+        if (params == null) return null;
+        try {
+            Field f = sSendPhotoField;
+            if (f == null && !sSendPhotoFieldChecked) {
+                for (Field cand : params.getClass().getDeclaredFields()) {
+                    if (cand.getType().getName().endsWith("TLRPC$TL_photo")) {
+                        cand.setAccessible(true);
+                        f = cand;
+                        sSendPhotoField = cand;
+                        break;
+                    }
+                }
+                sSendPhotoFieldChecked = true;
+            }
+            if (f != null && f.getDeclaringClass() == params.getClass()) {
+                return f.get(params);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    public static void maybeEnableQuickShare(View cell, String drawShareFieldName) {
+        if (cell == null || drawShareFieldName == null || drawShareFieldName.isEmpty()) return;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null || !VortexGramPrefs.isQuickShareButtonEnabled(ctx)) return;
+            Field f = sQuickShareByteField;
+            if (f == null || f.getDeclaringClass() != cell.getClass()) {
+                f = cell.getClass().getDeclaredField(drawShareFieldName);
+                f.setAccessible(true);
+                sQuickShareByteField = f;
+            }
+            if (f.getByte(cell) != 0) return;
+
+            ensureQuickSaveReflection(cell);
+            if (qsGetMessageObjMethod == null) return;
+            Object msgObj = qsGetMessageObjMethod.invoke(cell);
+            if (msgObj == null) return;
+
+            Field ownerF = sQuickShareMsgOwnerField;
+            if (ownerF == null || ownerF.getDeclaringClass() != msgObj.getClass()) {
+                for (Field cand : msgObj.getClass().getDeclaredFields()) {
+                    if (cand.getType().getName().endsWith("TLRPC$Message")) {
+                        cand.setAccessible(true);
+                        ownerF = cand;
+                        sQuickShareMsgOwnerField = cand;
+                        break;
+                    }
+                }
+            }
+            if (ownerF == null) return;
+            Object owner = ownerF.get(msgObj);
+            if (owner == null) return;
+            String ownerName = owner.getClass().getName();
+            if (ownerName.contains("TL_messageService")) return;
+
+            Field idF = sQuickShareMsgIdField;
+            if (idF == null) {
+                idF = owner.getClass().getField("id");
+                sQuickShareMsgIdField = idF;
+            }
+            if (idF.getInt(owner) <= 0) return;
+
+            f.setByte(cell, (byte) 1);
+            if (sQuickShareLogged.compareAndSet(false, true)) {
+                VortexGramLogManager.i(ctx, "Quick share button hook active");
+            }
+        } catch (Throwable ignored) {}
     }
 }

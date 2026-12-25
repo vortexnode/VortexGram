@@ -2584,6 +2584,39 @@ val vortexGramCorePatch = bytecodePatch(
                         "invoke-static {v$thisReg, v$canvasReg}, $HOOKS_CLASS->drawQuickSaveButton(Landroid/view/View;Landroid/graphics/Canvas;)V",
                     )
                 }
+                // Structural resolution for Quick Share button (ChatMessageCell.drawShareButton byte field)
+                var drawShareByteField: String? = null
+                for (k in 0 until minOf(25, insns.size)) {
+                    val rk = (insns[k] as? ReferenceInstruction)?.reference
+                    if (insns[k].opcode == Opcode.IGET_BYTE && rk is FieldReference && rk.definingClass == chatCellType && rk.type == "B") {
+                        drawShareByteField = rk.name
+                        break
+                    }
+                }
+                if (drawShareByteField != null) {
+                    for (setM in ccCls.methods) {
+                        val sInsns = setM.implementation?.instructions?.toList() ?: continue
+                        val writesField = sInsns.any { insn ->
+                            insn.opcode == Opcode.IPUT_BYTE &&
+                                ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let {
+                                    it.definingClass == chatCellType && it.name == drawShareByteField && it.type == "B"
+                                } == true
+                        }
+                        if (!writesField) continue
+                        val retIndices = sInsns.indices.filter { sInsns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                        for (retIdx in retIndices) {
+                            setM.addInstructions(
+                                retIdx,
+                                """
+                                move-object/from16 v0, p0
+                                const-string v1, "$drawShareByteField"
+                                invoke-static {v0, v1}, $HOOKS_CLASS->maybeEnableQuickShare(Landroid/view/View;Ljava/lang/String;)V
+                                """.trimIndent(),
+                            )
+                        }
+                        break
+                    }
+                }
                 break
             }
 

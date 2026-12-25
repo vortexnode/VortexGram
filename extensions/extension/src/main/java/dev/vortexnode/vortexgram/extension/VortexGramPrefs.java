@@ -62,6 +62,8 @@ public final class VortexGramPrefs {
     public static final String KEY_CONFIRM_SEND_GIF = "vg_confirm_send_gif";
     public static final String KEY_CONFIRM_SEND_VOICE = "vg_confirm_send_voice";
     public static final String KEY_CONFIRM_SEND_VIDEO_NOTE = "vg_confirm_send_video_note";
+    public static final String KEY_CONFIRM_SEND_PHOTO = "vg_confirm_send_photo";
+    public static final String KEY_QUICK_SHARE_BUTTON = "vg_quick_share_button";
     private static final String KEY_DELETED_MESSAGES_STORE = "vg_deleted_messages_v1";
     public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
     public static final String VIDEO_QUALITY_BEST = "best";
@@ -107,6 +109,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_ANTI_DELETE = "feat_anti_delete_026";
     public static final String FEATURE_CLEANUP_PACK = "feat_cleanup_pack_033";
     public static final String FEATURE_SEND_CONFIRM = "feat_send_confirm_034";
+    public static final String FEATURE_QUICK_SHARE = "feat_quick_share_035";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -138,7 +141,8 @@ public final class VortexGramPrefs {
         FEATURE_TRANSLATE_OWN,
         FEATURE_ANTI_DELETE,
         FEATURE_CLEANUP_PACK,
-        FEATURE_SEND_CONFIRM
+        FEATURE_SEND_CONFIRM,
+        FEATURE_QUICK_SHARE
     };
 
     private static volatile Context appContext;
@@ -716,7 +720,8 @@ public final class VortexGramPrefs {
         return p.getBoolean(KEY_CONFIRM_SEND_STICKER, false)
             || p.getBoolean(KEY_CONFIRM_SEND_GIF, false)
             || p.getBoolean(KEY_CONFIRM_SEND_VOICE, false)
-            || p.getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false);
+            || p.getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false)
+            || p.getBoolean(KEY_CONFIRM_SEND_PHOTO, false);
     }
 
     public static int getSendConfirmEnabledCount(Context ctx) {
@@ -727,6 +732,27 @@ public final class VortexGramPrefs {
         if (p.getBoolean(KEY_CONFIRM_SEND_GIF, false)) count++;
         if (p.getBoolean(KEY_CONFIRM_SEND_VOICE, false)) count++;
         if (p.getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false)) count++;
+        if (p.getBoolean(KEY_CONFIRM_SEND_PHOTO, false)) count++;
         return count;
+    }
+
+    public static boolean isConfirmSendPhoto(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_CONFIRM_SEND_PHOTO, false);
+    }
+
+    public static void setConfirmSendPhoto(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_CONFIRM_SEND_PHOTO, enabled).apply();
+    }
+
+    public static boolean isQuickShareButtonEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_QUICK_SHARE_BUTTON, false);
+    }
+
+    public static void setQuickShareButtonEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_QUICK_SHARE_BUTTON, enabled).apply();
     }
 }

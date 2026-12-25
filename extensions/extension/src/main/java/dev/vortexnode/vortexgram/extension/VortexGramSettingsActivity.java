@@ -455,7 +455,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_CHATS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QUICK_SHARE),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -758,6 +759,18 @@ public class VortexGramSettingsActivity extends Activity {
             }
         ));
         card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "quick_share_button"),
+            VortexGramLocales.t(this, "quick_share_button_sub"),
+            VortexGramPrefs.isQuickShareButtonEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QUICK_SHARE),
+            checked -> {
+                VortexGramPrefs.setQuickShareButtonEnabled(this, checked);
+                VortexGramLogManager.i(this, "quick_share_button=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
         int scCount = VortexGramPrefs.getSendConfirmEnabledCount(this);
         String scSub = scCount > 0
             ? VortexGramLocales.t(this, "send_confirm_sub_count").replace("%d", Integer.toString(scCount))
@@ -825,6 +838,18 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setConfirmSendVideoNote(this, checked);
                 VortexGramLogManager.i(this, "confirm_send_video_note=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "confirm_send_photo"),
+            VortexGramLocales.t(this, "confirm_send_photo_sub"),
+            VortexGramPrefs.isConfirmSendPhoto(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setConfirmSendPhoto(this, checked);
+                VortexGramLogManager.i(this, "confirm_send_photo=" + checked);
             }
         ));
         body.addView(card);
@@ -1558,6 +1583,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_gif"), "confirm gif animation send подтверждение гиф анимация" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_voice"), "confirm voice audio record send подтверждение голосовые аудио" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_video_note"), "confirm video note round circle send подтверждение кружки видеосообщения" },
+            { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_photo"), "confirm photo image picture send подтверждение фото картинка" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
