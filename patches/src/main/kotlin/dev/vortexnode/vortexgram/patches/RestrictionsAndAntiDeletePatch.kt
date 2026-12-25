@@ -25,9 +25,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
 
     execute {
         // 1. Mark patch as present inside ApplicationLoader.onCreate()V so Settings shows its toggles
-        val appLoaderDef = classDefByOrNull("Lorg/telegram/messenger/a;")
-            ?: classDefByOrNull("Lorg/telegram/messenger/ApplicationLoader;")
-            ?: error("ApplicationLoader class not found")
+        val appLoaderDef = findApplicationLoaderDef()
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
             it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
         }?.addInstructions(

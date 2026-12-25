@@ -79,9 +79,8 @@ val vortexGramCorePatch = bytecodePatch(
 
     execute {
         // 1. ApplicationLoader.onCreate()V
-        val appLoaderDef = classDefByOrNull("Lorg/telegram/messenger/a;")
-            ?: classDefByOrNull("Lorg/telegram/messenger/ApplicationLoader;")
-            ?: error("ApplicationLoader class not found")
+        val appLoaderDef = findApplicationLoaderDef()
+        val baseFragmentType = findBaseFragmentType()
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
             it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
         }?.addInstructions(
@@ -97,14 +96,22 @@ val vortexGramCorePatch = bytecodePatch(
             }
             val insns = initMethod?.implementation?.instructions
             if (initMethod != null && insns != null) {
-                val targetIdx = insns.indexOfFirst { insn ->
-                    val ref = (insn as? ReferenceInstruction)?.reference
+                val insnList = insns.toList()
+                val isUtilitiesBytesToHex: (Int) -> Boolean = { idx ->
+                    val ref = (insnList[idx] as? ReferenceInstruction)?.reference
                     ref is MethodReference &&
                         ref.definingClass == "Lorg/telegram/messenger/Utilities;" &&
-                        ref.name == "f" &&
                         ref.parameterTypes == listOf("[B") &&
                         ref.returnType == "Ljava/lang/String;"
                 }
+                val targetIdx = insnList.indices.firstOrNull { idx ->
+                    if (!isUtilitiesBytesToHex(idx)) return@firstOrNull false
+                    val from = maxOf(0, idx - 10)
+                    (from until idx).any { j ->
+                        val r = (insnList[j] as? ReferenceInstruction)?.reference
+                        r is MethodReference && r.name == "digest"
+                    }
+                } ?: insnList.indices.firstOrNull(isUtilitiesBytesToHex) ?: -1
                 if (targetIdx >= 0 && targetIdx + 1 < insns.size) {
                     val moveInsn = insns[targetIdx + 1]
                     if (moveInsn is OneRegisterInstruction) {
@@ -212,7 +219,7 @@ val vortexGramCorePatch = bytecodePatch(
         var settingsMethodName: String? = null
         classDefForEach { cls ->
             if (settingsType != null) return@classDefForEach
-            if (cls.superclass != "Lorg/telegram/ui/ActionBar/e;") return@classDefForEach
+            if (cls.superclass != baseFragmentType) return@classDefForEach
             val match = cls.methods.firstOrNull { m ->
                 m.parameters.size == 1 &&
                     m.parameters[0].type == "Ljava/util/ArrayList;" &&
@@ -227,24 +234,96 @@ val vortexGramCorePatch = bytecodePatch(
                 settingsMethodName = match.name
             }
         }
-        val settingsDef = settingsType?.let { classDefByOrNull(it) } ?: classDefByOrNull("Lg8a;")
-        if (settingsDef != null) {
-            val mSettings = mutableClassDefBy(settingsDef)
-            val fillMethod = mSettings.methods.firstOrNull {
-                (settingsMethodName == null || it.name == settingsMethodName) &&
-                    it.parameters.size == 1 &&
-                    it.parameters[0].type == "Ljava/util/ArrayList;" &&
-                    it.returnType == "V"
-            }
-            val insns = fillMethod?.implementation?.instructions
-            if (fillMethod != null && insns != null) {
-                val retIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
-                if (retIdx >= 0) {
-                    fillMethod.addInstructions(
-                        retIdx,
-                        "invoke-static {p0, p1}, $HOOKS_CLASS->injectSettingsCard(Ljava/lang/Object;Ljava/util/ArrayList;)V",
-                    )
+        val settingsDef = settingsType?.let { classDefByOrNull(it) }
+            ?: error("SettingsActivity (PREMIUM_GRACE) not found")
+        val mSettings = mutableClassDefBy(settingsDef)
+        val fillMethod = mSettings.methods.firstOrNull {
+            (settingsMethodName == null || it.name == settingsMethodName) &&
+                it.parameters.size == 1 &&
+                it.parameters[0].type == "Ljava/util/ArrayList;" &&
+                it.returnType == "V"
+        } ?: error("SettingsActivity fillItems(ArrayList)V not found")
+        val fillInsns = fillMethod.implementation?.instructions?.toList()
+        if (fillInsns != null) {
+            // Structurally resolve UItem class, asCustom(View), text/subtext fields, and superclass viewType field
+            val candidateUItemTypes = linkedSetOf<String>()
+            for (insn in fillInsns) {
+                val ref = (insn as? ReferenceInstruction)?.reference
+                if (ref is MethodReference && ref.returnType == ref.definingClass && ref.definingClass.startsWith("L")) {
+                    candidateUItemTypes.add(ref.definingClass)
                 }
+            }
+            var uItemType: String? = null
+            var uItemAsCustom: String? = null
+            var uItemTitleField: String? = null
+            var uItemSubField: String? = null
+            var uItemViewTypeField: String? = null
+            for (candType in candidateUItemTypes) {
+                val uDef = classDefByOrNull(candType) ?: continue
+                val customM = uDef.methods.firstOrNull { m ->
+                    m.parameters.size == 1 &&
+                        m.parameters[0].type == "Landroid/view/View;" &&
+                        m.returnType == candType &&
+                        m.implementation?.instructions?.any { insn ->
+                            insn.opcode == Opcode.CONST_4 && (insn as? NarrowLiteralInstruction)?.narrowLiteral == -1
+                        } == true
+                } ?: continue
+                uItemType = candType
+                uItemAsCustom = customM.name
+                // Find title (p0) and subtext (p1) CharSequence fields via static (String, String, OnClickListener) factory
+                val twoStrFactory = uDef.methods.firstOrNull { m ->
+                    m.parameters.size == 3 &&
+                        m.parameters[0].type == "Ljava/lang/String;" &&
+                        m.parameters[1].type == "Ljava/lang/String;" &&
+                        m.parameters[2].type == "Landroid/view/View${'$'}OnClickListener;" &&
+                        m.returnType == candType
+                }
+                val csWrites = twoStrFactory?.implementation?.instructions?.mapNotNull { insn ->
+                    if (insn.opcode != Opcode.IPUT_OBJECT) return@mapNotNull null
+                    val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: return@mapNotNull null
+                    if (fRef.definingClass == candType && fRef.type == "Ljava/lang/CharSequence;") fRef.name else null
+                } ?: emptyList()
+                if (csWrites.size >= 2) {
+                    uItemTitleField = csWrites[0]
+                    uItemSubField = csWrites[1]
+                } else {
+                    val csFields = uDef.instanceFields.filter { it.type == "Ljava/lang/CharSequence;" }.map { it.name }
+                    if (csFields.size >= 2) {
+                        uItemTitleField = csFields[0]
+                        uItemSubField = csFields[1]
+                    }
+                }
+                val superDef = uDef.superclass?.let { classDefByOrNull(it) }
+                uItemViewTypeField = superDef?.instanceFields?.firstOrNull { it.type == "I" }?.name
+                break
+            }
+            check(uItemType != null && uItemAsCustom != null) {
+                "Failed to structurally resolve UItem / asCustom(View) from SettingsActivity"
+            }
+            val uItemJavaName = uItemType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+            val packedUItem = listOf(
+                uItemJavaName,
+                uItemAsCustom ?: "",
+                uItemTitleField ?: "",
+                uItemSubField ?: "",
+                uItemViewTypeField ?: "",
+            ).joinToString("|")
+            mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$packedUItem"
+                invoke-static {v0}, $HOOKS_CLASS->registerUItemBridge(Ljava/lang/String;)V
+                """.trimIndent(),
+            )
+
+            val retIdx = fillInsns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+            if (retIdx >= 0) {
+                fillMethod.addInstructions(
+                    retIdx,
+                    "invoke-static {p0, p1}, $HOOKS_CLASS->injectSettingsCard(Ljava/lang/Object;Ljava/util/ArrayList;)V",
+                )
             }
         }
 
@@ -339,27 +418,31 @@ val vortexGramCorePatch = bytecodePatch(
         }
         check(appLogBlocked) { "Failed to surgically guard TL_help_saveAppLog sendRequest in PushListenerController" }
 
-        // 7. Pass 2: Block channel sponsored messages (Ld97;->N1(J)La97; / TL_messages_getSponsoredMessages)
-        val msgCtrlDef = classDefByOrNull("Ld97;")
-        if (msgCtrlDef != null) {
-            mutableClassDefBy(msgCtrlDef).methods.firstOrNull {
-                it.name == "N1" &&
-                    it.parameters.size == 1 &&
-                    it.parameters[0].type == "J" &&
-                    it.returnType == "La97;"
-            }?.addInstructions(
-                0,
-                """
-                invoke-static {}, $HOOKS_CLASS->isHideChannelAdsEnabled()Z
-                move-result v0
-                if-eqz v0, :vg_allow_ch_ads
-                const/4 v0, 0x0
-                return-object v0
-                :vg_allow_ch_ads
-                nop
-                """.trimIndent(),
-            )
-        }
+        // 7. Pass 2: Block channel sponsored messages (R8-resilient: MessagesController method taking (J) referencing TL_messages_getSponsoredMessages)
+        val msgCtrlType = findControllerType("getMessagesController")
+        val msgCtrlDef = classDefByOrNull(msgCtrlType)
+            ?: error("MessagesController class not found ($msgCtrlType)")
+        val sponsoredMethod = mutableClassDefBy(msgCtrlDef).methods.firstOrNull { m ->
+            m.parameters.size == 1 &&
+                m.parameters[0].type == "J" &&
+                m.returnType.startsWith("L") &&
+                m.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_getSponsoredMessages;"
+                } == true
+        } ?: error("MessagesController.getSponsoredMessages(J) not found in $msgCtrlType")
+        sponsoredMethod.addInstructions(
+            0,
+            """
+            invoke-static {}, $HOOKS_CLASS->isHideChannelAdsEnabled()Z
+            move-result v0
+            if-eqz v0, :vg_allow_ch_ads
+            const/4 v0, 0x0
+            return-object v0
+            :vg_allow_ch_ads
+            nop
+            """.trimIndent(),
+        )
 
         // 8. Pass 2: Hide Stories bar in DialogsActivity (R8-resilient: match BOTH getLastStoryViewer AND the visibility flag sequence)
         var dialogsType: String? = null
@@ -370,7 +453,7 @@ val vortexGramCorePatch = bytecodePatch(
         var regHasStoriesFound = -1
         classDefForEach { cls ->
             if (dialogsType != null) return@classDefForEach
-            if (cls.superclass != "Lorg/telegram/ui/ActionBar/e;") return@classDefForEach
+            if (cls.superclass != baseFragmentType) return@classDefForEach
             for (m in cls.methods) {
                 if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") continue
                 val insns = m.implementation?.instructions?.toList() ?: continue
@@ -2389,7 +2472,7 @@ val vortexGramCorePatch = bytecodePatch(
             if (!hasTagStr) return@classDefForEach
             val ofM = cls.methods.firstOrNull { m ->
                 m.parameters.size == 1 &&
-                    m.parameters[0].type == "Lorg/telegram/ui/ActionBar/e;" &&
+                    m.parameters[0].type == baseFragmentType &&
                     m.returnType == cls.type
             }
             val showSavedM = cls.methods.firstOrNull { m ->
@@ -2410,7 +2493,7 @@ val vortexGramCorePatch = bytecodePatch(
         val qsLaunchDef = classDefByOrNull("Lorg/telegram/ui/LaunchActivity;")
         if (qsLaunchDef != null) {
             for (m in qsLaunchDef.methods) {
-                if (m.parameters.isEmpty() && m.returnType == "Lorg/telegram/ui/ActionBar/e;") {
+                if (m.parameters.isEmpty() && m.returnType == baseFragmentType) {
                     val hasSafe = m.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
                         ref is MethodReference && ref.name == "getSafeLastFragment"

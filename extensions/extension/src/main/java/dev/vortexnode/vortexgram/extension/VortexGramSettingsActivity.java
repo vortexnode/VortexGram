@@ -1369,6 +1369,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_LOGS, VortexGramLocales.t(this, "log_save"), "download export log экспорт" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_share"), "share log поделиться" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_crash"), "crash error сбой ошибка" },
+            { PAGE_LOGS, VortexGramLocales.t(this, "log_clear"), "clear delete logs очистить удалить логи" },
         };
 
         if (VortexGramHooks.isRestrictionsPatched()) {

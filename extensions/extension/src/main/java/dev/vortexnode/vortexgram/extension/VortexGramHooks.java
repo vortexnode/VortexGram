@@ -646,6 +646,23 @@ public final class VortexGramHooks {
      * aligned with Telegram 13.4.6 native rows and using a fixed-brand Telegram-style squircle icon.
      * Also removes Premium / Stars / Business / Gift promo items when hide_upsells is enabled.
      */
+    private static volatile String uItemClassName = null;
+    private static volatile String uItemAsCustomMethod = null;
+    private static volatile String uItemTitleField = null;
+    private static volatile String uItemSubField = null;
+    private static volatile String uItemViewTypeField = null;
+
+    public static void registerUItemBridge(String packed) {
+        if (packed == null || packed.isEmpty()) return;
+        String[] parts = packed.split("\\|", -1);
+        if (parts.length < 5) return;
+        if (!parts[0].isEmpty()) uItemClassName = parts[0];
+        if (!parts[1].isEmpty()) uItemAsCustomMethod = parts[1];
+        if (!parts[2].isEmpty()) uItemTitleField = parts[2];
+        if (!parts[3].isEmpty()) uItemSubField = parts[3];
+        if (!parts[4].isEmpty()) uItemViewTypeField = parts[4];
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static void injectSettingsCard(Object settingsActivity, ArrayList items) {
         if (settingsActivity == null || items == null) return;
@@ -663,9 +680,15 @@ public final class VortexGramHooks {
                 filterUpsellItems(ctx, items);
             }
 
+            String clsName = uItemClassName;
+            String customMethod = uItemAsCustomMethod;
+            if (clsName == null || customMethod == null) {
+                VortexGramLogManager.e(ctx, "injectSettingsCard: UItem bridge not registered", null);
+                return;
+            }
             View cardView = buildNativeTopCard(ctx);
-            Class<?> uItemClass = Class.forName("g4c", false, settingsActivity.getClass().getClassLoader());
-            Method asCustom = uItemClass.getMethod("k", View.class);
+            Class<?> uItemClass = Class.forName(clsName, false, settingsActivity.getClass().getClassLoader());
+            Method asCustom = uItemClass.getMethod(customMethod, View.class);
             Object customItem = asCustom.invoke(null, cardView);
 
             int insertIdx = items.size() > 1 ? 1 : 0;
@@ -687,10 +710,19 @@ public final class VortexGramHooks {
             while (it.hasNext()) {
                 Object item = it.next();
                 if (item == null) continue;
-                if (titleField == null) {
-                    try { titleField = item.getClass().getField("m"); } catch (Throwable ignored) {}
-                    try { subField = item.getClass().getField("n"); } catch (Throwable ignored) {}
-                    try { viewTypeField = item.getClass().getField("a"); } catch (Throwable ignored) {}
+                if (titleField == null && subField == null && viewTypeField == null) {
+                    String tf = uItemTitleField;
+                    String sf = uItemSubField;
+                    String vtf = uItemViewTypeField;
+                    if (tf != null) {
+                        try { titleField = item.getClass().getField(tf); } catch (Throwable ignored) {}
+                    }
+                    if (sf != null) {
+                        try { subField = item.getClass().getField(sf); } catch (Throwable ignored) {}
+                    }
+                    if (vtf != null) {
+                        try { viewTypeField = item.getClass().getField(vtf); } catch (Throwable ignored) {}
+                    }
                 }
                 String title = null;
                 if (titleField != null) {
