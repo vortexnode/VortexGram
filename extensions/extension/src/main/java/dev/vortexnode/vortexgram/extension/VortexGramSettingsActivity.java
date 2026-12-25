@@ -206,7 +206,15 @@ public class VortexGramSettingsActivity extends Activity {
         restartBar.setVisibility(View.GONE);
         root.addView(restartBar);
 
+        root.setLayoutDirection(VortexGramLocales.isRtl(this) ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         setContentView(root);
+        VortexGramOneUi.applySystemBars(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        VortexGramOneUi.applySystemBars(this);
     }
 
     private LinearLayout buildRestartBar() {

@@ -100,8 +100,10 @@ public final class VortexGramLogManager {
     private static volatile boolean screenOn = true;
     private static volatile int processStartCount = 1;
     private static volatile long prevStartGapSec = -1L;
-    private static volatile long lastCpuTimeMs = 0L;
-    private static volatile long lastCpuCheckElapsedMs = 0L;
+    private static volatile long bgStartCpuMs = -1L;
+    private static volatile long bgStartElapsedMs = -1L;
+    private static volatile long totalBgCpuMs = 0L;
+    private static final AtomicInteger antiDeleteMarkedCount = new AtomicInteger(0);
     private static final AtomicInteger screenOnCount = new AtomicInteger(0);
     private static final AtomicInteger screenOffCount = new AtomicInteger(0);
     private static final AtomicInteger pushRegCount = new AtomicInteger(0);
@@ -123,8 +125,8 @@ public final class VortexGramLogManager {
         if (ctx == null) return;
         Context app = ctx.getApplicationContext();
         processStartElapsed = SystemClock.elapsedRealtime();
-        lastCpuTimeMs = Process.getElapsedCpuTime();
-        lastCpuCheckElapsedMs = processStartElapsed;
+        bgStartCpuMs = -1L;
+        bgStartElapsedMs = -1L;
         recordProcessColdStart(app);
         installCrashHandler(app);
         installLifecycleMonitor(app);
@@ -551,7 +553,21 @@ public final class VortexGramLogManager {
             @Override
             public void onActivityStarted(Activity activity) {
                 if (startedActivities == 0) {
-                    foregroundStartElapsed = SystemClock.elapsedRealtime();
+                    long now = SystemClock.elapsedRealtime();
+                    if (bgStartElapsedMs > 0L && bgStartCpuMs >= 0L) {
+                        long bgDur = now - bgStartElapsedMs;
+                        long bgCpuDelta = Math.max(0L, Process.getElapsedCpuTime() - bgStartCpuMs);
+                        totalBgCpuMs += bgCpuDelta;
+                        if (bgDur >= 10000L) {
+                            long bgPct = (bgCpuDelta * 100L) / bgDur;
+                            if (bgPct >= 15L) {
+                                recordAnomaly(app, "High background CPU: " + bgPct + "% (" + bgCpuDelta + "ms in " + (bgDur / 1000L) + "s)");
+                            }
+                        }
+                        bgStartElapsedMs = -1L;
+                        bgStartCpuMs = -1L;
+                    }
+                    foregroundStartElapsed = now;
                     int fg = fgTransitions.incrementAndGet();
                     d(app, "App -> FOREGROUND (count=" + fg + ")");
                 }
@@ -573,6 +589,8 @@ public final class VortexGramLogManager {
                         totalForegroundMs += Math.max(0L, now - foregroundStartElapsed);
                         foregroundStartElapsed = 0L;
                     }
+                    bgStartElapsedMs = now;
+                    bgStartCpuMs = Process.getElapsedCpuTime();
                     int bg = bgTransitions.incrementAndGet();
                     d(app, "App -> BACKGROUND (count=" + bg + ") | " + buildTelemetrySnapshot(app));
                 }
@@ -610,15 +628,20 @@ public final class VortexGramLogManager {
 
         long cpuTotalMs = Process.getElapsedCpuTime();
         long cpuPct = (cpuTotalMs * 100L) / uptimeMs;
-        long deltaElapsed = nowElapsed - lastCpuCheckElapsedMs;
-        long deltaCpu = Math.max(0L, cpuTotalMs - lastCpuTimeMs);
-        if (deltaElapsed >= 10000L) {
-            long intervalPct = (deltaCpu * 100L) / deltaElapsed;
-            if (startedActivities == 0 && intervalPct >= 15L) {
-                recordAnomaly(ctx, "High background CPU: " + intervalPct + "% (" + deltaCpu + "ms in " + (deltaElapsed / 1000L) + "s)");
+        long liveBgCpuMs = totalBgCpuMs;
+        if (startedActivities == 0 && bgStartElapsedMs > 0L && bgStartCpuMs >= 0L) {
+            long curBgDur = nowElapsed - bgStartElapsedMs;
+            long curBgCpu = Math.max(0L, cpuTotalMs - bgStartCpuMs);
+            liveBgCpuMs += curBgCpu;
+            if (curBgDur >= 15000L) {
+                long curBgPct = (curBgCpu * 100L) / curBgDur;
+                if (curBgPct >= 15L) {
+                    recordAnomaly(ctx, "High background CPU: " + curBgPct + "% (" + curBgCpu + "ms in " + (curBgDur / 1000L) + "s)");
+                    bgStartElapsedMs = nowElapsed;
+                    bgStartCpuMs = cpuTotalMs;
+                    totalBgCpuMs += curBgCpu;
+                }
             }
-            lastCpuTimeMs = cpuTotalMs;
-            lastCpuCheckElapsedMs = nowElapsed;
         }
         if (maxMb > 0L && (usedMb * 100L / maxMb) >= 85L) {
             recordAnomaly(ctx, "High Java heap: " + usedMb + "/" + maxMb + "MB");
@@ -650,7 +673,7 @@ public final class VortexGramLogManager {
             + " | uptime=" + uptimeSec + "s(fg=" + fgSec + "s,bg=" + bgSec + "s)"
             + " | fg/bg=" + fgTransitions.get() + "/" + bgTransitions.get()
             + " | scr=" + (screenOn ? "ON" : "OFF") + "(" + screenOnCount.get() + "/" + screenOffCount.get() + ")"
-            + " | cpu=" + cpuTotalMs + "ms(" + cpuPct + "%)"
+            + " | cpu=" + cpuTotalMs + "ms(" + cpuPct + "%,bg=" + liveBgCpuMs + "ms)"
             + " | bat=" + batteryStr
             + " | ram(java/native/pss)=" + usedMb + "/" + maxMb + "MB/" + nativeMb + "MB/" + (pssMb >= 0 ? pssMb + "MB" : "n/a")
             + " | threads=" + threads
@@ -698,7 +721,7 @@ public final class VortexGramLogManager {
             + " | Telegram=" + appVer
             + " | Device=" + Build.MANUFACTURER + " " + Build.MODEL
             + " | Android=" + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")"
-            + " | Locale=" + Locale.getDefault().toLanguageTag();
+            + " | Locale=" + Locale.getDefault().toLanguageTag() + " (tg=" + VortexGramLocales.resolveLang(ctx) + ")";
     }
 
     private static String buildCrashReport(Context ctx, Thread t, Throwable e) {
@@ -895,9 +918,16 @@ public final class VortexGramLogManager {
         activity.startActivity(Intent.createChooser(send, VortexGramLocales.t(activity, "log_share")));
     }
 
-    public static void recordAntiDeleteBlocked(Context ctx, long channelKey, int count) {
+    public static void recordAntiDeleteBlocked(Context ctx, long channelKey, int count, String sampleIds) {
         if (ctx == null || count <= 0) return;
-        i(ctx, "Anti-Delete kept " + count + " message(s) (channelKey=" + channelKey + ")");
+        i(ctx, "Anti-Delete kept " + count + " message(s) (channelKey=" + channelKey + ", ids=" + sampleIds + ")");
+    }
+
+    public static void recordAntiDeleteMarked(Context ctx, long channelKey, int msgId) {
+        int n = antiDeleteMarkedCount.incrementAndGet();
+        if (n <= 10 || n % 10 == 0) {
+            i(ctx, "Anti-Delete UI marked deleted message (channelKey=" + channelKey + ", msgId=" + msgId + ", total=" + n + ")");
+        }
     }
 
     public static void recordPushRegistration(int pushType, String token) {

@@ -185,7 +185,15 @@ public class VortexGramAboutActivity extends Activity {
             }
         }));
         root.addView(btns);
+        root.setLayoutDirection(VortexGramLocales.isRtl(this) ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
         setContentView(root);
+        VortexGramOneUi.applySystemBars(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        VortexGramOneUi.applySystemBars(this);
     }
 
     private LinearLayout makeInfoRow(String label, String value) {

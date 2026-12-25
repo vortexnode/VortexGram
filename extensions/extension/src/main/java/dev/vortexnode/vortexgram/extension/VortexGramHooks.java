@@ -426,7 +426,7 @@ public final class VortexGramHooks {
         return null;
     }
 
-    public static boolean isTelegramThemeDark(Context ctx) {
+    public static Boolean getTelegramThemeDarkOrNull(Context ctx) {
         try {
             if (ctx != null && themeClassName != null && themeIsDarkMethodName != null) {
                 Method m = cachedThemeIsDark;
@@ -439,7 +439,12 @@ public final class VortexGramHooks {
                 if (res instanceof Boolean) return (Boolean) res;
             }
         } catch (Throwable ignored) {}
-        return VortexGramOneUi.isDark(ctx);
+        return null;
+    }
+
+    public static boolean isTelegramThemeDark(Context ctx) {
+        Boolean b = getTelegramThemeDarkOrNull(ctx);
+        return b != null ? b : VortexGramOneUi.isSystemDark(ctx);
     }
 
     public static int getTelegramThemeColor(Context ctx, String keyName, int fallback) {
@@ -2528,15 +2533,29 @@ public final class VortexGramHooks {
         }
     }
 
+    private static String sampleIds(java.util.List<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return "[]";
+        StringBuilder sb = new StringBuilder("[");
+        int lim = Math.min(5, ids.size());
+        for (int i = 0; i < lim; i++) {
+            if (i > 0) sb.append(",");
+            sb.append(ids.get(i));
+        }
+        if (ids.size() > lim) sb.append(",...");
+        sb.append("]");
+        return sb.toString();
+    }
+
     public static java.util.ArrayList<Integer> filterDeletedMessages(java.util.ArrayList<Integer> messages) {
         if (messages == null || messages.isEmpty()) return messages;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return messages;
             VortexGramPrefs.recordDeletedMessages(ctx, 0L, messages);
-            VortexGramLogManager.recordAntiDeleteBlocked(ctx, 0L, messages.size());
+            VortexGramLogManager.recordAntiDeleteBlocked(ctx, 0L, messages.size(), sampleIds(messages));
             return new java.util.ArrayList<>();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "filterDeletedMessages failed", t);
             return messages;
         }
     }
@@ -2547,9 +2566,10 @@ public final class VortexGramHooks {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return messages;
             VortexGramPrefs.recordDeletedMessages(ctx, negChannelId, messages);
-            VortexGramLogManager.recordAntiDeleteBlocked(ctx, negChannelId, messages.size());
+            VortexGramLogManager.recordAntiDeleteBlocked(ctx, negChannelId, messages.size(), sampleIds(messages));
             return new java.util.ArrayList<>();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "filterDeletedChannelMessages failed", t);
             return messages;
         }
     }
@@ -2558,12 +2578,18 @@ public final class VortexGramHooks {
     private static volatile Field antiDelMsgIdField;
     private static volatile Field antiDelPeerIdField;
     private static volatile Field antiDelPeerChanField;
+    private static volatile boolean antiDelDecorateActiveLogged = false;
+    private static volatile boolean antiDelDecorateErrorLogged = false;
 
     public static String decorateDeletedTimeString(Object msgObj, String timeStr) {
         if (msgObj == null || timeStr == null || timeStr.isEmpty()) return timeStr;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return timeStr;
+            if (!antiDelDecorateActiveLogged) {
+                antiDelDecorateActiveLogged = true;
+                VortexGramLogManager.i(ctx, "Anti-Delete UI mark hook active (ChatMessageCell)");
+            }
 
             Field mf = antiDelMsgOwnerField;
             if (mf == null) {
@@ -2595,19 +2621,35 @@ public final class VortexGramHooks {
             if (peerObj != null) {
                 Field cf = antiDelPeerChanField;
                 if (cf == null) {
-                    cf = peerObj.getClass().getField("channel_id");
+                    Class<?> peerCls = peerObj.getClass();
+                    while (peerCls != null && cf == null) {
+                        try {
+                            cf = peerCls.getDeclaredField("channel_id");
+                            cf.setAccessible(true);
+                        } catch (NoSuchFieldException ignored) {
+                            peerCls = peerCls.getSuperclass();
+                        }
+                    }
                     antiDelPeerChanField = cf;
                 }
-                long cid = cf.getLong(peerObj);
-                if (cid != 0L) chanKey = -cid;
+                if (cf != null) {
+                    long cid = cf.getLong(peerObj);
+                    if (cid != 0L) chanKey = -cid;
+                }
             }
             if (VortexGramPrefs.isMessageDeleted(ctx, chanKey, msgId)) {
+                VortexGramLogManager.recordAntiDeleteMarked(ctx, chanKey, msgId);
                 String mark = VortexGramLocales.t(ctx, "deleted_mark");
                 if (mark != null && !mark.isEmpty() && !timeStr.startsWith(mark)) {
                     return mark + " " + timeStr;
                 }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            if (!antiDelDecorateErrorLogged) {
+                antiDelDecorateErrorLogged = true;
+                VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "decorateDeletedTimeString failed", t);
+            }
+        }
         return timeStr;
     }
 

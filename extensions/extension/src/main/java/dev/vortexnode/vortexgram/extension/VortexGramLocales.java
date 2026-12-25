@@ -24,12 +24,34 @@ public final class VortexGramLocales {
         return fallback != null ? fallback : key;
     }
 
-    private static String resolveLang(Context ctx) {
-        Locale loc = ctx != null ? ctx.getResources().getConfiguration().getLocales().get(0) : Locale.getDefault();
-        String code = loc != null ? loc.getLanguage().toLowerCase(Locale.US) : "en";
+    public static String resolveLang(Context ctx) {
+        String code = null;
+        if (ctx != null) {
+            try {
+                String tgLang = ctx.getSharedPreferences("mainconfig", Context.MODE_PRIVATE).getString("language", null);
+                if (tgLang != null) {
+                    tgLang = tgLang.trim().toLowerCase(Locale.US);
+                    if (!tgLang.isEmpty()) {
+                        int sep = tgLang.indexOf('_');
+                        if (sep < 0) sep = tgLang.indexOf('-');
+                        code = sep > 0 ? tgLang.substring(0, sep) : tgLang;
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (code == null || code.isEmpty()) {
+            Locale loc = ctx != null ? ctx.getResources().getConfiguration().getLocales().get(0) : Locale.getDefault();
+            code = loc != null ? loc.getLanguage().toLowerCase(Locale.US) : "en";
+        }
         if ("in".equals(code)) code = "id";
         if ("iw".equals(code)) code = "he";
+        if ("nb".equals(code) || "nn".equals(code)) code = "no";
         return code;
+    }
+
+    public static boolean isRtl(Context ctx) {
+        String lang = resolveLang(ctx);
+        return "ar".equals(lang) || "fa".equals(lang) || "he".equals(lang) || "ur".equals(lang);
     }
 
     private static Map<String, String> putAll(String... kv) {

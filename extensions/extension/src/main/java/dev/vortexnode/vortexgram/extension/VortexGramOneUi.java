@@ -1,7 +1,10 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
 import android.content.Context;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -54,9 +57,65 @@ public final class VortexGramOneUi {
         );
     }
 
-    public static boolean isDark(Context ctx) {
+    public static boolean isSystemDark(Context ctx) {
+        if (ctx == null) return false;
         int mask = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return mask == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    public static boolean isDark(Context ctx) {
+        Boolean tgDark = VortexGramHooks.getTelegramThemeDarkOrNull(ctx);
+        if (tgDark != null) return tgDark;
+        return isSystemDark(ctx);
+    }
+
+    @SuppressWarnings("deprecation")
+    public static void applySystemBars(final Activity activity) {
+        if (activity == null) return;
+        try {
+            final boolean dark = isDark(activity);
+            final int bg = bgColor(activity);
+            final Window window = activity.getWindow();
+            if (window == null) return;
+            window.setStatusBarColor(bg);
+            window.setNavigationBarColor(bg);
+            final Runnable applyAppearance = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        View decor = window.getDecorView();
+                        if (decor == null) return;
+                        if (Build.VERSION.SDK_INT >= 30) {
+                            WindowInsetsController ctrl = window.getInsetsController();
+                            if (ctrl != null) {
+                                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                                ctrl.setSystemBarsAppearance(dark ? 0 : mask, mask);
+                            }
+                        } else if (Build.VERSION.SDK_INT >= 23) {
+                            int flags = decor.getSystemUiVisibility();
+                            if (dark) {
+                                flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                                if (Build.VERSION.SDK_INT >= 26) {
+                                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                                }
+                            } else {
+                                flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                                if (Build.VERSION.SDK_INT >= 26) {
+                                    flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                                }
+                            }
+                            decor.setSystemUiVisibility(flags);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            };
+            applyAppearance.run();
+            View decor = window.getDecorView();
+            if (decor != null) {
+                decor.post(applyAppearance);
+            }
+        } catch (Throwable ignored) {}
     }
 
     public static int getAccentColor(Context ctx) {
