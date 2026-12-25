@@ -3180,7 +3180,7 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
         if (shareAlertType != null) {
-            val saType = shareAlertType!!
+            val saType = shareAlertType
             val saCls = classDefByOrNull(saType)
             val mainCtor = saCls?.methods?.firstOrNull {
                 it.name == "<init>" && it.parameters.size >= 11 && it.parameters[0].type == "Landroid/content/Context;"
@@ -3391,7 +3391,7 @@ val vortexGramCorePatch = bytecodePatch(
                             }
                         }
                         if (sendLambdaType != null && sendLambdaField != null && sendLambdaMethod != null) {
-                            mutableClassDefBy(sendLambdaType!!).methods.firstOrNull {
+                            mutableClassDefBy(sendLambdaType).methods.firstOrNull {
                                 it.name == sendLambdaMethod && it.parameters.size == 1 && it.returnType == "V"
                             }?.let { mutLambda ->
                                 val retIndices = mutLambda.implementation!!.instructions

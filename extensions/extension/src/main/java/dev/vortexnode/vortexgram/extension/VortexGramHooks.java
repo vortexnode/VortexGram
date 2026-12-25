@@ -3294,7 +3294,6 @@ public final class VortexGramHooks {
         return null;
     }
 
-    private static Field qsMsgOwnerField;
     private static Method qsFileLoaderGetPathMethod;
     private static Method qsPreparePhotoMethod;
     private static Method qsPrepareDocsMethod;
