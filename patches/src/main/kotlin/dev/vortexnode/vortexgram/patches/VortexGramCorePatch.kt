@@ -265,7 +265,7 @@ val vortexGramCorePatch = bytecodePatch(
                         m.parameters[0].type == "Landroid/view/View;" &&
                         m.returnType == candType &&
                         m.implementation?.instructions?.any { insn ->
-                            insn.opcode == Opcode.CONST_4 && (insn as? NarrowLiteralInstruction)?.narrowLiteral == -1
+                            insn.opcode == Opcode.CONST_4 && (insn as? WideLiteralInstruction)?.wideLiteral == -1L
                         } == true
                 } ?: continue
                 uItemType = candType
