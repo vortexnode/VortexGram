@@ -2,8 +2,15 @@ package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.HapticFeedbackConstants;
+import android.view.WindowInsets;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -1761,8 +1768,16 @@ public final class VortexGramHooks {
             float bottom = shareY - gap;
             float top = bottom - size;
             if (top < 0f) {
-                quickSaveRects.remove(cell);
-                return;
+                float sideLeft = shareX + size + (6f * density);
+                if (sideLeft + size <= cell.getWidth() - (2f * density)) {
+                    left = sideLeft;
+                    right = left + size;
+                    top = shareY;
+                    bottom = top + size;
+                } else {
+                    quickSaveRects.remove(cell);
+                    return;
+                }
             }
 
             RectF r = quickSaveRects.get(cell);
@@ -1816,6 +1831,7 @@ public final class VortexGramHooks {
             canvas.drawCircle(icx - 3.6f * u, icy - 0.6f * u, 3.6f * u, qsIconPaint);
             canvas.drawCircle(icx + 1.1f * u, icy - 2.3f * u, 4.7f * u, qsIconPaint);
             canvas.drawCircle(icx + 5.0f * u, icy + 1.4f * u, 3.3f * u, qsIconPaint);
+            VortexGramLogManager.recordQuickSaveRendered(ctx);
         } catch (Throwable ignored) {}
     }
 
@@ -1951,5 +1967,192 @@ public final class VortexGramHooks {
                 VortexGramLogManager.w(cell.getContext(), "performQuickSave failed: " + t.getMessage());
             } catch (Throwable ignored) {}
         }
+    }
+
+    // 35. Appearance: Copyable Peer ID badge in ProfileActivity
+    private static final String PEER_ID_BADGE_TAG = "vortexgram_peer_id_badge";
+    private static Field pfArgumentsField;
+    private static Method pfGetMessagesControllerMethod;
+    private static Method pfGetChatMethod;
+
+    public static void attachProfilePeerIdBadge(Object fragment, View rootView) {
+        if (fragment == null || !(rootView instanceof FrameLayout)) return;
+        try {
+            Context ctx = rootView.getContext();
+            if (ctx == null || !VortexGramPrefs.isShowPeerId(ctx)) return;
+            FrameLayout root = (FrameLayout) rootView;
+            if (root.findViewWithTag(PEER_ID_BADGE_TAG) != null) return;
+
+            if (pfArgumentsField == null) {
+                Class<?> c = fragment.getClass();
+                while (c != null && pfArgumentsField == null) {
+                    try {
+                        Field f = c.getDeclaredField("arguments");
+                        f.setAccessible(true);
+                        pfArgumentsField = f;
+                    } catch (NoSuchFieldException ignored) {
+                        c = c.getSuperclass();
+                    }
+                }
+            }
+            if (pfArgumentsField == null) return;
+            Object argsObj = pfArgumentsField.get(fragment);
+            if (!(argsObj instanceof Bundle)) return;
+            Bundle args = (Bundle) argsObj;
+
+            long userId = args.getLong("user_id", 0L);
+            long chatId = args.getLong("chat_id", 0L);
+            if (userId == 0L && chatId == 0L) return;
+
+            final String displayId;
+            final String altId;
+            if (userId != 0L) {
+                displayId = String.valueOf(userId);
+                altId = null;
+            } else {
+                boolean isChannel = false;
+                boolean resolvedChat = false;
+                try {
+                    if (pfGetMessagesControllerMethod == null) {
+                        pfGetMessagesControllerMethod = fragment.getClass().getMethod("getMessagesController");
+                    }
+                    Object mc = pfGetMessagesControllerMethod.invoke(fragment);
+                    if (mc != null) {
+                        if (pfGetChatMethod == null) {
+                            for (Method m : mc.getClass().getMethods()) {
+                                Class<?>[] pts = m.getParameterTypes();
+                                if (pts.length == 1 && pts[0] == Long.class
+                                        && m.getReturnType().getName().endsWith("TLRPC$Chat")) {
+                                    pfGetChatMethod = m;
+                                    break;
+                                }
+                            }
+                        }
+                        if (pfGetChatMethod != null) {
+                            Object chat = pfGetChatMethod.invoke(mc, Long.valueOf(chatId));
+                            if (chat != null) {
+                                resolvedChat = true;
+                                String cn = chat.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+                                isChannel = cn.contains("channel");
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                if (!resolvedChat) {
+                    isChannel = chatId >= 1000000000L;
+                }
+                displayId = (isChannel ? "-100" : "-") + chatId;
+                altId = String.valueOf(chatId);
+            }
+
+            float d = ctx.getResources().getDisplayMetrics().density;
+            boolean dark = VortexGramOneUi.isDark(ctx);
+            int bgColor = dark ? 0xD81C1C22 : 0xE6FFFFFF;
+            int strokeColor = dark ? 0x38FFFFFF : 0x26000000;
+            int textColor = dark ? 0xFFF2F4F8 : 0xFF1A1D24;
+            int accentColor = dark ? 0xFF5EB5F7 : 0xFF2481CC;
+
+            LinearLayout badge = new LinearLayout(ctx);
+            badge.setTag(PEER_ID_BADGE_TAG);
+            badge.setOrientation(LinearLayout.HORIZONTAL);
+            badge.setGravity(Gravity.CENTER_VERTICAL);
+            int padH = Math.round(12f * d);
+            int padV = Math.round(7f * d);
+            badge.setPadding(padH, padV, padH, padV);
+
+            GradientDrawable gd = new GradientDrawable();
+            gd.setShape(GradientDrawable.RECTANGLE);
+            gd.setCornerRadius(18f * d);
+            gd.setColor(bgColor);
+            gd.setStroke(Math.max(1, Math.round(1f * d)), strokeColor);
+            badge.setBackground(gd);
+            if (Build.VERSION.SDK_INT >= 21) {
+                badge.setElevation(4f * d);
+            }
+
+            View copyIcon = new View(ctx) {
+                private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                @Override
+                protected void onDraw(Canvas canvas) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(1.5f * d);
+                    p.setStrokeJoin(Paint.Join.ROUND);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    p.setColor(accentColor);
+                    float w = getWidth();
+                    float h = getHeight();
+                    canvas.drawRoundRect(new RectF(w * 0.34f, h * 0.28f, w * 0.86f, h * 0.88f), 2f * d, 2f * d, p);
+                    Path back = new Path();
+                    back.moveTo(w * 0.66f, h * 0.28f);
+                    back.lineTo(w * 0.66f, h * 0.14f);
+                    back.lineTo(w * 0.16f, h * 0.14f);
+                    back.lineTo(w * 0.16f, h * 0.72f);
+                    back.lineTo(w * 0.34f, h * 0.72f);
+                    canvas.drawPath(back, p);
+                }
+            };
+            int iconSz = Math.round(15f * d);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSz, iconSz);
+            iconLp.rightMargin = Math.round(6f * d);
+            badge.addView(copyIcon, iconLp);
+
+            TextView tv = new TextView(ctx);
+            tv.setText("ID: " + displayId);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            tv.setTextColor(textColor);
+            tv.setSingleLine(true);
+            badge.addView(tv);
+
+            badge.setClickable(true);
+            badge.setFocusable(true);
+            badge.setOnClickListener(v -> {
+                copyPeerIdToClipboard(v, displayId);
+            });
+            if (altId != null) {
+                badge.setOnLongClickListener(v -> {
+                    copyPeerIdToClipboard(v, altId);
+                    return true;
+                });
+            }
+
+            final int baseMargin = Math.round(16f * d);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END
+            );
+            lp.setMargins(baseMargin, baseMargin, baseMargin, baseMargin);
+            badge.setLayoutParams(lp);
+
+            if (Build.VERSION.SDK_INT >= 21) {
+                badge.setOnApplyWindowInsetsListener((v, insets) -> {
+                    int navBottom = insets.getSystemWindowInsetBottom();
+                    FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) v.getLayoutParams();
+                    int targetBottom = baseMargin + navBottom;
+                    if (flp.bottomMargin != targetBottom) {
+                        flp.bottomMargin = targetBottom;
+                        v.setLayoutParams(flp);
+                    }
+                    return insets;
+                });
+            }
+
+            root.addView(badge);
+            VortexGramLogManager.recordPeerIdActive(ctx);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void copyPeerIdToClipboard(View v, String idStr) {
+        try {
+            Context ctx = v.getContext();
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Telegram ID", idStr));
+            }
+            String msg = String.format(Locale.ROOT, VortexGramLocales.t(ctx, "peer_id_copied"), idStr);
+            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
+        } catch (Throwable ignored) {}
     }
 }

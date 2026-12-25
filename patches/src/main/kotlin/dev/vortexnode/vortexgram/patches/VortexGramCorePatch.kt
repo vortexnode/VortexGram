@@ -2451,18 +2451,15 @@ val vortexGramCorePatch = bytecodePatch(
                 launchGetFragName ?: "",
             ).joinToString("|")
 
-            val appLoaderDef2 = classDefByOrNull("Lorg/telegram/messenger/ApplicationLoader;")
-            if (appLoaderDef2 != null) {
-                mutableClassDefBy(appLoaderDef2).methods.firstOrNull {
-                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
-                }?.addInstructions(
-                    1,
-                    """
-                    const-string v0, "$packedBridge"
-                    invoke-static {v0}, $HOOKS_CLASS->registerQuickSaveBridge(Ljava/lang/String;)V
-                    """.trimIndent(),
-                )
-            }
+            mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$packedBridge"
+                invoke-static {v0}, $HOOKS_CLASS->registerQuickSaveBridge(Ljava/lang/String;)V
+                """.trimIndent(),
+            )
 
             // Hook ChatMessageCell.onTouchEvent(MotionEvent)Z at index 0
             ccCls.methods.firstOrNull {
@@ -2482,6 +2479,36 @@ val vortexGramCorePatch = bytecodePatch(
                 nop
                 """.trimIndent(),
             )
+        }
+
+        // 35. Appearance: Show copyable Peer ID badge in ProfileActivity
+        val peerProfileDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
+        if (peerProfileDef != null) {
+            val mPeerProfile = mutableClassDefBy(peerProfileDef)
+            val createViewM = mPeerProfile.methods.firstOrNull {
+                it.name == "createView" &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Landroid/content/Context;" &&
+                    it.returnType == "Landroid/view/View;"
+            }
+            val cvInsns = createViewM?.implementation?.instructions?.toList()
+            if (createViewM != null && cvInsns != null) {
+                for (k in cvInsns.size - 1 downTo 1) {
+                    if (cvInsns[k].opcode == Opcode.RETURN_OBJECT && cvInsns[k - 1].opcode == Opcode.IGET_OBJECT) {
+                        val fRef = (cvInsns[k - 1] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fRef != null && fRef.name == "fragmentView" && fRef.type == "Landroid/view/View;") {
+                            val retReg = (cvInsns[k] as OneRegisterInstruction).registerA
+                            val fragReg = (cvInsns[k - 1] as TwoRegisterInstruction).registerB
+                            if (retReg in 0..15 && fragReg in 0..15) {
+                                createViewM.addInstructions(
+                                    k,
+                                    "invoke-static {v$fragReg, v$retReg}, $HOOKS_CLASS->attachProfilePeerIdBadge(Ljava/lang/Object;Landroid/view/View;)V",
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // 34. Privacy: Allow screenshots everywhere (strip WindowManager.LayoutParams.FLAG_SECURE = 0x2000)

@@ -47,6 +47,7 @@ public final class VortexGramPrefs {
     public static final String KEY_CYCLIC_FOLDERS = "vg_cyclic_folders";
     public static final String KEY_QUICK_SAVE_BUTTON = "vg_quick_save_button";
     public static final String KEY_ALLOW_SCREENSHOTS = "vg_allow_screenshots";
+    public static final String KEY_SHOW_PEER_ID = "vg_show_peer_id";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -76,6 +77,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_WAVE2_B4_CHATS = "feat_wave2_b4_chats_019";
     public static final String FEATURE_WAVE2_B5_CHATS = "feat_wave2_b5_chats_020";
     public static final String FEATURE_WAVE2_B5_PRIVACY = "feat_wave2_b5_privacy_020";
+    public static final String FEATURE_WAVE2_B6_APPEARANCE = "feat_wave2_b6_appearance_022";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -100,7 +102,8 @@ public final class VortexGramPrefs {
         FEATURE_WAVE2_B3_MEDIA,
         FEATURE_WAVE2_B4_CHATS,
         FEATURE_WAVE2_B5_CHATS,
-        FEATURE_WAVE2_B5_PRIVACY
+        FEATURE_WAVE2_B5_PRIVACY,
+        FEATURE_WAVE2_B6_APPEARANCE
     };
 
     private static volatile Context appContext;
@@ -402,6 +405,13 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_ALLOW_SCREENSHOTS, v).apply();
     }
 
+    public static boolean isShowPeerId(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_SHOW_PEER_ID, false);
+    }
+    public static void setShowPeerId(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_SHOW_PEER_ID, v).apply();
+    }
+
     public static boolean isVerboseLogging(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VERBOSE_LOGGING, true);
     }
@@ -467,7 +477,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test21b";
+        cachedVersion = "0.1.0-test22";
         return cachedVersion;
     }
 

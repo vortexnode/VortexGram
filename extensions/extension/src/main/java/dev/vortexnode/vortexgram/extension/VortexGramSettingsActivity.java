@@ -401,6 +401,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CORE_SETTINGS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B6_APPEARANCE)
                 || (VortexGramHooks.isLocalPremiumPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM)),
             v -> showPage(PAGE_APPEARANCE, true, false)
         ));
@@ -519,6 +520,18 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setShowSeconds(this, checked);
                 VortexGramLogManager.i(this, "show_seconds=" + checked);
+            }
+        ));
+        visualCard.addView(VortexGramOneUi.createDivider(this));
+        visualCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "show_peer_id"),
+            VortexGramLocales.t(this, "show_peer_id_sub"),
+            VortexGramPrefs.isShowPeerId(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B6_APPEARANCE),
+            checked -> {
+                VortexGramPrefs.setShowPeerId(this, checked);
+                VortexGramLogManager.i(this, "show_peer_id=" + checked);
             }
         ));
         if (VortexGramHooks.isLocalPremiumPatched()) {
@@ -1132,6 +1145,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_peer_id"), "peer id user chat channel profile copy айди профиль копировать" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "local_premium"), "premium translate autotranslate icons премиум автоперевод иконки" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "highlight_days"), "highlight dot days подсветка" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "mark_all_viewed"), "clear dots viewed просмотрено" },

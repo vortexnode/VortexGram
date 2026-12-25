@@ -81,6 +81,8 @@ public final class VortexGramLogManager {
     private static volatile boolean cyclicFoldersLogged = false;
     private static volatile boolean quickSaveLogged = false;
     private static volatile boolean allowScreenshotsLogged = false;
+    private static volatile boolean quickSaveRenderedLogged = false;
+    private static volatile boolean peerIdLogged = false;
     private static volatile long lastAutoDlDebugMs = 0L;
 
     private VortexGramLogManager() {}
@@ -353,6 +355,20 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordQuickSaveRendered(Context ctx) {
+        if (!quickSaveRenderedLogged) {
+            quickSaveRenderedLogged = true;
+            i(ctx, "Quick save cloud button rendered");
+        }
+    }
+
+    public static void recordPeerIdActive(Context ctx) {
+        if (!peerIdLogged) {
+            peerIdLogged = true;
+            i(ctx, "Profile Peer ID badge hook active");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -385,6 +401,7 @@ public final class VortexGramLogManager {
             + " | cyclic_folders=" + VortexGramPrefs.isCyclicFoldersEnabled(ctx)
             + " | quick_save=" + VortexGramPrefs.isQuickSaveButtonEnabled(ctx)
             + " | allow_screenshots=" + VortexGramPrefs.isAllowScreenshotsEnabled(ctx)
+            + " | show_peer_id=" + VortexGramPrefs.isShowPeerId(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
