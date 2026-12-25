@@ -120,6 +120,92 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
+        // 2b. Fix Firebase Push (FCM) after re-signing & package rename:
+        // Map X-Android-Package and X-Android-Cert in FirebaseInstallationServiceClient.openHttpURLConnection
+        var fisClassType: String? = null
+        var fisMethodName: String? = null
+        classDefForEach { cls ->
+            if (fisClassType != null) return@classDefForEach
+            val match = cls.methods.firstOrNull { m ->
+                if (m.parameters.size != 2 ||
+                    m.parameters[0].type != "Ljava/net/URL;" ||
+                    m.parameters[1].type != "Ljava/lang/String;" ||
+                    m.returnType != "Ljava/net/HttpURLConnection;"
+                ) return@firstOrNull false
+                val insns = m.implementation?.instructions ?: return@firstOrNull false
+                var hasPkg = false
+                var hasCert = false
+                var hasKey = false
+                for (insn in insns) {
+                    val s = ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string ?: continue
+                    if (s == "X-Android-Package") hasPkg = true
+                    else if (s == "X-Android-Cert") hasCert = true
+                    else if (s == "x-goog-api-key") hasKey = true
+                }
+                hasPkg && hasCert && hasKey
+            }
+            if (match != null) {
+                fisClassType = cls.type
+                fisMethodName = match.name
+            }
+        }
+        var fisPkgHooked = false
+        var fisCertHooked = false
+        if (fisClassType != null && fisMethodName != null) {
+            val fisMethod = mutableClassDefBy(fisClassType!!).methods.firstOrNull {
+                it.name == fisMethodName &&
+                    it.parameters.size == 2 &&
+                    it.parameters[0].type == "Ljava/net/URL;" &&
+                    it.returnType == "Ljava/net/HttpURLConnection;"
+            }
+            val insns = fisMethod?.implementation?.instructions?.toList()
+            if (fisMethod != null && insns != null) {
+                val insertions = mutableListOf<Pair<Int, String>>()
+                for (i in insns.indices) {
+                    val s = ((insns[i] as? ReferenceInstruction)?.reference as? StringReference)?.string ?: continue
+                    if (s != "X-Android-Package" && s != "X-Android-Cert") continue
+                    val headerReg = (insns[i] as? OneRegisterInstruction)?.registerA ?: continue
+                    val end = minOf(insns.size - 1, i + 10)
+                    for (j in (i + 1)..end) {
+                        val ref = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                        if (ref.definingClass == "Ljava/net/URLConnection;" &&
+                            ref.name == "addRequestProperty" &&
+                            ref.parameterTypes == listOf("Ljava/lang/String;", "Ljava/lang/String;")
+                        ) {
+                            val fi = insns[j] as? FiveRegisterInstruction ?: continue
+                            if (fi.registerD == headerReg && fi.registerE in 0..15) {
+                                val valReg = fi.registerE
+                                if (s == "X-Android-Package") {
+                                    insertions.add(
+                                        j to """
+                                        invoke-static {v$valReg}, $HOOKS_CLASS->resolveFirebasePackage(Ljava/lang/String;)Ljava/lang/String;
+                                        move-result-object v$valReg
+                                        """.trimIndent(),
+                                    )
+                                    fisPkgHooked = true
+                                } else {
+                                    insertions.add(
+                                        j to """
+                                        invoke-static {v$valReg}, $HOOKS_CLASS->resolveFirebaseCertSha1(Ljava/lang/String;)Ljava/lang/String;
+                                        move-result-object v$valReg
+                                        """.trimIndent(),
+                                    )
+                                    fisCertHooked = true
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+                for ((idx, code) in insertions.sortedByDescending { it.first }) {
+                    fisMethod.addInstructions(idx, code)
+                }
+            }
+        }
+        check(fisPkgHooked && fisCertHooked) {
+            "Failed to hook Firebase Installations headers (pkg=$fisPkgHooked, cert=$fisCertHooked)"
+        }
+
         // 3. R8-resilient fingerprint for Telegram Settings tab (BaseFragment + fillItems(ArrayList)V referencing PREMIUM_GRACE)
         var settingsType: String? = null
         var settingsMethodName: String? = null

@@ -38,7 +38,11 @@ import java.util.Locale;
 import java.util.WeakHashMap;
 
 public final class VortexGramHooks {
+    private static final String OFFICIAL_PACKAGE_NAME = "org.telegram.messenger.web";
+    private static final String OFFICIAL_CERT_SHA1 = "9723E5838612E9C7C08CA2C6573B6026D7A51F8F";
     private static final String OFFICIAL_CERT_SHA256 = "49C1522548EBACD46CE322B6FD47F6092BB745D0F88082145CAF35E14DCC38E1";
+    private static volatile boolean firebasePkgLogged = false;
+    private static volatile boolean firebaseCertLogged = false;
     private static final String CARD_TAG = "vortexgram_native_settings_card";
 
     private static final String[] UPSELL_KEYWORDS = new String[] {
@@ -194,6 +198,28 @@ public final class VortexGramHooks {
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "onApplicationCreate failed", t);
         }
+    }
+
+    public static String resolveFirebasePackage(String original) {
+        if (!firebasePkgLogged) {
+            firebasePkgLogged = true;
+            VortexGramLogManager.i(
+                VortexGramPrefs.getAppContext(),
+                "Firebase X-Android-Package mapped (" + original + " -> " + OFFICIAL_PACKAGE_NAME + ")"
+            );
+        }
+        return OFFICIAL_PACKAGE_NAME;
+    }
+
+    public static String resolveFirebaseCertSha1(String original) {
+        if (!firebaseCertLogged) {
+            firebaseCertLogged = true;
+            VortexGramLogManager.i(
+                VortexGramPrefs.getAppContext(),
+                "Firebase X-Android-Cert SHA-1 mapped"
+            );
+        }
+        return OFFICIAL_CERT_SHA1;
     }
 
     public static String getSpoofedAppCertSha256(String actual) {

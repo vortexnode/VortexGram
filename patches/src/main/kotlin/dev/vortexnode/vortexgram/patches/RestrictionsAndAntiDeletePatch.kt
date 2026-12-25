@@ -282,8 +282,15 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
         var measureTimeName: String? = null
         classDefForEach { cls ->
             if (cellType != null) return@classDefForEach
+            val isChatMessageCell = cls.methods.any {
+                it.name == "getPrimaryMessageObject" && it.parameters.isEmpty()
+            }
+            if (!isChatMessageCell) return@classDefForEach
             val target = cls.methods.firstOrNull { m ->
-                if (m.parameters.size != 1 || m.returnType != "V") return@firstOrNull false
+                if (m.parameters.size != 1 ||
+                    m.parameters[0].type == "Lorg/telegram/tgnet/OutputSerializedData;" ||
+                    m.returnType != "V"
+                ) return@firstOrNull false
                 val insns = m.implementation?.instructions ?: return@firstOrNull false
                 var hasVideoPending = false
                 var hasViaBusinessBot = false
@@ -302,6 +309,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
             }
         }
 
+        var timeMarkHooked = false
         if (cellType != null && measureTimeName != null) {
             val mCls = mutableClassDefBy(cellType!!)
             val m = mCls.methods.firstOrNull {
@@ -342,10 +350,14 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                             move-result-object v$strReg
                             """.trimIndent(),
                         )
+                        timeMarkHooked = true
                         break
                     }
                 }
             }
+        }
+        check(timeMarkHooked) {
+            "Failed to hook ChatMessageCell.measureTime for Anti-Delete UI mark (cellType=$cellType, method=$measureTimeName)"
         }
     }
 }
