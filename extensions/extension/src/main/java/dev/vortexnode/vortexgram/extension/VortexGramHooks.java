@@ -49,6 +49,31 @@ public final class VortexGramHooks {
     private static volatile boolean firebaseCertLogged = false;
     private static final String CARD_TAG = "vortexgram_native_settings_card";
 
+    private static final String[] FEATURES_KEYWORDS = new String[] {
+        "telegram features",
+        "возможности telegram",
+        "можливості telegram",
+        "funciones de telegram",
+        "recursos do telegram",
+        "telegram-funktionen",
+        "fonctionnalités de telegram",
+        "funzioni di telegram",
+        "funkcje telegrama",
+        "telegram özellikleri",
+        "ميزات تيليجرام",
+        "ویژگی‌های تلگرام",
+        "telegram की विशेषताएँ",
+        "telegram 功能",
+        "telegram の機能",
+        "telegram 기능",
+        "fitur telegram",
+        "tính năng telegram",
+        "telegram-functies",
+        "vipengele vya telegram"
+    };
+
+    private static volatile Method cachedSendRequestMethod;
+
     private static final String[] UPSELL_KEYWORDS = new String[] {
         "telegram premium",
         "telegram stars",
@@ -676,8 +701,10 @@ public final class VortexGramHooks {
             if (ctx == null) ctx = VortexGramPrefs.getAppContext();
             if (ctx == null) return;
 
-            if (VortexGramPrefs.isHideUpsells(ctx)) {
-                filterUpsellItems(ctx, items);
+            boolean hideUpsells = VortexGramPrefs.isHideUpsells(ctx);
+            boolean hideDrawerPromo = VortexGramPrefs.isHideDrawerPromo(ctx);
+            if (hideUpsells || hideDrawerPromo) {
+                filterUpsellItems(ctx, items, hideUpsells, hideDrawerPromo);
             }
 
             String clsName = uItemClassName;
@@ -700,7 +727,7 @@ public final class VortexGramHooks {
     }
 
     @SuppressWarnings({"rawtypes"})
-    private static void filterUpsellItems(Context ctx, ArrayList items) {
+    private static void filterUpsellItems(Context ctx, ArrayList items, boolean hideUpsells, boolean hideDrawerPromo) {
         java.util.ArrayList<String> removedTitles = new java.util.ArrayList<>();
         Field titleField = null;
         Field subField = null;
@@ -733,7 +760,7 @@ public final class VortexGramHooks {
                     Object sv = subField.get(item);
                     if (sv != null) title = sv.toString();
                 }
-                if (title != null && isUpsellTitle(title)) {
+                if (title != null && ((hideUpsells && isUpsellTitle(title)) || (hideDrawerPromo && isFeaturesTitle(title)))) {
                     it.remove();
                     removedTitles.add(title);
                 }
@@ -768,6 +795,16 @@ public final class VortexGramHooks {
     private static boolean isUpsellTitle(String raw) {
         String low = raw.trim().toLowerCase(Locale.ROOT);
         for (String kw : UPSELL_KEYWORDS) {
+            if (low.equals(kw) || low.startsWith(kw + " ") || low.startsWith(kw + "\n")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isFeaturesTitle(String raw) {
+        String low = raw.trim().toLowerCase(Locale.ROOT);
+        for (String kw : FEATURES_KEYWORDS) {
             if (low.equals(kw) || low.startsWith(kw + " ") || low.startsWith(kw + "\n")) {
                 return true;
             }
@@ -2807,5 +2844,107 @@ public final class VortexGramHooks {
         try {
             VortexGramLogManager.recordPasskeyError(errorObj);
         } catch (Throwable ignored) {}
+    }
+
+    // === Stage 2 (0.1.0-test33): Extended Cleanup Hooks ===
+
+    public static boolean isHideSearchAdsEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            return ctx != null && VortexGramPrefs.isHideSearchAds(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static int sendSearchAdsRequest(Object connMgr, Object tlReq, Object delegate) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isHideSearchAds(ctx)) {
+                VortexGramLogManager.d(ctx, "Cleanup: blocked search ads request");
+                return 0;
+            }
+            if (connMgr == null || tlReq == null) return 0;
+            Method m = cachedSendRequestMethod;
+            if (m == null) {
+                for (Method cand : connMgr.getClass().getMethods()) {
+                    if ("sendRequest".equals(cand.getName()) && cand.getParameterTypes().length == 2
+                            && cand.getReturnType() == int.class) {
+                        m = cand;
+                        cachedSendRequestMethod = m;
+                        break;
+                    }
+                }
+            }
+            if (m != null) {
+                Object res = m.invoke(connMgr, tlReq, delegate);
+                if (res instanceof Integer) return (Integer) res;
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "sendSearchAdsRequest failed", t);
+        }
+        return 0;
+    }
+
+    public static boolean isHidePromoBannersEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isHidePromoBanners(ctx);
+            if (enabled) VortexGramLogManager.d(ctx, "Cleanup: blocked promo banner / proxy channel check");
+            return enabled;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isHideSimilarChannelsEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isHideSimilarChannels(ctx);
+            if (enabled) VortexGramLogManager.d(ctx, "Cleanup: blocked similar channels recommendations");
+            return enabled;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isHidePopularAppsEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isHidePopularApps(ctx);
+            if (enabled) VortexGramLogManager.d(ctx, "Cleanup: blocked popular apps fetch");
+            return enabled;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isHideGreetingStickerEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            return ctx != null && VortexGramPrefs.isHideGreetingSticker(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean filterAskAboutContacts(boolean orig) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isHideContactsNag(ctx)) {
+                return false;
+            }
+        } catch (Throwable ignored) {}
+        return orig;
+    }
+
+    public static boolean filterNeedPhonebook(boolean orig) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isHideDrawerPromo(ctx)) {
+                return false;
+            }
+        } catch (Throwable ignored) {}
+        return orig;
     }
 }

@@ -51,6 +51,13 @@ public final class VortexGramPrefs {
     public static final String KEY_BYPASS_RESTRICTIONS = "vg_bypass_restrictions";
     public static final String KEY_TRANSLATE_OWN_MESSAGES = "vg_translate_own_messages";
     public static final String KEY_ANTI_DELETE_MESSAGES = "vg_anti_delete_messages";
+    public static final String KEY_HIDE_SEARCH_ADS = "vg_hide_search_ads";
+    public static final String KEY_HIDE_PROMO_BANNERS = "vg_hide_promo_banners";
+    public static final String KEY_HIDE_SIMILAR_CHANNELS = "vg_hide_similar_channels";
+    public static final String KEY_HIDE_POPULAR_APPS = "vg_hide_popular_apps";
+    public static final String KEY_HIDE_GREETING_STICKER = "vg_hide_greeting_sticker";
+    public static final String KEY_HIDE_CONTACTS_NAG = "vg_hide_contacts_nag";
+    public static final String KEY_HIDE_DRAWER_PROMO = "vg_hide_drawer_promo";
     private static final String KEY_DELETED_MESSAGES_STORE = "vg_deleted_messages_v1";
     public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
     public static final String VIDEO_QUALITY_BEST = "best";
@@ -94,6 +101,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_VIDEO_QUALITY = "feat_video_quality_024";
     public static final String FEATURE_TRANSLATE_OWN = "feat_translate_own_026";
     public static final String FEATURE_ANTI_DELETE = "feat_anti_delete_026";
+    public static final String FEATURE_CLEANUP_PACK = "feat_cleanup_pack_033";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -123,7 +131,8 @@ public final class VortexGramPrefs {
         FEATURE_RESTRICTIONS_PATCH,
         FEATURE_VIDEO_QUALITY,
         FEATURE_TRANSLATE_OWN,
-        FEATURE_ANTI_DELETE
+        FEATURE_ANTI_DELETE,
+        FEATURE_CLEANUP_PACK
     };
 
     private static volatile Context appContext;
@@ -188,6 +197,68 @@ public final class VortexGramPrefs {
     }
     public static void setHideAds(Context ctx, boolean v) {
         prefs(ctx).edit().putBoolean(KEY_HIDE_ADS, v).apply();
+    }
+
+    public static boolean isHideSearchAds(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_SEARCH_ADS, false);
+    }
+    public static void setHideSearchAds(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_SEARCH_ADS, v).apply();
+    }
+
+    public static boolean isHidePromoBanners(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_PROMO_BANNERS, false);
+    }
+    public static void setHidePromoBanners(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_PROMO_BANNERS, v).apply();
+    }
+
+    public static boolean isHideSimilarChannels(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_SIMILAR_CHANNELS, false);
+    }
+    public static void setHideSimilarChannels(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_SIMILAR_CHANNELS, v).apply();
+    }
+
+    public static boolean isHidePopularApps(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_POPULAR_APPS, false);
+    }
+    public static void setHidePopularApps(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_POPULAR_APPS, v).apply();
+    }
+
+    public static boolean isHideGreetingSticker(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_GREETING_STICKER, false);
+    }
+    public static void setHideGreetingSticker(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_GREETING_STICKER, v).apply();
+    }
+
+    public static boolean isHideContactsNag(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_CONTACTS_NAG, false);
+    }
+    public static void setHideContactsNag(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_CONTACTS_NAG, v).apply();
+    }
+
+    public static boolean isHideDrawerPromo(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_HIDE_DRAWER_PROMO, false);
+    }
+    public static void setHideDrawerPromo(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_HIDE_DRAWER_PROMO, v).apply();
+    }
+
+    public static int getActiveCleanupCount(Context ctx) {
+        int c = 0;
+        if (isHideAds(ctx)) c++;
+        if (isHideSearchAds(ctx)) c++;
+        if (isHidePromoBanners(ctx)) c++;
+        if (isHideSimilarChannels(ctx)) c++;
+        if (isHidePopularApps(ctx)) c++;
+        if (isHideGreetingSticker(ctx)) c++;
+        if (isHideContactsNag(ctx)) c++;
+        if (isHideDrawerPromo(ctx)) c++;
+        return c;
     }
 
     public static boolean isHideStories(Context ctx) {

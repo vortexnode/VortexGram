@@ -35,6 +35,7 @@ public class VortexGramSettingsActivity extends Activity {
     private static final String PAGE_AUTODL_WHITELIST = "autodl_whitelist";
     private static final String PAGE_VIDEO_QUALITY = "video_quality";
     private static final String PAGE_PRIVACY = "privacy";
+    private static final String PAGE_CLEANUP = "cleanup";
     private static final String PAGE_UPDATES_LOGIN = "updates_login";
     private static final String PAGE_LOGS = "logs";
 
@@ -67,6 +68,8 @@ public class VortexGramSettingsActivity extends Activity {
             backCallback = () -> {
                 if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
                     showPage(PAGE_MEDIA, true, true);
+                } else if (PAGE_CLEANUP.equals(currentPage)) {
+                    showPage(PAGE_PRIVACY, true, true);
                 } else if (!PAGE_HUB.equals(currentPage)) {
                     showPage(PAGE_HUB, true, true);
                 } else {
@@ -298,6 +301,8 @@ public class VortexGramSettingsActivity extends Activity {
     private void navigateBack() {
         if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
+        } else if (PAGE_CLEANUP.equals(currentPage)) {
+            showPage(PAGE_PRIVACY, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
         } else {
@@ -309,6 +314,8 @@ public class VortexGramSettingsActivity extends Activity {
     public void onBackPressed() {
         if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
+        } else if (PAGE_CLEANUP.equals(currentPage)) {
+            showPage(PAGE_PRIVACY, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
         } else {
@@ -347,6 +354,10 @@ public class VortexGramSettingsActivity extends Activity {
             case PAGE_PRIVACY:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_privacy"));
                 content = buildPrivacyPage();
+                break;
+            case PAGE_CLEANUP:
+                headerTitleTv.setText(VortexGramLocales.t(this, "page_cleanup"));
+                content = buildCleanupPage();
                 break;
             case PAGE_UPDATES_LOGIN:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_updates_login"));
@@ -456,6 +467,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK)
                 || (VortexGramHooks.isRestrictionsPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_RESTRICTIONS_PATCH) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ANTI_DELETE))),
             v -> showPage(PAGE_PRIVACY, true, false)
         ));
@@ -1075,6 +1087,120 @@ public class VortexGramSettingsActivity extends Activity {
         return wrapScroll(body);
     }
 
+    private View buildCleanupPage() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_cleanup_ads")));
+        LinearLayout adsCard = VortexGramOneUi.createCard(this);
+        adsCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_ads"),
+            VortexGramLocales.t(this, "hide_ads_sub"),
+            VortexGramPrefs.isHideAds(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN),
+            checked -> {
+                VortexGramPrefs.setHideAds(this, checked);
+                VortexGramLogManager.i(this, "hide_ads=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        adsCard.addView(VortexGramOneUi.createDivider(this));
+        adsCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_search_ads"),
+            VortexGramLocales.t(this, "hide_search_ads_sub"),
+            VortexGramPrefs.isHideSearchAds(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            checked -> {
+                VortexGramPrefs.setHideSearchAds(this, checked);
+                VortexGramLogManager.i(this, "hide_search_ads=" + checked);
+            }
+        ));
+        adsCard.addView(VortexGramOneUi.createDivider(this));
+        adsCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_promo_banners"),
+            VortexGramLocales.t(this, "hide_promo_banners_sub"),
+            VortexGramPrefs.isHidePromoBanners(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            checked -> {
+                VortexGramPrefs.setHidePromoBanners(this, checked);
+                VortexGramLogManager.i(this, "hide_promo_banners=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        body.addView(adsCard);
+
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_cleanup_noise")));
+        LinearLayout noiseCard = VortexGramOneUi.createCard(this);
+        noiseCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_similar_channels"),
+            VortexGramLocales.t(this, "hide_similar_channels_sub"),
+            VortexGramPrefs.isHideSimilarChannels(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            checked -> {
+                VortexGramPrefs.setHideSimilarChannels(this, checked);
+                VortexGramLogManager.i(this, "hide_similar_channels=" + checked);
+            }
+        ));
+        noiseCard.addView(VortexGramOneUi.createDivider(this));
+        noiseCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_popular_apps"),
+            VortexGramLocales.t(this, "hide_popular_apps_sub"),
+            VortexGramPrefs.isHidePopularApps(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            checked -> {
+                VortexGramPrefs.setHidePopularApps(this, checked);
+                VortexGramLogManager.i(this, "hide_popular_apps=" + checked);
+            }
+        ));
+        noiseCard.addView(VortexGramOneUi.createDivider(this));
+        noiseCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_greeting_sticker"),
+            VortexGramLocales.t(this, "hide_greeting_sticker_sub"),
+            VortexGramPrefs.isHideGreetingSticker(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            checked -> {
+                VortexGramPrefs.setHideGreetingSticker(this, checked);
+                VortexGramLogManager.i(this, "hide_greeting_sticker=" + checked);
+            }
+        ));
+        noiseCard.addView(VortexGramOneUi.createDivider(this));
+        noiseCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_contacts_nag"),
+            VortexGramLocales.t(this, "hide_contacts_nag_sub"),
+            VortexGramPrefs.isHideContactsNag(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            checked -> {
+                VortexGramPrefs.setHideContactsNag(this, checked);
+                VortexGramLogManager.i(this, "hide_contacts_nag=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        noiseCard.addView(VortexGramOneUi.createDivider(this));
+        noiseCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_drawer_promo"),
+            VortexGramLocales.t(this, "hide_drawer_promo_sub"),
+            VortexGramPrefs.isHideDrawerPromo(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            checked -> {
+                VortexGramPrefs.setHideDrawerPromo(this, checked);
+                VortexGramLogManager.i(this, "hide_drawer_promo=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        body.addView(noiseCard);
+
+        return wrapScroll(body);
+    }
+
     private View buildPrivacyPage() {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -1095,17 +1221,15 @@ public class VortexGramSettingsActivity extends Activity {
             }
         ));
         adsCard.addView(VortexGramOneUi.createDivider(this));
-        adsCard.addView(VortexGramOneUi.createSwitchRow(
+        int cleanupCount = VortexGramPrefs.getActiveCleanupCount(this);
+        String cleanupSub = VortexGramLocales.t(this, "cleanup_active_count")
+            .replace("%d", Integer.toString(cleanupCount));
+        adsCard.addView(VortexGramOneUi.createSubNavRow(
             this,
-            VortexGramLocales.t(this, "hide_ads"),
-            VortexGramLocales.t(this, "hide_ads_sub"),
-            VortexGramPrefs.isHideAds(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN),
-            checked -> {
-                VortexGramPrefs.setHideAds(this, checked);
-                VortexGramLogManager.i(this, "hide_ads=" + checked);
-                markRestartNeeded();
-            }
+            VortexGramLocales.t(this, "page_cleanup"),
+            cleanupSub,
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK),
+            v -> showPage(PAGE_CLEANUP, true, false)
         ));
         adsCard.addView(VortexGramOneUi.createDivider(this));
         adsCard.addView(VortexGramOneUi.createSwitchRow(
@@ -1356,7 +1480,15 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "autodownload_whitelist"), "auto download whitelist channel media автозагрузка каналы белый список" },
             { PAGE_VIDEO_QUALITY, VortexGramLocales.t(this, "default_video_quality"), "video quality best auto 1080p 720p 480p 360p 240p качество видео лучшее авто" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_analytics"), "analytics telemetry log аналитика телеметрия" },
-            { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_ads"), "ads sponsored video реклама" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "page_cleanup"), "cleanup ads promo noise чистка реклама промо шум" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_ads"), "ads sponsored video channel реклама каналы" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_search_ads"), "search ads sponsored peers реклама поиск" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_promo_banners"), "promo banner proxy channel sponsor промо баннеры прокси канал" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_similar_channels"), "similar channels recommendations похожие каналы рекомендации" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_popular_apps"), "popular apps mini apps bots популярные приложения мини боты" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_greeting_sticker"), "greeting sticker empty new chat стикер приветствие новый чат" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_contacts_nag"), "contacts sync banner nag контакты синхронизация баннер" },
+            { PAGE_CLEANUP, VortexGramLocales.t(this, "hide_drawer_promo"), "invite friends telegram features menu пригласить друзей возможности" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_stories"), "stories истории" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_upsells"), "premium stars gifts промо звезды подарки" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_phone_number"), "phone number hide номер телефона скрыть" },

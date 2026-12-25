@@ -2830,6 +2830,253 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
+
+        // =========================================================================
+        // Stage 2 (0.1.0-test33): Extended Ad, Promo & Noise Cleanup (100% R8-resilient)
+        // =========================================================================
+
+        // 1 & 2. Promo banners / sponsored proxy channel + Similar channels recommendations (MessagesController)
+        val mcCleanupType = findControllerType("getMessagesController")
+        if (mcCleanupType != null) {
+            val mMc = mutableClassDefBy(mcCleanupType)
+
+            // 1. hide_promo_banners: checkPromoInfo(Z)V referencing TL_help_getPromoData
+            mMc.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Z" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
+                            "Lorg/telegram/tgnet/TLRPC\$TL_help_getPromoData;"
+                    } == true
+            }?.addInstructions(
+                0,
+                """
+                    invoke-static {}, $HOOKS_CLASS->isHidePromoBannersEnabled()Z
+                    move-result v0
+                    if-eqz v0, :vg_promo_ok
+                    return-void
+                    :vg_promo_ok
+                """.trimIndent(),
+            )
+
+            // 2. hide_similar_channels: getChannelRecommendations(J)L...; referencing TL_channels_getChannelRecommendations
+            mMc.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "J" &&
+                    m.returnType.startsWith("L") &&
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
+                            "Lorg/telegram/tgnet/TLRPC\$TL_channels_getChannelRecommendations;"
+                    } == true
+            }?.addInstructions(
+                0,
+                """
+                    invoke-static {}, $HOOKS_CLASS->isHideSimilarChannelsEnabled()Z
+                    move-result v0
+                    if-eqz v0, :vg_sim_ok
+                    const/4 v0, 0x0
+                    return-object v0
+                    :vg_sim_ok
+                """.trimIndent(),
+            )
+        }
+
+        // 3. hide_popular_apps: unique class referencing TL_bots$getPopularAppBots with ()V loader
+        var popularAppsType: String? = null
+        var popularAppsMethod: String? = null
+        classDefForEach { cls ->
+            if (popularAppsType != null) return@classDefForEach
+            if (cls.type.startsWith("Lorg/telegram/tgnet/")) return@classDefForEach
+            val m = cls.methods.firstOrNull { m ->
+                m.parameters.isEmpty() &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
+                            "Lorg/telegram/tgnet/tl/TL_bots\$getPopularAppBots;"
+                    } == true
+            }
+            if (m != null) {
+                popularAppsType = cls.type
+                popularAppsMethod = m.name
+            }
+        }
+        if (popularAppsType != null && popularAppsMethod != null) {
+            mutableClassDefBy(popularAppsType!!).methods.firstOrNull {
+                it.name == popularAppsMethod && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                    invoke-static {}, $HOOKS_CLASS->isHidePopularAppsEnabled()Z
+                    move-result v0
+                    if-eqz v0, :vg_pop_ok
+                    return-void
+                    :vg_pop_ok
+                """.trimIndent(),
+            )
+        }
+
+        // 4. hide_search_ads: unique class outside tgnet referencing TL_contacts_getSponsoredPeers
+        var searchAdsType: String? = null
+        var searchAdsMethod: String? = null
+        classDefForEach { cls ->
+            if (searchAdsType != null) return@classDefForEach
+            if (cls.type.startsWith("Lorg/telegram/tgnet/")) return@classDefForEach
+            val m = cls.methods.firstOrNull { m ->
+                m.implementation?.instructions?.any { insn ->
+                    insn.opcode == Opcode.NEW_INSTANCE &&
+                        ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
+                            "Lorg/telegram/tgnet/TLRPC\$TL_contacts_getSponsoredPeers;"
+                } == true
+            }
+            if (m != null) {
+                searchAdsType = cls.type
+                searchAdsMethod = m.name
+            }
+        }
+        if (searchAdsType != null && searchAdsMethod != null) {
+            mutableClassDefBy(searchAdsType!!).methods.firstOrNull {
+                it.name == searchAdsMethod && it.implementation != null
+            }?.let { m ->
+                val insns = m.implementation!!.instructions.toList()
+                val newIdx = insns.indexOfFirst { insn ->
+                    insn.opcode == Opcode.NEW_INSTANCE &&
+                        ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
+                            "Lorg/telegram/tgnet/TLRPC\$TL_contacts_getSponsoredPeers;"
+                }
+                if (newIdx >= 0) {
+                    val sendIdx = (newIdx + 1 until minOf(insns.size, newIdx + 30)).firstOrNull { i ->
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null &&
+                            ref.definingClass == "Lorg/telegram/tgnet/ConnectionsManager;" &&
+                            ref.name == "sendRequest" &&
+                            ref.parameterTypes.size == 2 &&
+                            ref.returnType == "I"
+                    }
+                    if (sendIdx != null) {
+                        val inv = insns[sendIdx] as? FiveRegisterInstruction
+                        if (inv != null) {
+                            val rMgr = inv.registerC
+                            val rReq = inv.registerD
+                            val rDel = inv.registerE
+                            m.replaceInstruction(
+                                sendIdx,
+                                "invoke-static {v$rMgr, v$rReq, v$rDel}, $HOOKS_CLASS->sendSearchAdsRequest(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)I",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. hide_greeting_sticker: unique LinearLayout subclass with setSticker(TLRPC$Document)V
+        var greetingViewType: String? = null
+        classDefForEach { cls ->
+            if (greetingViewType != null) return@classDefForEach
+            if (cls.superclass != "Landroid/widget/LinearLayout;") return@classDefForEach
+            val hasSetSticker = cls.methods.any { m ->
+                m.name == "setSticker" &&
+                    m.parameters.size == 1 &&
+                    m.parameters[0].type == "Lorg/telegram/tgnet/TLRPC\$Document;" &&
+                    m.returnType == "V"
+            }
+            if (hasSetSticker) {
+                greetingViewType = cls.type
+            }
+        }
+        if (greetingViewType != null) {
+            mutableClassDefBy(greetingViewType!!).methods.firstOrNull {
+                it.name == "onMeasure" &&
+                    it.parameters.size == 2 &&
+                    it.parameters[0].type == "I" &&
+                    it.parameters[1].type == "I" &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                    invoke-static {}, $HOOKS_CLASS->isHideGreetingStickerEnabled()Z
+                    move-result v0
+                    if-eqz v0, :vg_greet_ok
+                    const/16 v0, 0x8
+                    invoke-virtual {p0, v0}, Landroid/view/View;->setVisibility(I)V
+                    const/4 v0, 0x0
+                    invoke-virtual {p0, v0, v0}, $greetingViewType->setMeasuredDimension(II)V
+                    return-void
+                    :vg_greet_ok
+                """.trimIndent(),
+            )
+        }
+
+        // 6. hide_contacts_nag: DialogsActivity.onFragmentCreate()Z reading "askAboutContacts"
+        val baseFragForNag = findBaseFragmentType()
+        var dialogsNagType: String? = null
+        classDefForEach { cls ->
+            if (dialogsNagType != null) return@classDefForEach
+            if (baseFragForNag != null && cls.superclass != baseFragForNag) return@classDefForEach
+            val hasAsk = cls.methods.any { m ->
+                m.name == "onFragmentCreate" &&
+                    m.parameters.isEmpty() &&
+                    m.returnType == "Z" &&
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "askAboutContacts"
+                    } == true
+            }
+            if (hasAsk) dialogsNagType = cls.type
+        }
+        if (dialogsNagType != null) {
+            mutableClassDefBy(dialogsNagType!!).methods.firstOrNull {
+                it.name == "onFragmentCreate" && it.parameters.isEmpty() && it.returnType == "Z"
+            }?.let { m ->
+                val insns = m.implementation!!.instructions.toList()
+                val strIdx = insns.indexOfFirst { insn ->
+                    ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "askAboutContacts"
+                }
+                if (strIdx >= 0) {
+                    val moveIdx = (strIdx + 1 until minOf(insns.size, strIdx + 8)).firstOrNull { i ->
+                        insns[i].opcode == Opcode.MOVE_RESULT
+                    }
+                    if (moveIdx != null) {
+                        val reg = (insns[moveIdx] as OneRegisterInstruction).registerA
+                        m.addInstructions(
+                            moveIdx + 1,
+                            """
+                                invoke-static {v$reg}, $HOOKS_CLASS->filterAskAboutContacts(Z)Z
+                                move-result v$reg
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 7. hide_drawer_promo (Part B - ContactsActivity "needPhonebook" / Invite Friends)
+        val contactsActDef = classDefByOrNull("Lorg/telegram/ui/ContactsActivity;")
+        if (contactsActDef != null) {
+            mutableClassDefBy(contactsActDef).methods.firstOrNull {
+                it.name == "onFragmentCreate" && it.parameters.isEmpty() && it.returnType == "Z"
+            }?.let { m ->
+                val insns = m.implementation!!.instructions.toList()
+                val strIdx = insns.indexOfFirst { insn ->
+                    ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "needPhonebook"
+                }
+                if (strIdx >= 0) {
+                    val moveIdx = (strIdx + 1 until minOf(insns.size, strIdx + 8)).firstOrNull { i ->
+                        insns[i].opcode == Opcode.MOVE_RESULT
+                    }
+                    if (moveIdx != null) {
+                        val reg = (insns[moveIdx] as OneRegisterInstruction).registerA
+                        m.addInstructions(
+                            moveIdx + 1,
+                            """
+                                invoke-static {v$reg}, $HOOKS_CLASS->filterNeedPhonebook(Z)Z
+                                move-result v$reg
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+        }
+
         // Passkey login error diagnostic hook (R8-resilient fingerprint on CredentialManager callback)
         var passkeyCbType: String? = null
         var passkeyErrMethod: String? = null
