@@ -1,6 +1,12 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Set;
+import java.util.IdentityHashMap;
+import java.util.Collections;
+import java.lang.ref.WeakReference;
+import android.app.Application;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -224,6 +230,7 @@ public final class VortexGramHooks {
             VortexGramPrefs.init(ctx);
             VortexGramLogManager.init(ctx);
             VortexGramLogManager.i(ctx, "onApplicationCreate hook active");
+            registerActivityTracker(ctx);
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "onApplicationCreate failed", t);
         }
@@ -2890,7 +2897,7 @@ public final class VortexGramHooks {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             boolean enabled = ctx != null && VortexGramPrefs.isHidePromoBanners(ctx);
-            if (enabled) VortexGramLogManager.d(ctx, "Cleanup: blocked promo banner / proxy channel check");
+            if (enabled && sPromoBannerBlockedLogged.compareAndSet(false, true)) VortexGramLogManager.d(ctx, "Cleanup: blocked promo banner / proxy channel check");
             return enabled;
         } catch (Throwable ignored) {
             return false;
@@ -2901,7 +2908,7 @@ public final class VortexGramHooks {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             boolean enabled = ctx != null && VortexGramPrefs.isHideSimilarChannels(ctx);
-            if (enabled) VortexGramLogManager.d(ctx, "Cleanup: blocked similar channels recommendations");
+            if (enabled && sSimilarChannelsBlockedLogged.compareAndSet(false, true)) VortexGramLogManager.d(ctx, "Cleanup: blocked similar channels recommendations");
             return enabled;
         } catch (Throwable ignored) {
             return false;
@@ -2912,7 +2919,7 @@ public final class VortexGramHooks {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             boolean enabled = ctx != null && VortexGramPrefs.isHidePopularApps(ctx);
-            if (enabled) VortexGramLogManager.d(ctx, "Cleanup: blocked popular apps fetch");
+            if (enabled && sPopularAppsBlockedLogged.compareAndSet(false, true)) VortexGramLogManager.d(ctx, "Cleanup: blocked popular apps fetch");
             return enabled;
         } catch (Throwable ignored) {
             return false;
@@ -2946,5 +2953,221 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
         return orig;
+    }
+
+    private static final AtomicBoolean sPromoBannerBlockedLogged = new AtomicBoolean(false);
+    private static final AtomicBoolean sSimilarChannelsBlockedLogged = new AtomicBoolean(false);
+    private static final AtomicBoolean sPopularAppsBlockedLogged = new AtomicBoolean(false);
+
+    private static volatile WeakReference<Activity> sCurrentActivityRef;
+    private static final AtomicBoolean sActivityTrackerRegistered = new AtomicBoolean(false);
+
+    private static final Set<Object> sApprovedSendParams =
+        Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>()));
+    private static volatile Field sSendDocField;
+    private static volatile Field sSendMediaField;
+    private static volatile Method sSendMessageMethod;
+
+    private static void registerActivityTracker(Context ctx) {
+        if (ctx == null || !sActivityTrackerRegistered.compareAndSet(false, true)) return;
+        Context app = ctx.getApplicationContext();
+        if (!(app instanceof Application)) return;
+        ((Application) app).registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+                sCurrentActivityRef = new WeakReference<>(activity);
+            }
+            @Override
+            public void onActivityStarted(Activity activity) {
+                sCurrentActivityRef = new WeakReference<>(activity);
+            }
+            @Override
+            public void onActivityResumed(Activity activity) {
+                sCurrentActivityRef = new WeakReference<>(activity);
+            }
+            @Override
+            public void onActivityPaused(Activity activity) {}
+            @Override
+            public void onActivityStopped(Activity activity) {}
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
+            @Override
+            public void onActivityDestroyed(Activity activity) {
+                WeakReference<Activity> ref = sCurrentActivityRef;
+                if (ref != null && ref.get() == activity) {
+                    sCurrentActivityRef = null;
+                }
+            }
+        });
+    }
+
+    private static Activity getCurrentActivity() {
+        WeakReference<Activity> ref = sCurrentActivityRef;
+        Activity act = ref != null ? ref.get() : null;
+        if (act == null || act.isFinishing()) return null;
+        if (Build.VERSION.SDK_INT >= 17 && act.isDestroyed()) return null;
+        return act;
+    }
+
+    public static boolean interceptSendMessage(
+            final Object helper,
+            final Object params,
+            final String sendMethodName,
+            final String docFieldName,
+            final String mediaFieldName) {
+        try {
+            if (helper == null || params == null) return false;
+            if (sApprovedSendParams.remove(params)) {
+                return false;
+            }
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isAnySendConfirmEnabled(ctx)) return false;
+
+            Object doc = readParamField(params, docFieldName, true);
+            if (doc == null && mediaFieldName != null && !mediaFieldName.isEmpty()) {
+                Object media = readParamField(params, mediaFieldName, false);
+                if (media != null) {
+                    try {
+                        Field mediaDocF = media.getClass().getField("document");
+                        doc = mediaDocF.get(media);
+                    } catch (Throwable ignored) {}
+                }
+            }
+            if (doc == null) return false;
+
+            Object attrsObj = null;
+            try {
+                attrsObj = doc.getClass().getField("attributes").get(doc);
+            } catch (Throwable ignored) {}
+            if (!(attrsObj instanceof java.util.List)) return false;
+            java.util.List<?> attrs = (java.util.List<?>) attrsObj;
+            if (attrs.isEmpty()) return false;
+
+            boolean isSticker = false;
+            boolean isGif = false;
+            boolean isVoice = false;
+            boolean isVideoNote = false;
+
+            for (int i = 0; i < attrs.size(); i++) {
+                Object attr = attrs.get(i);
+                if (attr == null) continue;
+                String clsName = attr.getClass().getName();
+                if (clsName.contains("TL_documentAttributeSticker")) {
+                    isSticker = true;
+                } else if (clsName.contains("TL_documentAttributeAnimated")) {
+                    isGif = true;
+                } else if (clsName.contains("TL_documentAttributeAudio")) {
+                    try {
+                        if (attr.getClass().getField("voice").getBoolean(attr)) {
+                            isVoice = true;
+                        }
+                    } catch (Throwable ignored) {}
+                } else if (clsName.contains("TL_documentAttributeVideo")) {
+                    try {
+                        if (attr.getClass().getField("round_message").getBoolean(attr)) {
+                            isVideoNote = true;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+
+            final String kind;
+            final String msgKey;
+            if (isSticker && VortexGramPrefs.isConfirmSendSticker(ctx)) {
+                kind = "sticker";
+                msgKey = "confirm_send_sticker_msg";
+            } else if (isVideoNote && VortexGramPrefs.isConfirmSendVideoNote(ctx)) {
+                kind = "video_note";
+                msgKey = "confirm_send_video_note_msg";
+            } else if (isVoice && VortexGramPrefs.isConfirmSendVoice(ctx)) {
+                kind = "voice";
+                msgKey = "confirm_send_voice_msg";
+            } else if (isGif && VortexGramPrefs.isConfirmSendGif(ctx)) {
+                kind = "gif";
+                msgKey = "confirm_send_gif_msg";
+            } else {
+                return false;
+            }
+
+            final Activity act = getCurrentActivity();
+            if (act == null) return false;
+
+            Method targetMethod = sSendMessageMethod;
+            if (targetMethod == null || targetMethod.getDeclaringClass() != helper.getClass()) {
+                targetMethod = helper.getClass().getDeclaredMethod(sendMethodName, params.getClass());
+                targetMethod.setAccessible(true);
+                sSendMessageMethod = targetMethod;
+            }
+            final Method invokeSend = targetMethod;
+
+            final String title = VortexGramLocales.t(act, "confirm_send_title");
+            final String message = VortexGramLocales.t(act, msgKey);
+            final String btnSend = VortexGramLocales.t(act, "btn_send");
+            final String btnCancel = VortexGramLocales.t(act, "btn_cancel");
+
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    if (act.isFinishing() || (Build.VERSION.SDK_INT >= 17 && act.isDestroyed())) return;
+                    try {
+                        boolean dark = isTelegramThemeDark(act);
+                        int themeRes = dark
+                            ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                            : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
+                        new AlertDialog.Builder(act, themeRes)
+                            .setTitle(title)
+                            .setMessage(message)
+                            .setPositiveButton(btnSend, new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface dialog, int which) {
+                                    sApprovedSendParams.add(params);
+                                    VortexGramLogManager.d(act, "SendConfirm: confirmed " + kind);
+                                    try {
+                                        invokeSend.invoke(helper, params);
+                                    } catch (Throwable t) {
+                                        sApprovedSendParams.remove(params);
+                                        VortexGramLogManager.e(act, "SendConfirm: re-invoke failed", t);
+                                    }
+                                }
+                            })
+                            .setNegativeButton(btnCancel, new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface dialog, int which) {
+                                    VortexGramLogManager.d(act, "SendConfirm: cancelled " + kind);
+                                }
+                            })
+                            .setCancelable(true)
+                            .show();
+                    } catch (Throwable t) {
+                        VortexGramLogManager.e(act, "SendConfirm: dialog failed, sending directly", t);
+                        sApprovedSendParams.add(params);
+                        try {
+                            invokeSend.invoke(helper, params);
+                        } catch (Throwable ignored) {
+                            sApprovedSendParams.remove(params);
+                        }
+                    }
+                }
+            });
+            return true;
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "interceptSendMessage failed", t);
+            return false;
+        }
+    }
+
+    private static Object readParamField(Object params, String fieldName, boolean isDoc) {
+        if (fieldName == null || fieldName.isEmpty()) return null;
+        try {
+            Field f = isDoc ? sSendDocField : sSendMediaField;
+            if (f == null || f.getDeclaringClass() != params.getClass()) {
+                f = params.getClass().getDeclaredField(fieldName);
+                f.setAccessible(true);
+                if (isDoc) sSendDocField = f; else sSendMediaField = f;
+            }
+            return f.get(params);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 }

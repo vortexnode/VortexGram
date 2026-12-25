@@ -36,6 +36,7 @@ public class VortexGramSettingsActivity extends Activity {
     private static final String PAGE_VIDEO_QUALITY = "video_quality";
     private static final String PAGE_PRIVACY = "privacy";
     private static final String PAGE_CLEANUP = "cleanup";
+    private static final String PAGE_SEND_CONFIRM = "send_confirm";
     private static final String PAGE_UPDATES_LOGIN = "updates_login";
     private static final String PAGE_LOGS = "logs";
 
@@ -70,6 +71,8 @@ public class VortexGramSettingsActivity extends Activity {
                     showPage(PAGE_MEDIA, true, true);
                 } else if (PAGE_CLEANUP.equals(currentPage)) {
                     showPage(PAGE_PRIVACY, true, true);
+                } else if (PAGE_SEND_CONFIRM.equals(currentPage)) {
+                    showPage(PAGE_CHATS, true, true);
                 } else if (!PAGE_HUB.equals(currentPage)) {
                     showPage(PAGE_HUB, true, true);
                 } else {
@@ -303,6 +306,8 @@ public class VortexGramSettingsActivity extends Activity {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_PRIVACY, true, true);
+        } else if (PAGE_SEND_CONFIRM.equals(currentPage)) {
+            showPage(PAGE_CHATS, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
         } else {
@@ -316,6 +321,8 @@ public class VortexGramSettingsActivity extends Activity {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_PRIVACY, true, true);
+        } else if (PAGE_SEND_CONFIRM.equals(currentPage)) {
+            showPage(PAGE_CHATS, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
         } else {
@@ -358,6 +365,10 @@ public class VortexGramSettingsActivity extends Activity {
             case PAGE_CLEANUP:
                 headerTitleTv.setText(VortexGramLocales.t(this, "page_cleanup"));
                 content = buildCleanupPage();
+                break;
+            case PAGE_SEND_CONFIRM:
+                headerTitleTv.setText(VortexGramLocales.t(this, "page_send_confirm"));
+                content = buildSendConfirmPage();
                 break;
             case PAGE_UPDATES_LOGIN:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_updates_login"));
@@ -443,7 +454,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_CHATS),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_CHATS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -743,6 +755,76 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setQuickSaveButtonEnabled(this, checked);
                 VortexGramLogManager.i(this, "quick_save_button=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        int scCount = VortexGramPrefs.getSendConfirmEnabledCount(this);
+        String scSub = scCount > 0
+            ? VortexGramLocales.t(this, "send_confirm_sub_count").replace("%d", Integer.toString(scCount))
+            : VortexGramLocales.t(this, "send_confirm_sub_none");
+        card.addView(VortexGramOneUi.createSubNavRow(
+            this,
+            VortexGramLocales.t(this, "page_send_confirm"),
+            scSub,
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM),
+            v -> showPage(PAGE_SEND_CONFIRM, true, false)
+        ));
+        body.addView(card);
+        return wrapScroll(body);
+    }
+
+    private View buildSendConfirmPage() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        LinearLayout card = VortexGramOneUi.createCard(this);
+        boolean isNew = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM);
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "confirm_send_sticker"),
+            VortexGramLocales.t(this, "confirm_send_sticker_sub"),
+            VortexGramPrefs.isConfirmSendSticker(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setConfirmSendSticker(this, checked);
+                VortexGramLogManager.i(this, "confirm_send_sticker=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "confirm_send_gif"),
+            VortexGramLocales.t(this, "confirm_send_gif_sub"),
+            VortexGramPrefs.isConfirmSendGif(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setConfirmSendGif(this, checked);
+                VortexGramLogManager.i(this, "confirm_send_gif=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "confirm_send_voice"),
+            VortexGramLocales.t(this, "confirm_send_voice_sub"),
+            VortexGramPrefs.isConfirmSendVoice(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setConfirmSendVoice(this, checked);
+                VortexGramLogManager.i(this, "confirm_send_voice=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "confirm_send_video_note"),
+            VortexGramLocales.t(this, "confirm_send_video_note_sub"),
+            VortexGramPrefs.isConfirmSendVideoNote(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setConfirmSendVideoNote(this, checked);
+                VortexGramLogManager.i(this, "confirm_send_video_note=" + checked);
             }
         ));
         body.addView(card);
@@ -1471,6 +1553,11 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "always_add_to_folder"), "folder add to folder папка добавить в папку" },
             { PAGE_CHATS, VortexGramLocales.t(this, "cyclic_folders"), "cyclic folders loop tabs swipe циклическая смена папок папки" },
             { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
+            { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
+            { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },
+            { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_gif"), "confirm gif animation send подтверждение гиф анимация" },
+            { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_voice"), "confirm voice audio record send подтверждение голосовые аудио" },
+            { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_video_note"), "confirm video note round circle send подтверждение кружки видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },

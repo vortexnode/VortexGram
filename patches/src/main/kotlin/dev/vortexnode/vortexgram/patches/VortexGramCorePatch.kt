@@ -3077,6 +3077,58 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
+        // Send confirmation hook (Stickers, GIFs, Voice messages, Video notes)
+        // Structural R8-resilient resolution via BaseController.getSendMessagesHelper() -> sendMessage(SendMessageParams)
+        run {
+            val sendHelperType = findControllerType("getSendMessagesHelper")
+            val sendHelperDef = classDefByOrNull(sendHelperType)
+            var sendMethodName: String? = null
+            var sendParamType: String? = null
+            var docFieldName: String? = null
+            var mediaFieldName: String? = null
+            if (sendHelperDef != null) {
+                for (m in sendHelperDef.methods) {
+                    if (m.returnType != "V" || m.parameters.size != 1) continue
+                    val pType = m.parameters[0].type.toString()
+                    if (!pType.startsWith("L") || pType.startsWith("Ljava/") || pType.startsWith("Landroid/")) continue
+                    val pCls = classDefByOrNull(pType) ?: continue
+                    val docF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_document;" }
+                    val photoF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_photo;" }
+                    val gameF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_game;" }
+                    val mediaF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$MessageMedia;" }
+                    if (docF != null && photoF != null && gameF != null) {
+                        sendMethodName = m.name
+                        sendParamType = pType
+                        docFieldName = docF.name
+                        mediaFieldName = mediaF?.name ?: ""
+                        break
+                    }
+                }
+            }
+            if (sendMethodName != null && sendParamType != null && docFieldName != null) {
+                mutableClassDefBy(sendHelperType).methods.firstOrNull {
+                    it.name == sendMethodName &&
+                        it.parameters.size == 1 &&
+                        it.parameters[0].type == sendParamType &&
+                        it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    """
+                    move-object/from16 v0, p0
+                    move-object/from16 v1, p1
+                    const-string v2, "$sendMethodName"
+                    const-string v3, "$docFieldName"
+                    const-string v4, "$mediaFieldName"
+                    invoke-static {v0, v1, v2, v3, v4}, $HOOKS_CLASS->interceptSendMessage(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z
+                    move-result v0
+                    if-eqz v0, :vortex_send_confirm_continue
+                    return-void
+                    :vortex_send_confirm_continue
+                    """.trimIndent(),
+                )
+            }
+        }
+
         // Passkey login error diagnostic hook (R8-resilient fingerprint on CredentialManager callback)
         var passkeyCbType: String? = null
         var passkeyErrMethod: String? = null

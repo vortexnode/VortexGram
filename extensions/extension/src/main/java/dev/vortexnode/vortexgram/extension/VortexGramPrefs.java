@@ -58,6 +58,10 @@ public final class VortexGramPrefs {
     public static final String KEY_HIDE_GREETING_STICKER = "vg_hide_greeting_sticker";
     public static final String KEY_HIDE_CONTACTS_NAG = "vg_hide_contacts_nag";
     public static final String KEY_HIDE_DRAWER_PROMO = "vg_hide_drawer_promo";
+    public static final String KEY_CONFIRM_SEND_STICKER = "vg_confirm_send_sticker";
+    public static final String KEY_CONFIRM_SEND_GIF = "vg_confirm_send_gif";
+    public static final String KEY_CONFIRM_SEND_VOICE = "vg_confirm_send_voice";
+    public static final String KEY_CONFIRM_SEND_VIDEO_NOTE = "vg_confirm_send_video_note";
     private static final String KEY_DELETED_MESSAGES_STORE = "vg_deleted_messages_v1";
     public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
     public static final String VIDEO_QUALITY_BEST = "best";
@@ -102,6 +106,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_TRANSLATE_OWN = "feat_translate_own_026";
     public static final String FEATURE_ANTI_DELETE = "feat_anti_delete_026";
     public static final String FEATURE_CLEANUP_PACK = "feat_cleanup_pack_033";
+    public static final String FEATURE_SEND_CONFIRM = "feat_send_confirm_034";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -132,7 +137,8 @@ public final class VortexGramPrefs {
         FEATURE_VIDEO_QUALITY,
         FEATURE_TRANSLATE_OWN,
         FEATURE_ANTI_DELETE,
-        FEATURE_CLEANUP_PACK
+        FEATURE_CLEANUP_PACK,
+        FEATURE_SEND_CONFIRM
     };
 
     private static volatile Context appContext;
@@ -662,5 +668,55 @@ public final class VortexGramPrefs {
 
     public static boolean isTestBuild(Context ctx) {
         return getBuildVersion(ctx).contains("-test");
+    }
+
+    public static boolean isConfirmSendSticker(Context ctx) {
+        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_STICKER, false);
+    }
+
+    public static void setConfirmSendSticker(Context ctx, boolean enabled) {
+        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_STICKER, enabled).apply();
+    }
+
+    public static boolean isConfirmSendGif(Context ctx) {
+        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_GIF, false);
+    }
+
+    public static void setConfirmSendGif(Context ctx, boolean enabled) {
+        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_GIF, enabled).apply();
+    }
+
+    public static boolean isConfirmSendVoice(Context ctx) {
+        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_VOICE, false);
+    }
+
+    public static void setConfirmSendVoice(Context ctx, boolean enabled) {
+        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_VOICE, enabled).apply();
+    }
+
+    public static boolean isConfirmSendVideoNote(Context ctx) {
+        return getPrefs(ctx).getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false);
+    }
+
+    public static void setConfirmSendVideoNote(Context ctx, boolean enabled) {
+        getPrefs(ctx).edit().putBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, enabled).apply();
+    }
+
+    public static boolean isAnySendConfirmEnabled(Context ctx) {
+        SharedPreferences p = getPrefs(ctx);
+        return p.getBoolean(KEY_CONFIRM_SEND_STICKER, false)
+            || p.getBoolean(KEY_CONFIRM_SEND_GIF, false)
+            || p.getBoolean(KEY_CONFIRM_SEND_VOICE, false)
+            || p.getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false);
+    }
+
+    public static int getSendConfirmEnabledCount(Context ctx) {
+        SharedPreferences p = getPrefs(ctx);
+        int count = 0;
+        if (p.getBoolean(KEY_CONFIRM_SEND_STICKER, false)) count++;
+        if (p.getBoolean(KEY_CONFIRM_SEND_GIF, false)) count++;
+        if (p.getBoolean(KEY_CONFIRM_SEND_VOICE, false)) count++;
+        if (p.getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false)) count++;
+        return count;
     }
 }
