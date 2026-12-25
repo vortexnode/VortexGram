@@ -2335,9 +2335,9 @@ val vortexGramCorePatch = bytecodePatch(
 
         // Resolve LaunchActivity.getSafeLastFragment() (static ()Lorg/telegram/ui/ActionBar/e;)
         var launchGetFragName: String? = null
-        val launchDef = classDefByOrNull("Lorg/telegram/ui/LaunchActivity;")
-        if (launchDef != null) {
-            for (m in launchDef.methods) {
+        val qsLaunchDef = classDefByOrNull("Lorg/telegram/ui/LaunchActivity;")
+        if (qsLaunchDef != null) {
+            for (m in qsLaunchDef.methods) {
                 if (m.parameters.isEmpty() && m.returnType == "Lorg/telegram/ui/ActionBar/e;") {
                     val hasSafe = m.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
