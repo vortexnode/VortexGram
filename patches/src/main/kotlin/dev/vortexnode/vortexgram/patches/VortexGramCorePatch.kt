@@ -3179,8 +3179,7 @@ val vortexGramCorePatch = bytecodePatch(
                 shareAlertType = cls.type
             }
         }
-        if (shareAlertType != null) {
-            val saType = shareAlertType
+        shareAlertType?.let { saType ->
             val saCls = classDefByOrNull(saType)
             val mainCtor = saCls?.methods?.firstOrNull {
                 it.name == "<init>" && it.parameters.size >= 11 && it.parameters[0].type == "Landroid/content/Context;"
@@ -3390,9 +3389,12 @@ val vortexGramCorePatch = bytecodePatch(
                                 sendLambdaMethod = m.name
                             }
                         }
-                        if (sendLambdaType != null && sendLambdaField != null && sendLambdaMethod != null) {
-                            mutableClassDefBy(sendLambdaType).methods.firstOrNull {
-                                it.name == sendLambdaMethod && it.parameters.size == 1 && it.returnType == "V"
+                        val slType = sendLambdaType
+                        val slField = sendLambdaField
+                        val slMethod = sendLambdaMethod
+                        if (slType != null && slField != null && slMethod != null) {
+                            mutableClassDefBy(slType).methods.firstOrNull {
+                                it.name == slMethod && it.parameters.size == 1 && it.returnType == "V"
                             }?.let { mutLambda ->
                                 val retIndices = mutLambda.implementation!!.instructions
                                     .withIndex()
@@ -3409,7 +3411,7 @@ val vortexGramCorePatch = bytecodePatch(
                                     0,
                                     """
                                     move-object/from16 v0, p0
-                                    iget-object v0, v0, $sendLambdaType->$sendLambdaField:$saType
+                                    iget-object v0, v0, $slType->$slField:$saType
                                     invoke-static {v0}, $SHARE_MENU_CLASS->beginSend(Ljava/lang/Object;)V
                                     """.trimIndent(),
                                 )
@@ -3446,7 +3448,7 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
         if (passkeyCbType != null && passkeyErrMethod != null) {
-            mutableClassDefBy(passkeyCbType!!).methods.firstOrNull {
+            passkeyCbType?.let { mutableClassDefBy(it) }.methods.firstOrNull {
                 it.name == passkeyErrMethod &&
                     it.parameters.size == 1 &&
                     it.parameters[0].type == "Ljava/lang/Object;" &&

@@ -1918,18 +1918,19 @@ public final class VortexGramHooks {
             float shareX = qsShareXField.getFloat(cell);
             float shareY = qsShareYField.getFloat(cell);
             float density = ctx.getResources().getDisplayMetrics().density;
-            float size = 32f * density;
-            float gap = 8f * density;
-            float left = shareX;
-            float right = shareX + size;
+            float nativeShareSize = 32f * density;
+            float size = 30f * density;
+            float gap = 4f * density;
+            float left = shareX + (nativeShareSize - size) * 0.5f;
+            float right = left + size;
             float bottom = shareY - gap;
             float top = bottom - size;
-            if (top < 0f) {
-                float sideLeft = shareX + size + (6f * density);
+            if (top < 1f * density) {
+                float sideLeft = shareX + nativeShareSize + gap;
                 if (sideLeft + size <= cell.getWidth() - (2f * density)) {
                     left = sideLeft;
                     right = left + size;
-                    top = shareY;
+                    top = shareY + (nativeShareSize - size) * 0.5f;
                     bottom = top + size;
                 } else {
                     quickSaveRects.remove(cell);
