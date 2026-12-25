@@ -2238,19 +2238,22 @@ val vortexGramCorePatch = bytecodePatch(
         var chatCellType: String? = null
         var groupMsgsType: String? = null
         var cellAccountFieldName: String? = null
+        var shareXFieldName: String? = null
+        var shareYFieldName: String? = null
+        var cellPaintMethodName: String? = null
         classDefForEach { cls ->
             if (chatCellType != null) return@classDefForEach
             val hasGetMsg = cls.methods.any { it.name == "getMessageObject" && it.parameters.isEmpty() }
             if (!hasGetMsg) return@classDefForEach
             val grpM = cls.methods.firstOrNull { it.name == "getCurrentMessagesGroup" && it.parameters.isEmpty() }
                 ?: return@classDefForEach
-            val hasActionBg = cls.methods.any { m ->
+            val hasShareIcon = cls.methods.any { m ->
                 m.implementation?.instructions?.any { insn ->
                     val ref = (insn as? ReferenceInstruction)?.reference
-                    ref is StringReference && ref.string == "paintChatActionBackgroundSelected"
+                    ref is StringReference && ref.string == "drawableShareIcon"
                 } == true
             }
-            if (hasActionBg) {
+            if (hasShareIcon) {
                 chatCellType = cls.type
                 groupMsgsType = grpM.returnType
             }
@@ -2299,6 +2302,55 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
+        // Resolve BulletinFactory (Saved Messages + emoji tag picker banner)
+        var bulletinFactoryType: String? = null
+        var bulletinOfName: String? = null
+        var bulletinShowSavedName: String? = null
+        classDefForEach { cls ->
+            if (bulletinFactoryType != null) return@classDefForEach
+            val hasTagStr = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is StringReference && ref.string == "SavedTagMessagesTagged"
+                } == true
+            }
+            if (!hasTagStr) return@classDefForEach
+            val ofM = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Lorg/telegram/ui/ActionBar/e;" &&
+                    m.returnType == cls.type
+            }
+            val showSavedM = cls.methods.firstOrNull { m ->
+                m.parameters.size == 2 &&
+                    m.parameters[0].type == "I" &&
+                    m.parameters[1].type == "J" &&
+                    m.returnType == "Z"
+            }
+            if (ofM != null && showSavedM != null) {
+                bulletinFactoryType = cls.type
+                bulletinOfName = ofM.name
+                bulletinShowSavedName = showSavedM.name
+            }
+        }
+
+        // Resolve LaunchActivity.getSafeLastFragment() (static ()Lorg/telegram/ui/ActionBar/e;)
+        var launchGetFragName: String? = null
+        val launchDef = classDefByOrNull("Lorg/telegram/ui/LaunchActivity;")
+        if (launchDef != null) {
+            for (m in launchDef.methods) {
+                if (m.parameters.isEmpty() && m.returnType == "Lorg/telegram/ui/ActionBar/e;") {
+                    val hasSafe = m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference && ref.name == "getSafeLastFragment"
+                    } == true
+                    if (hasSafe) {
+                        launchGetFragName = m.name
+                        break
+                    }
+                }
+            }
+        }
+
         var groupMsgsFieldName: String? = null
         if (groupMsgsType != null) {
             val gDef = classDefByOrNull(groupMsgsType!!)
@@ -2309,7 +2361,12 @@ val vortexGramCorePatch = bytecodePatch(
             sendHelperFwdName != null && userCfgGetIdName != null
         ) {
             val ccCls = mutableClassDefBy(chatCellType!!)
-            // Find currentAccount int field on ChatMessageCell (read right before static (I)Lh5a; or (I)Ld97;)
+            cellPaintMethodName = ccCls.methods.firstOrNull {
+                it.parameters.size == 1 &&
+                    it.parameters[0].type == "Ljava/lang/String;" &&
+                    it.returnType == "Landroid/graphics/Paint;"
+            }?.name
+
             for (m in ccCls.methods) {
                 if (cellAccountFieldName != null) break
                 val insns = m.implementation?.instructions?.toList() ?: continue
@@ -2325,8 +2382,59 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
+            // Hook right before "drawableShareIcon" in ChatMessageCell.drawShareButton (w1)
+            for (m in ccCls.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                var shareIconIdx = -1
+                for (j in insns.indices) {
+                    val rj = (insns[j] as? ReferenceInstruction)?.reference
+                    if (rj is StringReference && rj.string == "drawableShareIcon") {
+                        shareIconIdx = j
+                        break
+                    }
+                }
+                if (shareIconIdx < 0) continue
+
+                var thisReg = -1
+                var canvasReg = -1
+                // Next instruction calls a2(String)Drawable on thisReg
+                if (shareIconIdx + 1 < insns.size) {
+                    val fiThis = insns[shareIconIdx + 1] as? FiveRegisterInstruction
+                    if (fiThis != null) thisReg = fiThis.registerC
+                }
+                // Find float fields f9 (shareX) and g9 (shareY) + Drawable.draw(Canvas) right after setBounds
+                val floatFields = mutableListOf<String>()
+                for (k in shareIconIdx + 1 until minOf(shareIconIdx + 35, insns.size)) {
+                    val rk = (insns[k] as? ReferenceInstruction)?.reference
+                    if (rk is FieldReference && rk.definingClass == chatCellType && rk.type == "F") {
+                        if (!floatFields.contains(rk.name)) floatFields.add(rk.name)
+                    }
+                    if (rk is MethodReference &&
+                        rk.definingClass == "Landroid/graphics/drawable/Drawable;" &&
+                        rk.name == "draw" &&
+                        rk.parameterTypes == listOf("Landroid/graphics/Canvas;")
+                    ) {
+                        val fiDraw = insns[k] as? FiveRegisterInstruction
+                        if (fiDraw != null) canvasReg = fiDraw.registerD
+                        break
+                    }
+                }
+                if (floatFields.size >= 2) {
+                    shareXFieldName = floatFields[0]
+                    shareYFieldName = floatFields[1]
+                }
+                if (thisReg in 0..15 && canvasReg in 0..15) {
+                    m.addInstructions(
+                        shareIconIdx,
+                        "invoke-static {v$thisReg, v$canvasReg}, $HOOKS_CLASS->drawQuickSaveButton(Landroid/view/View;Landroid/graphics/Canvas;)V",
+                    )
+                }
+                break
+            }
+
             // Register bridge in ApplicationLoader.onCreate
             val shJavaName = sendHelperType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+            val bfJavaName = bulletinFactoryType?.removePrefix("L")?.removeSuffix(";")?.replace('/', '.') ?: ""
             val packedBridge = listOf(
                 shJavaName,
                 sendHelperGetInstName!!,
@@ -2334,6 +2442,13 @@ val vortexGramCorePatch = bytecodePatch(
                 userCfgGetIdName!!,
                 cellAccountFieldName ?: "",
                 groupMsgsFieldName ?: "",
+                shareXFieldName ?: "",
+                shareYFieldName ?: "",
+                cellPaintMethodName ?: "",
+                bfJavaName,
+                bulletinOfName ?: "",
+                bulletinShowSavedName ?: "",
+                launchGetFragName ?: "",
             ).joinToString("|")
 
             val appLoaderDef2 = classDefByOrNull("Lorg/telegram/messenger/ApplicationLoader;")
@@ -2347,53 +2462,6 @@ val vortexGramCorePatch = bytecodePatch(
                     invoke-static {v0}, $HOOKS_CLASS->registerQuickSaveBridge(Ljava/lang/String;)V
                     """.trimIndent(),
                 )
-            }
-
-            // Hook drawShareButton / drawSideButton methods right after drawRoundRect(RectF, F, F, Paint)V
-            for (m in ccCls.methods) {
-                val insns = m.implementation?.instructions?.toList() ?: continue
-                val hasActionSelected = insns.any { insn ->
-                    val ref = (insn as? ReferenceInstruction)?.reference
-                    ref is StringReference && ref.string == "paintChatActionBackgroundSelected"
-                }
-                if (!hasActionSelected) continue
-                val patchPoints = mutableListOf<Triple<Int, Int, Triple<Int, Int, Int>>>()
-                for (j in insns.indices) {
-                    val rj = (insns[j] as? ReferenceInstruction)?.reference
-                    if (rj is MethodReference &&
-                        rj.definingClass == "Landroid/graphics/Canvas;" &&
-                        rj.name == "drawRoundRect" &&
-                        rj.parameterTypes == listOf("Landroid/graphics/RectF;", "F", "F", "Landroid/graphics/Paint;")
-                    ) {
-                        var thisReg = -1
-                        for (b in maxOf(0, j - 6) until j) {
-                            val rb = (insns[b] as? ReferenceInstruction)?.reference
-                            if (rb is MethodReference && rb.definingClass == chatCellType &&
-                                rb.parameterTypes == listOf("Ljava/lang/String;") &&
-                                rb.returnType == "Landroid/graphics/Paint;"
-                            ) {
-                                val fiThis = insns[b] as? FiveRegisterInstruction
-                                if (fiThis != null) thisReg = fiThis.registerC
-                            }
-                        }
-                        val fiDraw = insns[j] as? FiveRegisterInstruction
-                        if (fiDraw != null && thisReg in 0..15) {
-                            val cReg = fiDraw.registerC
-                            val rReg = fiDraw.registerD
-                            val pReg = fiDraw.registerG
-                            if (cReg in 0..15 && rReg in 0..15 && pReg in 0..15) {
-                                patchPoints.add(Triple(j + 1, thisReg, Triple(cReg, rReg, pReg)))
-                            }
-                        }
-                    }
-                }
-                for ((idx, thisReg, regs) in patchPoints.sortedByDescending { it.first }) {
-                    val (cReg, rReg, pReg) = regs
-                    m.addInstructions(
-                        idx,
-                        "invoke-static {v$thisReg, v$cReg, v$rReg, v$pReg}, $HOOKS_CLASS->drawQuickSaveButton(Landroid/view/View;Landroid/graphics/Canvas;Landroid/graphics/RectF;Landroid/graphics/Paint;)V",
-                    )
-                }
             }
 
             // Hook ChatMessageCell.onTouchEvent(MotionEvent)Z at index 0

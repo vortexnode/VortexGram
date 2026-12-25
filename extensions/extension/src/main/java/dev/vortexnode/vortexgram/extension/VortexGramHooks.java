@@ -1546,14 +1546,25 @@ public final class VortexGramHooks {
     private static volatile String qsUserConfigGetIdName;
     private static volatile String qsCellAccountFieldName;
     private static volatile String qsGroupMessagesFieldName;
+    private static volatile String qsShareXFieldName;
+    private static volatile String qsShareYFieldName;
+    private static volatile String qsCellPaintMethodName;
+    private static volatile String qsBulletinFactoryClassName;
+    private static volatile String qsBulletinOfMethodName;
+    private static volatile String qsBulletinShowSavedMethodName;
+    private static volatile String qsLaunchGetFragMethodName;
 
     private static final WeakHashMap<View, RectF> quickSaveRects = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> quickSavePressed = new WeakHashMap<>();
+    private static Paint qsFallbackBgPaint;
     private static Paint qsIconPaint;
     private static Paint qsPressedOverlayPaint;
     private static Method qsGetMessageObjMethod;
     private static Method qsGetGroupMethod;
+    private static Method qsGetPaintMethod;
     private static Field qsAccountField;
+    private static Field qsShareXField;
+    private static Field qsShareYField;
     private static Field qsGroupListField;
     private static Field qsMsgOwnerField;
     private static Field qsPeerIdField;
@@ -1562,18 +1573,36 @@ public final class VortexGramHooks {
     private static Method qsSendHelperGetUserCfgMethod;
     private static Method qsUserCfgGetIdMethod;
     private static Method qsSendHelperFwdMethod;
+    private static Method qsBulletinOfMethod;
+    private static Method qsBulletinShowSavedMethod;
+    private static Method qsLaunchGetFragMethod;
     private static volatile boolean qsReflectionReady = false;
+
+    private static String nonEmpty(String s) {
+        return (s != null && !s.isEmpty()) ? s : null;
+    }
 
     public static void registerQuickSaveBridge(String packed) {
         if (packed == null) return;
         String[] parts = packed.split("\\|", -1);
         if (parts.length < 6) return;
-        qsSendHelperClassName = parts[0];
-        qsSendHelperGetInstanceName = parts[1];
-        qsSendHelperForwardName = parts[2];
-        qsUserConfigGetIdName = parts[3];
-        qsCellAccountFieldName = parts[4];
-        qsGroupMessagesFieldName = parts[5];
+        qsSendHelperClassName = nonEmpty(parts[0]);
+        qsSendHelperGetInstanceName = nonEmpty(parts[1]);
+        qsSendHelperForwardName = nonEmpty(parts[2]);
+        qsUserConfigGetIdName = nonEmpty(parts[3]);
+        qsCellAccountFieldName = nonEmpty(parts[4]);
+        qsGroupMessagesFieldName = nonEmpty(parts[5]);
+        if (parts.length >= 9) {
+            qsShareXFieldName = nonEmpty(parts[6]);
+            qsShareYFieldName = nonEmpty(parts[7]);
+            qsCellPaintMethodName = nonEmpty(parts[8]);
+        }
+        if (parts.length >= 13) {
+            qsBulletinFactoryClassName = nonEmpty(parts[9]);
+            qsBulletinOfMethodName = nonEmpty(parts[10]);
+            qsBulletinShowSavedMethodName = nonEmpty(parts[11]);
+            qsLaunchGetFragMethodName = nonEmpty(parts[12]);
+        }
     }
 
     private static void ensureQuickSaveReflection(View cell) {
@@ -1583,14 +1612,38 @@ public final class VortexGramHooks {
             if (cl == null) cl = VortexGramHooks.class.getClassLoader();
             Class<?> cellCls = cell.getClass();
             if (qsGetMessageObjMethod == null) {
-                qsGetMessageObjMethod = cellCls.getMethod("getMessageObject");
+                try {
+                    qsGetMessageObjMethod = cellCls.getMethod("getMessageObject");
+                } catch (Throwable ignored) {}
             }
             if (qsGetGroupMethod == null) {
-                qsGetGroupMethod = cellCls.getMethod("getCurrentMessagesGroup");
+                try {
+                    qsGetGroupMethod = cellCls.getMethod("getCurrentMessagesGroup");
+                } catch (Throwable ignored) {}
+            }
+            if (qsGetPaintMethod == null && qsCellPaintMethodName != null) {
+                try {
+                    qsGetPaintMethod = cellCls.getDeclaredMethod(qsCellPaintMethodName, String.class);
+                    qsGetPaintMethod.setAccessible(true);
+                } catch (Throwable ignored) {}
             }
             if (qsAccountField == null && qsCellAccountFieldName != null) {
-                qsAccountField = cellCls.getDeclaredField(qsCellAccountFieldName);
-                qsAccountField.setAccessible(true);
+                try {
+                    qsAccountField = cellCls.getDeclaredField(qsCellAccountFieldName);
+                    qsAccountField.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (qsShareXField == null && qsShareXFieldName != null) {
+                try {
+                    qsShareXField = cellCls.getDeclaredField(qsShareXFieldName);
+                    qsShareXField.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (qsShareYField == null && qsShareYFieldName != null) {
+                try {
+                    qsShareYField = cellCls.getDeclaredField(qsShareYFieldName);
+                    qsShareYField.setAccessible(true);
+                } catch (Throwable ignored) {}
             }
             if (qsSendHelperGetInstMethod == null && qsSendHelperClassName != null && qsSendHelperGetInstanceName != null) {
                 Class<?> shCls = cl.loadClass(qsSendHelperClassName);
@@ -1607,6 +1660,24 @@ public final class VortexGramHooks {
                         }
                     }
                 }
+            }
+            if (qsBulletinOfMethod == null && qsBulletinFactoryClassName != null
+                    && qsBulletinOfMethodName != null && qsBulletinShowSavedMethodName != null) {
+                try {
+                    Class<?> bfCls = cl.loadClass(qsBulletinFactoryClassName);
+                    Class<?> baseFragCls = cl.loadClass("org.telegram.ui.ActionBar.e");
+                    qsBulletinOfMethod = bfCls.getDeclaredMethod(qsBulletinOfMethodName, baseFragCls);
+                    qsBulletinOfMethod.setAccessible(true);
+                    qsBulletinShowSavedMethod = bfCls.getDeclaredMethod(qsBulletinShowSavedMethodName, int.class, long.class);
+                    qsBulletinShowSavedMethod.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (qsLaunchGetFragMethod == null && qsLaunchGetFragMethodName != null) {
+                try {
+                    Class<?> laCls = cl.loadClass("org.telegram.ui.LaunchActivity");
+                    qsLaunchGetFragMethod = laCls.getDeclaredMethod(qsLaunchGetFragMethodName);
+                    qsLaunchGetFragMethod.setAccessible(true);
+                } catch (Throwable ignored) {}
             }
             qsReflectionReady = (qsGetMessageObjMethod != null && qsSendHelperGetInstMethod != null && qsSendHelperFwdMethod != null);
         } catch (Throwable ignored) {}
@@ -1667,28 +1738,29 @@ public final class VortexGramHooks {
         return false;
     }
 
-    public static void drawQuickSaveButton(View cell, Canvas canvas, RectF shareRect, Paint bgPaint) {
-        if (cell == null || canvas == null || shareRect == null || bgPaint == null) return;
+    public static void drawQuickSaveButton(View cell, Canvas canvas) {
+        if (cell == null || canvas == null) return;
         try {
             Context ctx = cell.getContext();
             if (ctx == null || !VortexGramPrefs.isQuickSaveButtonEnabled(ctx)) {
                 quickSaveRects.remove(cell);
                 return;
             }
-            if (shareRect.width() <= 0f || shareRect.height() <= 0f || isSavedMessagesCell(cell)) {
+            ensureQuickSaveReflection(cell);
+            if (qsShareXField == null || qsShareYField == null || isSavedMessagesCell(cell)) {
                 quickSaveRects.remove(cell);
                 return;
             }
+            float shareX = qsShareXField.getFloat(cell);
+            float shareY = qsShareYField.getFloat(cell);
             float density = ctx.getResources().getDisplayMetrics().density;
-            float size = Math.min(shareRect.width(), 32f * density);
-            if (size < 20f * density) size = 32f * density;
+            float size = 32f * density;
             float gap = 8f * density;
-            float cx = shareRect.centerX();
-            float left = cx - size * 0.5f;
-            float right = cx + size * 0.5f;
-            float bottom = shareRect.top - gap;
+            float left = shareX;
+            float right = shareX + size;
+            float bottom = shareY - gap;
             float top = bottom - size;
-            if (top < 2f * density) {
+            if (top < 0f) {
                 quickSaveRects.remove(cell);
                 return;
             }
@@ -1699,6 +1771,21 @@ public final class VortexGramHooks {
                 quickSaveRects.put(cell, r);
             } else {
                 r.set(left, top, right, bottom);
+            }
+
+            Paint bgPaint = null;
+            if (qsGetPaintMethod != null) {
+                try {
+                    Object pObj = qsGetPaintMethod.invoke(cell, "paintChatActionBackground");
+                    if (pObj instanceof Paint) bgPaint = (Paint) pObj;
+                } catch (Throwable ignored) {}
+            }
+            if (bgPaint == null) {
+                if (qsFallbackBgPaint == null) {
+                    qsFallbackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    qsFallbackBgPaint.setColor(0x66000000);
+                }
+                bgPaint = qsFallbackBgPaint;
             }
 
             float radius = size * 0.5f;
@@ -1724,14 +1811,10 @@ public final class VortexGramHooks {
             float icy = r.centerY() + 0.5f * density;
             float u = size / 32f;
 
-            // Base rounded bar of the cloud
             RectF base = new RectF(icx - 7.6f * u, icy - 0.6f * u, icx + 7.6f * u, icy + 5.2f * u);
             canvas.drawRoundRect(base, 2.9f * u, 2.9f * u, qsIconPaint);
-            // Left smaller puff
             canvas.drawCircle(icx - 3.6f * u, icy - 0.6f * u, 3.6f * u, qsIconPaint);
-            // Center-right main puff
             canvas.drawCircle(icx + 1.1f * u, icy - 2.3f * u, 4.7f * u, qsIconPaint);
-            // Right edge puff
             canvas.drawCircle(icx + 5.0f * u, icy + 1.4f * u, 3.3f * u, qsIconPaint);
         } catch (Throwable ignored) {}
     }
@@ -1782,8 +1865,9 @@ public final class VortexGramHooks {
                 if (inside) {
                     cell.playSoundEffect(SoundEffectConstants.CLICK);
                     performQuickSave(cell);
+                    return true;
                 }
-                return true;
+                return false;
             }
         } catch (Throwable ignored) {}
         return false;
@@ -1793,7 +1877,10 @@ public final class VortexGramHooks {
         try {
             Context ctx = cell.getContext();
             ensureQuickSaveReflection(cell);
-            if (!qsReflectionReady) return;
+            if (!qsReflectionReady) {
+                VortexGramLogManager.w(ctx, "performQuickSave: reflection not ready");
+                return;
+            }
             ArrayList<Object> toForward = new ArrayList<>();
             Object group = (qsGetGroupMethod != null) ? qsGetGroupMethod.invoke(cell) : null;
             if (group != null) {
@@ -1835,9 +1922,30 @@ public final class VortexGramHooks {
                 null
             );
 
+            // Show native Telegram "Forwarded to Saved Messages" + emoji tag picker banner
+            boolean bulletinShown = false;
+            if (qsLaunchGetFragMethod != null && qsBulletinOfMethod != null && qsBulletinShowSavedMethod != null) {
+                try {
+                    Object frag = qsLaunchGetFragMethod.invoke(null);
+                    if (frag != null) {
+                        Object bf = qsBulletinOfMethod.invoke(null, frag);
+                        if (bf != null) {
+                            Object res = qsBulletinShowSavedMethod.invoke(bf, toForward.size(), myUid);
+                            if (res instanceof Boolean && (Boolean) res) {
+                                bulletinShown = true;
+                            }
+                        }
+                    }
+                } catch (Throwable t) {
+                    VortexGramLogManager.w(ctx, "Quick save bulletin fallback: " + t.getMessage());
+                }
+            }
+
             VortexGramLogManager.recordQuickSaveActive(ctx);
-            VortexGramLogManager.d(ctx, "Quick saved " + toForward.size() + " message(s) to Saved Messages");
-            Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_saved"), Toast.LENGTH_SHORT).show();
+            VortexGramLogManager.d(ctx, "Quick saved " + toForward.size() + " message(s) to Saved Messages (bulletin=" + bulletinShown + ")");
+            if (!bulletinShown) {
+                Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_saved"), Toast.LENGTH_SHORT).show();
+            }
         } catch (Throwable t) {
             try {
                 VortexGramLogManager.w(cell.getContext(), "performQuickSave failed: " + t.getMessage());
