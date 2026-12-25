@@ -1919,23 +1919,54 @@ public final class VortexGramHooks {
                 VortexGramLogManager.w(ctx, "performQuickSave: reflection not ready");
                 return;
             }
+            Object msgObj = qsGetMessageObjMethod.invoke(cell);
             ArrayList<Object> toForward = new ArrayList<>();
             Object group = (qsGetGroupMethod != null) ? qsGetGroupMethod.invoke(cell) : null;
-            if (group != null) {
-                if (qsGroupListField == null && qsGroupMessagesFieldName != null) {
-                    qsGroupListField = group.getClass().getDeclaredField(qsGroupMessagesFieldName);
-                    qsGroupListField.setAccessible(true);
-                }
-                if (qsGroupListField != null) {
-                    Object listObj = qsGroupListField.get(group);
-                    if (listObj instanceof ArrayList<?>) {
-                        toForward.addAll((ArrayList<?>) listObj);
+            if (group != null && msgObj != null) {
+                Class<?> msgCls = msgObj.getClass();
+                if (qsGroupListField == null) {
+                    if (qsGroupMessagesFieldName != null) {
+                        try {
+                            Field cand = group.getClass().getDeclaredField(qsGroupMessagesFieldName);
+                            cand.setAccessible(true);
+                            Object val = cand.get(group);
+                            if (val instanceof ArrayList<?> && !((ArrayList<?>) val).isEmpty()
+                                && msgCls.isInstance(((ArrayList<?>) val).get(0))) {
+                                qsGroupListField = cand;
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                    if (qsGroupListField == null) {
+                        for (Field f : group.getClass().getDeclaredFields()) {
+                            if (ArrayList.class.isAssignableFrom(f.getType())) {
+                                try {
+                                    f.setAccessible(true);
+                                    Object val = f.get(group);
+                                    if (val instanceof ArrayList<?> && !((ArrayList<?>) val).isEmpty()
+                                        && msgCls.isInstance(((ArrayList<?>) val).get(0))) {
+                                        qsGroupListField = f;
+                                        break;
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
+                        }
                     }
                 }
+                if (qsGroupListField != null) {
+                    try {
+                        Object listObj = qsGroupListField.get(group);
+                        if (listObj instanceof ArrayList<?>) {
+                            for (Object elem : (ArrayList<?>) listObj) {
+                                if (msgCls.isInstance(elem)) {
+                                    toForward.add(elem);
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
             }
-            if (toForward.isEmpty()) {
-                Object msgObj = qsGetMessageObjMethod.invoke(cell);
-                if (msgObj != null) toForward.add(msgObj);
+            if (toForward.isEmpty() && msgObj != null) {
+                toForward.add(msgObj);
             }
             if (toForward.isEmpty()) return;
 
@@ -1986,7 +2017,17 @@ public final class VortexGramHooks {
             }
         } catch (Throwable t) {
             try {
-                VortexGramLogManager.w(cell.getContext(), "performQuickSave failed: " + t.getMessage());
+                Throwable cause = t;
+                while (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) {
+                    cause = cause.getCause();
+                }
+                String loc = "";
+                StackTraceElement[] st = cause.getStackTrace();
+                if (st != null && st.length > 0) {
+                    loc = " @ " + st[0].getClassName() + "." + st[0].getMethodName() + ":" + st[0].getLineNumber();
+                }
+                VortexGramLogManager.w(cell.getContext(), "performQuickSave failed: "
+                    + cause.getClass().getSimpleName() + ": " + cause.getMessage() + loc);
             } catch (Throwable ignored) {}
         }
     }
@@ -2261,5 +2302,161 @@ public final class VortexGramHooks {
             String msg = String.format(Locale.ROOT, VortexGramLocales.t(ctx, "peer_id_copied"), idStr);
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) {}
+    }
+
+    // 36. Media: Default Video Quality selector (VideoPlayer.j0)
+    private static String vqOriginalFieldName;
+    private static String vqWidthFieldName;
+    private static String vqHeightFieldName;
+    private static Field vqOriginalField;
+    private static Field vqWidthField;
+    private static Field vqHeightField;
+
+    public static void registerVideoQualityBridge(String packed) {
+        if (packed == null || packed.isEmpty()) return;
+        String[] parts = packed.split("\\|", -1);
+        if (parts.length >= 3) {
+            vqOriginalFieldName = nonEmpty(parts[0]);
+            vqWidthFieldName = nonEmpty(parts[1]);
+            vqHeightFieldName = nonEmpty(parts[2]);
+        }
+    }
+
+    private static int standardizeVideoHeight(int w, int h) {
+        int m = Math.min(w, h);
+        int[] std = { 2160, 1440, 1080, 720, 480, 360, 240, 144 };
+        for (int s : std) {
+            if (Math.abs(m - s) < 55) return s;
+        }
+        return m;
+    }
+
+    private static void ensureVideoQualityFields(Class<?> qCls) {
+        if (vqWidthField != null && vqHeightField != null) return;
+        try {
+            if (vqOriginalFieldName != null && vqOriginalField == null) {
+                vqOriginalField = qCls.getDeclaredField(vqOriginalFieldName);
+                vqOriginalField.setAccessible(true);
+            }
+            if (vqWidthFieldName != null && vqWidthField == null) {
+                vqWidthField = qCls.getDeclaredField(vqWidthFieldName);
+                vqWidthField.setAccessible(true);
+            }
+            if (vqHeightFieldName != null && vqHeightField == null) {
+                vqHeightField = qCls.getDeclaredField(vqHeightFieldName);
+                vqHeightField.setAccessible(true);
+            }
+        } catch (Throwable ignored) {}
+        if (vqWidthField == null || vqHeightField == null) {
+            Field[] ints = new Field[2];
+            int idx = 0;
+            for (Field f : qCls.getDeclaredFields()) {
+                if (f.getType() == boolean.class && vqOriginalField == null) {
+                    f.setAccessible(true);
+                    vqOriginalField = f;
+                } else if (f.getType() == int.class && idx < 2) {
+                    f.setAccessible(true);
+                    ints[idx++] = f;
+                }
+            }
+            if (idx == 2) {
+                vqWidthField = ints[0];
+                vqHeightField = ints[1];
+            }
+        }
+    }
+
+    public static Object resolveDefaultVideoQuality(ArrayList<?> qualities, Object currentSelected) {
+        try {
+            if (qualities == null || qualities.isEmpty()) return currentSelected;
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return currentSelected;
+            String pref = VortexGramPrefs.getDefaultVideoQuality(ctx);
+            if (VortexGramPrefs.VIDEO_QUALITY_AUTO.equals(pref)) return currentSelected;
+            if (currentSelected != null) return currentSelected;
+
+            Object first = qualities.get(0);
+            if (first == null) return null;
+            ensureVideoQualityFields(first.getClass());
+            if (vqWidthField == null || vqHeightField == null) return null;
+
+            boolean wantBest = VortexGramPrefs.VIDEO_QUALITY_BEST.equals(pref);
+            int targetRes = -1;
+            if (!wantBest) {
+                try {
+                    targetRes = Integer.parseInt(pref);
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            }
+
+            Object bestObj = null;
+            int bestStd = -1;
+            long bestArea = -1L;
+            boolean bestOrig = false;
+
+            Object exactObj = null;
+            long exactArea = -1L;
+            boolean exactOrig = false;
+
+            Object lowerObj = null;
+            int lowerStd = -1;
+            long lowerArea = -1L;
+
+            Object aboveObj = null;
+            int aboveStd = Integer.MAX_VALUE;
+            long aboveArea = Long.MAX_VALUE;
+
+            for (Object q : qualities) {
+                if (q == null) continue;
+                int w = vqWidthField.getInt(q);
+                int h = vqHeightField.getInt(q);
+                boolean orig = vqOriginalField != null && vqOriginalField.getBoolean(q);
+                int std = standardizeVideoHeight(w, h);
+                long area = (long) w * (long) h;
+
+                if (wantBest) {
+                    if (std > bestStd || (std == bestStd && (area > bestArea || (area == bestArea && orig && !bestOrig)))) {
+                        bestObj = q;
+                        bestStd = std;
+                        bestArea = area;
+                        bestOrig = orig;
+                    }
+                } else {
+                    if (std == targetRes) {
+                        if (exactObj == null || (orig && !exactOrig) || (orig == exactOrig && area > exactArea)) {
+                            exactObj = q;
+                            exactArea = area;
+                            exactOrig = orig;
+                        }
+                    } else if (std < targetRes) {
+                        if (std > lowerStd || (std == lowerStd && area > lowerArea)) {
+                            lowerObj = q;
+                            lowerStd = std;
+                            lowerArea = area;
+                        }
+                    } else {
+                        if (std < aboveStd || (std == aboveStd && area < aboveArea)) {
+                            aboveObj = q;
+                            aboveStd = std;
+                            aboveArea = area;
+                        }
+                    }
+                }
+            }
+
+            Object chosen = wantBest ? bestObj : (exactObj != null ? exactObj : (lowerObj != null ? lowerObj : aboveObj));
+            if (chosen != null) {
+                int cw = vqWidthField.getInt(chosen);
+                int ch = vqHeightField.getInt(chosen);
+                VortexGramLogManager.recordDefaultVideoQualityActive(ctx, pref, standardizeVideoHeight(cw, ch) + "p");
+                return chosen;
+            }
+        } catch (Throwable t) {
+            try {
+                VortexGramLogManager.w(VortexGramPrefs.getAppContext(), "resolveDefaultVideoQuality failed: " + t.getMessage());
+            } catch (Throwable ignored) {}
+        }
+        return currentSelected;
     }
 }

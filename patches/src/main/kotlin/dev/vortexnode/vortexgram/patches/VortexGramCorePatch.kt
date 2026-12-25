@@ -2440,6 +2440,74 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
+        // 36. Media: Default Video Quality selector (VideoPlayer.j0 / Quality)
+        var vqPlayerType: String? = null
+        var vqQualityType: String? = null
+        var vqPrepareName: String? = null
+        classDefForEach { cls ->
+            if (vqPlayerType != null) return@classDefForEach
+            val hasGetQualities = cls.methods.any { m ->
+                m.parameters.size == 5 &&
+                    m.parameters[0].type == "I" &&
+                    m.parameters[1].type == "Lorg/telegram/tgnet/TLRPC\$Document;" &&
+                    m.parameters[2].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[3].type == "I" &&
+                    m.parameters[4].type == "Z" &&
+                    m.returnType == "Ljava/util/ArrayList;"
+            }
+            if (!hasGetQualities) return@classDefForEach
+            val prepM = cls.methods.firstOrNull { m ->
+                m.parameters.size == 2 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[1].type.startsWith("L") &&
+                    !m.parameters[1].type.startsWith("Ljava/") &&
+                    !m.parameters[1].type.startsWith("Landroid/") &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "hls"
+                    } == true
+            }
+            if (prepM != null) {
+                vqPlayerType = cls.type
+                vqQualityType = prepM.parameters[1].type
+                vqPrepareName = prepM.name
+            }
+        }
+        if (vqPlayerType != null && vqQualityType != null && vqPrepareName != null) {
+            val qDef = classDefByOrNull(vqQualityType!!)
+            val qOrig = qDef?.fields?.firstOrNull { it.type == "Z" }?.name ?: ""
+            val qInts = qDef?.fields?.filter { it.type == "I" }?.map { it.name } ?: emptyList()
+            val qW = qInts.getOrNull(0) ?: ""
+            val qH = qInts.getOrNull(1) ?: ""
+            val packedVq = "$qOrig|$qW|$qH"
+
+            mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$packedVq"
+                invoke-static {v0}, $HOOKS_CLASS->registerVideoQualityBridge(Ljava/lang/String;)V
+                """.trimIndent(),
+            )
+
+            mutableClassDefBy(vqPlayerType!!).methods.firstOrNull {
+                it.name == vqPrepareName &&
+                    it.parameters.size == 2 &&
+                    it.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    it.parameters[1].type == vqQualityType &&
+                    it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {p1, p2}, $HOOKS_CLASS->resolveDefaultVideoQuality(Ljava/util/ArrayList;Ljava/lang/Object;)Ljava/lang/Object;
+                move-result-object p2
+                check-cast p2, $vqQualityType
+                """.trimIndent(),
+            )
+        }
+
         // 35. Appearance: Show copyable Peer ID badge in ProfileActivity
         val peerProfileDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
         if (peerProfileDef != null) {

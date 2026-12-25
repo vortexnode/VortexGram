@@ -33,6 +33,7 @@ public class VortexGramSettingsActivity extends Activity {
     private static final String PAGE_CHATS = "chats";
     private static final String PAGE_MEDIA = "media";
     private static final String PAGE_AUTODL_WHITELIST = "autodl_whitelist";
+    private static final String PAGE_VIDEO_QUALITY = "video_quality";
     private static final String PAGE_PRIVACY = "privacy";
     private static final String PAGE_UPDATES_LOGIN = "updates_login";
     private static final String PAGE_LOGS = "logs";
@@ -64,7 +65,9 @@ public class VortexGramSettingsActivity extends Activity {
     private void setupPredictiveBack() {
         if (Build.VERSION.SDK_INT >= 33) {
             backCallback = () -> {
-                if (!PAGE_HUB.equals(currentPage)) {
+                if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
+                    showPage(PAGE_MEDIA, true, true);
+                } else if (!PAGE_HUB.equals(currentPage)) {
                     showPage(PAGE_HUB, true, true);
                 } else {
                     unregisterPredictiveBack();
@@ -285,7 +288,7 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private void navigateBack() {
-        if (PAGE_AUTODL_WHITELIST.equals(currentPage)) {
+        if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
@@ -296,7 +299,7 @@ public class VortexGramSettingsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (PAGE_AUTODL_WHITELIST.equals(currentPage)) {
+        if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
@@ -328,6 +331,10 @@ public class VortexGramSettingsActivity extends Activity {
             case PAGE_AUTODL_WHITELIST:
                 headerTitleTv.setText(VortexGramLocales.t(this, "autodownload_whitelist"));
                 content = buildAutoDownloadWhitelistPage();
+                break;
+            case PAGE_VIDEO_QUALITY:
+                headerTitleTv.setText(VortexGramLocales.t(this, "default_video_quality"));
+                content = buildVideoQualityPage();
                 break;
             case PAGE_PRIVACY:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_privacy"));
@@ -427,7 +434,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "sec_media_sub"),
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_BLOCK3)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_MEDIA)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_VIDEO_QUALITY),
             v -> showPage(PAGE_MEDIA, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -798,7 +806,136 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA),
             v -> showPage(PAGE_AUTODL_WHITELIST, true, false)
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSubNavRow(
+            this,
+            VortexGramLocales.t(this, "default_video_quality"),
+            formatVideoQualityLabel(VortexGramPrefs.getDefaultVideoQuality(this)),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_VIDEO_QUALITY),
+            v -> showPage(PAGE_VIDEO_QUALITY, true, false)
+        ));
         body.addView(card);
+        return wrapScroll(body);
+    }
+
+    private String formatVideoQualityLabel(String value) {
+        if (VortexGramPrefs.VIDEO_QUALITY_BEST.equals(value)) {
+            return VortexGramLocales.t(this, "video_quality_best");
+        }
+        if (VortexGramPrefs.VIDEO_QUALITY_AUTO.equals(value)) {
+            return VortexGramLocales.t(this, "video_quality_auto");
+        }
+        return value + "p";
+    }
+
+    private View buildVideoQualityPage() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        LinearLayout card = VortexGramOneUi.createCard(this);
+        String current = VortexGramPrefs.getDefaultVideoQuality(this);
+        String[][] opts = new String[][] {
+            { VortexGramPrefs.VIDEO_QUALITY_BEST, VortexGramLocales.t(this, "video_quality_best"), VortexGramLocales.t(this, "video_quality_best_sub") },
+            { VortexGramPrefs.VIDEO_QUALITY_AUTO, VortexGramLocales.t(this, "video_quality_auto"), VortexGramLocales.t(this, "video_quality_auto_sub") },
+            { VortexGramPrefs.VIDEO_QUALITY_1080, "1080p", null },
+            { VortexGramPrefs.VIDEO_QUALITY_720, "720p", null },
+            { VortexGramPrefs.VIDEO_QUALITY_480, "480p", null },
+            { VortexGramPrefs.VIDEO_QUALITY_360, "360p", null },
+            { VortexGramPrefs.VIDEO_QUALITY_240, "240p", null },
+        };
+
+        int accent = VortexGramOneUi.getAccentColor(this);
+        int secondary = VortexGramOneUi.textSecondary(this);
+        int primary = VortexGramOneUi.textPrimary(this);
+
+        for (int i = 0; i < opts.length; i++) {
+            if (i > 0) card.addView(VortexGramOneUi.createDivider(this));
+            final String val = opts[i][0];
+            final String label = opts[i][1];
+            final String sub = opts[i][2];
+            boolean selected = val.equals(current);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(
+                VortexGramOneUi.dp(this, 18),
+                VortexGramOneUi.dp(this, 14),
+                VortexGramOneUi.dp(this, 18),
+                VortexGramOneUi.dp(this, 14)
+            );
+            row.setClickable(true);
+            row.setFocusable(true);
+            TypedValue outVal = new TypedValue();
+            getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outVal, true);
+            row.setBackgroundResource(outVal.resourceId);
+
+            // One UI 8 style radio indicator
+            int outerSize = VortexGramOneUi.dp(this, 20);
+            FrameLayout radio = new FrameLayout(this);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(outerSize, outerSize);
+            rlp.setMarginEnd(VortexGramOneUi.dp(this, 14));
+            radio.setLayoutParams(rlp);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setColor(Color.TRANSPARENT);
+            ring.setStroke(VortexGramOneUi.dp(this, 2), selected ? accent : secondary);
+            radio.setBackground(ring);
+            if (selected) {
+                View dot = new View(this);
+                int dotSize = VortexGramOneUi.dp(this, 10);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER);
+                dot.setLayoutParams(dlp);
+                GradientDrawable dotBg = new GradientDrawable();
+                dotBg.setShape(GradientDrawable.OVAL);
+                dotBg.setColor(accent);
+                dot.setBackground(dotBg);
+                radio.addView(dot);
+            }
+            row.addView(radio);
+
+            LinearLayout textCol = new LinearLayout(this);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView titleTv = new TextView(this);
+            titleTv.setText(label);
+            titleTv.setTextColor(primary);
+            titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            textCol.addView(titleTv);
+
+            if (sub != null && !sub.isEmpty()) {
+                TextView subTv = new TextView(this);
+                subTv.setText(sub);
+                subTv.setTextColor(secondary);
+                subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+                subTv.setPadding(0, VortexGramOneUi.dp(this, 2), 0, 0);
+                textCol.addView(subTv);
+            }
+            row.addView(textCol);
+
+            row.setOnClickListener(v -> {
+                VortexGramPrefs.setDefaultVideoQuality(this, val);
+                VortexGramLogManager.i(this, "default_video_quality=" + val);
+                showPage(PAGE_VIDEO_QUALITY, false, false);
+            });
+            card.addView(row);
+        }
+        body.addView(card);
+
+        TextView hint = new TextView(this);
+        hint.setText(VortexGramLocales.t(this, "default_video_quality_hint"));
+        hint.setTextColor(secondary);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        hint.setPadding(
+            VortexGramOneUi.dp(this, 22),
+            VortexGramOneUi.dp(this, 12),
+            VortexGramOneUi.dp(this, 22),
+            VortexGramOneUi.dp(this, 8)
+        );
+        body.addView(hint);
+
         return wrapScroll(body);
     }
 
@@ -1183,6 +1320,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "faster_downloads"), "faster download speed boost 512 8 ускорение загрузок скорость" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "photo_hd_default"), "hd photo quality 2560 high resolution фото качество оригинал" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "autodownload_whitelist"), "auto download whitelist channel media автозагрузка каналы белый список" },
+            { PAGE_VIDEO_QUALITY, VortexGramLocales.t(this, "default_video_quality"), "video quality best auto 1080p 720p 480p 360p 240p качество видео лучшее авто" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_analytics"), "analytics telemetry log аналитика телеметрия" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_ads"), "ads sponsored video реклама" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "hide_stories"), "stories истории" },

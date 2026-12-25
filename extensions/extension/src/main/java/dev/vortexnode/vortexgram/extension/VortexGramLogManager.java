@@ -84,6 +84,7 @@ public final class VortexGramLogManager {
     private static volatile boolean quickSaveRenderedLogged = false;
     private static volatile boolean peerIdLogged = false;
     private static volatile boolean bypassRestrictionsLogged = false;
+    private static volatile boolean defaultVideoQualityLogged = false;
     private static volatile long lastAutoDlDebugMs = 0L;
 
     private VortexGramLogManager() {}
@@ -377,6 +378,13 @@ public final class VortexGramLogManager {
         }
     }
 
+    public static void recordDefaultVideoQualityActive(Context ctx, String pref, String chosen) {
+        if (!defaultVideoQualityLogged) {
+            defaultVideoQualityLogged = true;
+            i(ctx, "Default video quality hook active (pref=" + pref + ", selected=" + chosen + ")");
+        }
+    }
+
     public static String buildPrefsSnapshot(Context ctx) {
         return "Prefs: hide_ads=" + VortexGramPrefs.isHideAds(ctx)
             + " | disable_analytics=" + VortexGramPrefs.isDisableAnalytics(ctx)
@@ -411,6 +419,7 @@ public final class VortexGramLogManager {
             + " | allow_screenshots=" + VortexGramPrefs.isAllowScreenshotsEnabled(ctx)
             + " | show_peer_id=" + VortexGramPrefs.isShowPeerId(ctx)
             + " | bypass_restrictions=" + VortexGramPrefs.isBypassRestrictions(ctx)
+            + " | video_quality=" + VortexGramPrefs.getDefaultVideoQuality(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }

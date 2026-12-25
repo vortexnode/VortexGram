@@ -49,6 +49,14 @@ public final class VortexGramPrefs {
     public static final String KEY_ALLOW_SCREENSHOTS = "vg_allow_screenshots";
     public static final String KEY_SHOW_PEER_ID = "vg_show_peer_id";
     public static final String KEY_BYPASS_RESTRICTIONS = "vg_bypass_restrictions";
+    public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
+    public static final String VIDEO_QUALITY_BEST = "best";
+    public static final String VIDEO_QUALITY_AUTO = "auto";
+    public static final String VIDEO_QUALITY_1080 = "1080";
+    public static final String VIDEO_QUALITY_720 = "720";
+    public static final String VIDEO_QUALITY_480 = "480";
+    public static final String VIDEO_QUALITY_360 = "360";
+    public static final String VIDEO_QUALITY_240 = "240";
     public static final String KEY_VERBOSE_LOGGING = "vg_verbose_logging";
     public static final String KEY_HIGHLIGHT_DAYS = "vg_highlight_days";
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
@@ -80,6 +88,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_WAVE2_B5_PRIVACY = "feat_wave2_b5_privacy_020";
     public static final String FEATURE_WAVE2_B6_APPEARANCE = "feat_wave2_b6_appearance_022";
     public static final String FEATURE_RESTRICTIONS_PATCH = "feat_restrictions_patch_023";
+    public static final String FEATURE_VIDEO_QUALITY = "feat_video_quality_024";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -106,7 +115,8 @@ public final class VortexGramPrefs {
         FEATURE_WAVE2_B5_CHATS,
         FEATURE_WAVE2_B5_PRIVACY,
         FEATURE_WAVE2_B6_APPEARANCE,
-        FEATURE_RESTRICTIONS_PATCH
+        FEATURE_RESTRICTIONS_PATCH,
+        FEATURE_VIDEO_QUALITY
     };
 
     private static volatile Context appContext;
@@ -415,6 +425,16 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_SHOW_PEER_ID, v).apply();
     }
 
+    public static String getDefaultVideoQuality(Context ctx) {
+        String v = prefs(ctx).getString(KEY_DEFAULT_VIDEO_QUALITY, VIDEO_QUALITY_AUTO);
+        return (v == null || v.isEmpty()) ? VIDEO_QUALITY_AUTO : v;
+    }
+
+    public static void setDefaultVideoQuality(Context ctx, String value) {
+        if (value == null || value.isEmpty()) value = VIDEO_QUALITY_AUTO;
+        prefs(ctx).edit().putString(KEY_DEFAULT_VIDEO_QUALITY, value).apply();
+    }
+
     public static boolean isBypassRestrictions(Context ctx) {
         return prefs(ctx).getBoolean(KEY_BYPASS_RESTRICTIONS, false);
     }
@@ -488,7 +508,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test23b";
+        cachedVersion = "0.1.0-test24";
         return cachedVersion;
     }
 
