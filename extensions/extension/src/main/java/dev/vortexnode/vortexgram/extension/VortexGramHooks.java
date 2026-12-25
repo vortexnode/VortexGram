@@ -17,6 +17,10 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.text.Spannable;
+import android.text.SpannableStringBuilder;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -2600,22 +2604,54 @@ public final class VortexGramHooks {
         }
     }
 
+    private static volatile Method antiDelGetMsgObjMethod;
     private static volatile Field antiDelMsgOwnerField;
     private static volatile Field antiDelMsgIdField;
+    private static volatile Field antiDelMsgOutField;
+    private static volatile Field antiDelMsgTextField;
+    private static volatile Field antiDelMsgMediaField;
     private static volatile Field antiDelPeerIdField;
     private static volatile Field antiDelPeerChanField;
     private static volatile boolean antiDelDecorateActiveLogged = false;
     private static volatile boolean antiDelDecorateErrorLogged = false;
 
-    public static String decorateDeletedTimeString(Object msgObj, String timeStr) {
-        if (msgObj == null || timeStr == null || timeStr.isEmpty()) return timeStr;
+    private static int resolveDeletedMarkColor(Context ctx, boolean isOut, boolean mediaOverlay) {
+        if (mediaOverlay) {
+            return 0xFFFF7A7A;
+        }
+        boolean dark = isTelegramThemeDark(ctx);
+        int fallbackBubble = dark ? 0xFF182533 : 0xFFFFFFFF;
+        int bubbleColor = getTelegramThemeColor(ctx, isOut ? "chat_outBubble" : "chat_inBubble", fallbackBubble);
+        double r = Color.red(bubbleColor) / 255.0;
+        double g = Color.green(bubbleColor) / 255.0;
+        double b = Color.blue(bubbleColor) / 255.0;
+        double lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        boolean reddishBubble = r > 0.45 && r > g * 1.35 && r > b * 1.35;
+        if (lum > 0.55) {
+            return reddishBubble ? 0xFF1A237E : 0xFFD32F2F;
+        } else {
+            return reddishBubble ? 0xFFFFD54F : 0xFFFF6B6B;
+        }
+    }
+
+    public static CharSequence decorateDeletedTimeCharSequence(Object cellObj, CharSequence timeCs) {
+        if (cellObj == null || timeCs == null || timeCs.length() == 0) return timeCs;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return timeStr;
+            if (ctx == null || !VortexGramPrefs.isAntiDeleteMessages(ctx)) return timeCs;
             if (!antiDelDecorateActiveLogged) {
                 antiDelDecorateActiveLogged = true;
                 VortexGramLogManager.i(ctx, "Anti-Delete UI mark hook active (ChatMessageCell)");
             }
+
+            Method getMsgM = antiDelGetMsgObjMethod;
+            if (getMsgM == null) {
+                getMsgM = cellObj.getClass().getMethod("getMessageObject");
+                getMsgM.setAccessible(true);
+                antiDelGetMsgObjMethod = getMsgM;
+            }
+            Object msgObj = getMsgM.invoke(cellObj);
+            if (msgObj == null) return timeCs;
 
             Field mf = antiDelMsgOwnerField;
             if (mf == null) {
@@ -2628,18 +2664,27 @@ public final class VortexGramHooks {
                     }
                 }
             }
-            if (mf == null) return timeStr;
+            if (mf == null) return timeCs;
             Object tlMsg = mf.get(msgObj);
-            if (tlMsg == null) return timeStr;
+            if (tlMsg == null) return timeCs;
 
             Field idF = antiDelMsgIdField;
             Field peerF = antiDelPeerIdField;
-            if (idF == null || peerF == null) {
+            Field outF = antiDelMsgOutField;
+            Field textF = antiDelMsgTextField;
+            Field mediaF = antiDelMsgMediaField;
+            if (idF == null || peerF == null || outF == null || textF == null || mediaF == null) {
                 Class<?> msgCls = tlMsg.getClass();
                 idF = msgCls.getField("id");
                 peerF = msgCls.getField("peer_id");
+                outF = msgCls.getField("out");
+                textF = msgCls.getField("message");
+                mediaF = msgCls.getField("media");
                 antiDelMsgIdField = idF;
                 antiDelPeerIdField = peerF;
+                antiDelMsgOutField = outF;
+                antiDelMsgTextField = textF;
+                antiDelMsgMediaField = mediaF;
             }
             int msgId = idF.getInt(tlMsg);
             long chanKey = 0L;
@@ -2666,17 +2711,34 @@ public final class VortexGramHooks {
             if (VortexGramPrefs.isMessageDeleted(ctx, chanKey, msgId)) {
                 VortexGramLogManager.recordAntiDeleteMarked(ctx, chanKey, msgId);
                 String mark = VortexGramLocales.t(ctx, "deleted_mark");
-                if (mark != null && !mark.isEmpty() && !timeStr.startsWith(mark)) {
-                    return mark + " " + timeStr;
+                if (mark != null && !mark.isEmpty() && !timeCs.toString().startsWith(mark)) {
+                    boolean isOut = outF.getBoolean(tlMsg);
+                    String msgText = (String) textF.get(tlMsg);
+                    Object mediaObj = mediaF.get(tlMsg);
+                    boolean mediaOverlay = false;
+                    if (mediaObj != null && (msgText == null || msgText.isEmpty())) {
+                        String mName = mediaObj.getClass().getSimpleName();
+                        if (!mName.contains("Empty") && !mName.contains("WebPage")) {
+                            mediaOverlay = true;
+                        }
+                    }
+                    int markColor = resolveDeletedMarkColor(ctx, isOut, mediaOverlay);
+                    SpannableStringBuilder ssb = new SpannableStringBuilder();
+                    ssb.append(mark);
+                    ssb.setSpan(new ForegroundColorSpan(markColor), 0, mark.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    ssb.setSpan(new StyleSpan(Typeface.BOLD), 0, mark.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    ssb.append(" · ");
+                    ssb.append(timeCs);
+                    return ssb;
                 }
             }
         } catch (Throwable t) {
             if (!antiDelDecorateErrorLogged) {
                 antiDelDecorateErrorLogged = true;
-                VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "decorateDeletedTimeString failed", t);
+                VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "decorateDeletedTimeCharSequence failed", t);
             }
         }
-        return timeStr;
+        return timeCs;
     }
 
     public static void onPushRegistration(int pushType, String token) {

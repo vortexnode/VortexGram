@@ -277,7 +277,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
             }
         }
 
-        // 6. Anti-Delete UI mark: decorate time string in ChatMessageCell.measureTime (after L3 time formatter)
+        // 6. Anti-Delete UI mark: style CharSequence time field in ChatMessageCell.measureTime before Paint.measureText
         var cellType: String? = null
         var measureTimeName: String? = null
         classDefForEach { cls ->
@@ -319,35 +319,32 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
             if (m != null && insns != null) {
                 for (k in insns.indices) {
                     val insn = insns[k]
-                    if (insn.opcode != Opcode.INVOKE_STATIC) continue
-                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                    if (ref.definingClass != cellType ||
-                        ref.returnType != "Ljava/lang/String;" ||
-                        ref.parameterTypes.size != 4 ||
-                        ref.parameterTypes[2].toString() != "Z" ||
-                        ref.parameterTypes[3].toString() != "I"
-                    ) continue
-                    if (k + 1 >= insns.size || insns[k + 1].opcode != Opcode.MOVE_RESULT_OBJECT) continue
+                    if (insn.opcode != Opcode.IGET_OBJECT) continue
+                    val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (fRef.definingClass != cellType || fRef.type != "Ljava/lang/CharSequence;") continue
 
-                    // Verify video_processing_pending is read within next 10 instructions
-                    val end = minOf(insns.size - 1, k + 10)
-                    val followedByVideoPending = (k + 2..end).any { j ->
-                        ((insns[j] as? ReferenceInstruction)?.reference as? FieldReference)?.let { fRef ->
-                            fRef.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
-                                fRef.name == "video_processing_pending"
-                        } == true
+                    // Verify Paint.measureText(CharSequence, int, int) is called within next 12 instructions
+                    val end = minOf(insns.size - 1, k + 12)
+                    val followedByMeasureText = (k + 1..end).any { j ->
+                        val mRef = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference
+                        mRef != null &&
+                            mRef.definingClass == "Landroid/graphics/Paint;" &&
+                            mRef.name == "measureText" &&
+                            mRef.parameterTypes == listOf("Ljava/lang/CharSequence;", "I", "I")
                     }
-                    if (!followedByVideoPending) continue
+                    if (!followedByMeasureText) continue
 
-                    val fi = insn as? FiveRegisterInstruction ?: continue
-                    val msgObjReg = fi.registerD
-                    val strReg = (insns[k + 1] as OneRegisterInstruction).registerA
-                    if (msgObjReg in 0..15 && strReg in 0..15) {
+                    val two = insn as? TwoRegisterInstruction ?: continue
+                    val csReg = two.registerA
+                    val cellReg = two.registerB
+                    if (csReg in 0..15 && cellReg in 0..15) {
+                        val fldName = fRef.name
                         m.addInstructions(
-                            k + 2,
+                            k + 1,
                             """
-                            invoke-static {v$msgObjReg, v$strReg}, $RESTRICTIONS_HOOKS_CLASS->decorateDeletedTimeString(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;
-                            move-result-object v$strReg
+                            invoke-static {v$cellReg, v$csReg}, $RESTRICTIONS_HOOKS_CLASS->decorateDeletedTimeCharSequence(Ljava/lang/Object;Ljava/lang/CharSequence;)Ljava/lang/CharSequence;
+                            move-result-object v$csReg
+                            iput-object v$csReg, v$cellReg, $cellType->$fldName:Ljava/lang/CharSequence;
                             """.trimIndent(),
                         )
                         timeMarkHooked = true
