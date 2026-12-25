@@ -1,6 +1,7 @@
 package dev.vortexnode.vortexgram.patches
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
@@ -290,27 +291,53 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
-        // 6. Pass 2: Block TL_help_saveAppLog analytics upload in PushListenerController
+        // 6. Pass 2: Block ONLY TL_help_saveAppLog analytics upload in PushListenerController
+        // (must NOT return early from lambda$sendRegistrationToServer$1, or setRegId + registerForPush never run!)
+        var appLogBlocked = false
         val pushDef = classDefByOrNull("Lorg/telegram/messenger/PushListenerController;")
         if (pushDef != null) {
-            mutableClassDefBy(pushDef).methods.firstOrNull { method ->
+            val regMethod = mutableClassDefBy(pushDef).methods.firstOrNull { method ->
                 method.returnType == "V" &&
                     method.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
                         ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_help_saveAppLog;"
                     } == true
-            }?.addInstructions(
-                0,
-                """
-                invoke-static {}, $HOOKS_CLASS->isDisableAnalyticsEnabled()Z
-                move-result v0
-                if-eqz v0, :vg_allow_applog
-                return-void
-                :vg_allow_applog
-                nop
-                """.trimIndent(),
-            )
+            }
+            val insns = regMethod?.implementation?.instructions?.toList()
+            if (regMethod != null && insns != null) {
+                for (k in insns.indices) {
+                    val insn = insns[k]
+                    if (insn.opcode != Opcode.INVOKE_VIRTUAL) continue
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (ref.definingClass == "Lorg/telegram/tgnet/ConnectionsManager;" &&
+                        ref.name == "sendRequest" &&
+                        ref.parameterTypes == listOf("Lorg/telegram/tgnet/TLObject;", "Lorg/telegram/tgnet/RequestDelegate;")
+                    ) {
+                        val fi = insn as? FiveRegisterInstruction ?: continue
+                        val cmReg = fi.registerC
+                        val reqReg = fi.registerD
+                        val cbReg = fi.registerE
+                        if (cmReg in 0..15 && reqReg in 0..15 && cbReg in 0..15) {
+                            regMethod.replaceInstruction(
+                                k,
+                                """
+                                invoke-static {}, $HOOKS_CLASS->isDisableAnalyticsEnabled()Z
+                                move-result v$cbReg
+                                if-nez v$cbReg, :vg_skip_applog_send
+                                const/4 v$cbReg, 0x0
+                                invoke-virtual {v$cmReg, v$reqReg, v$cbReg}, Lorg/telegram/tgnet/ConnectionsManager;->sendRequest(Lorg/telegram/tgnet/TLObject;Lorg/telegram/tgnet/RequestDelegate;)I
+                                :vg_skip_applog_send
+                                nop
+                                """.trimIndent(),
+                            )
+                            appLogBlocked = true
+                            break
+                        }
+                    }
+                }
+            }
         }
+        check(appLogBlocked) { "Failed to surgically guard TL_help_saveAppLog sendRequest in PushListenerController" }
 
         // 7. Pass 2: Block channel sponsored messages (Ld97;->N1(J)La97; / TL_messages_getSponsoredMessages)
         val msgCtrlDef = classDefByOrNull("Ld97;")
