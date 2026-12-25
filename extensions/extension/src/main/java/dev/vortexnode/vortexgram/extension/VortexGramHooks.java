@@ -574,13 +574,14 @@ public final class VortexGramHooks {
     }
 
     public static boolean shouldBypassRestrictions() {
-        Context ctx = appContext;
-        if (ctx == null) return false;
-        boolean enabled = VortexGramPrefs.isBypassRestrictions(ctx);
-        if (enabled) {
-            VortexGramLogManager.recordBypassRestrictionsActive(ctx);
-        }
-        return enabled;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isBypassRestrictions(ctx)) {
+                VortexGramLogManager.recordBypassRestrictionsActive(ctx);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public static boolean isLocalPremiumEnabled() {

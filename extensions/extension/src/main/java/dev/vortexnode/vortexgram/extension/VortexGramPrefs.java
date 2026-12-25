@@ -488,7 +488,7 @@ public final class VortexGramPrefs {
                 }
             } catch (Throwable ignored) {}
         }
-        cachedVersion = "0.1.0-test23";
+        cachedVersion = "0.1.0-test23b";
         return cachedVersion;
     }
 

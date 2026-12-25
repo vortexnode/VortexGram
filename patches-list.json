@@ -20,5 +20,5 @@
       "description": "Enabled by default (dev.vortexnode.gram / VortexGram): changes the package name, app display name, permissions, provider authorities, and internal references so VortexGram can be installed alongside official Telegram."
     }
   ],
-  "version": "0.1.0-test23"
+  "version": "0.1.0-test23b"
 }
