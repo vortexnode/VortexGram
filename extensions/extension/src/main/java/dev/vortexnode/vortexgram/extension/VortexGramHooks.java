@@ -24,6 +24,7 @@ import android.view.MotionEvent;
 import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -2045,43 +2046,40 @@ public final class VortexGramHooks {
                 altId = String.valueOf(chatId);
             }
 
-            float d = ctx.getResources().getDisplayMetrics().density;
+            final float d = ctx.getResources().getDisplayMetrics().density;
             boolean dark = VortexGramOneUi.isDark(ctx);
-            int bgColor = dark ? 0xD81C1C22 : 0xE6FFFFFF;
-            int strokeColor = dark ? 0x38FFFFFF : 0x26000000;
-            int textColor = dark ? 0xFFF2F4F8 : 0xFF1A1D24;
-            int accentColor = dark ? 0xFF5EB5F7 : 0xFF2481CC;
+            int bgColor = dark ? 0x29FFFFFF : 0x1A000000;
+            int strokeColor = dark ? 0x26FFFFFF : 0x18000000;
+            int textColor = dark ? 0xDCFFFFFF : 0xCC1A1D24;
+            int accentColor = dark ? 0xFF64B5F6 : 0xFF2481CC;
 
-            LinearLayout badge = new LinearLayout(ctx);
+            final LinearLayout badge = new LinearLayout(ctx);
             badge.setTag(PEER_ID_BADGE_TAG);
             badge.setOrientation(LinearLayout.HORIZONTAL);
             badge.setGravity(Gravity.CENTER_VERTICAL);
-            int padH = Math.round(12f * d);
-            int padV = Math.round(7f * d);
+            int padH = Math.round(8f * d);
+            int padV = Math.round(2f * d);
             badge.setPadding(padH, padV, padH, padV);
 
             GradientDrawable gd = new GradientDrawable();
             gd.setShape(GradientDrawable.RECTANGLE);
-            gd.setCornerRadius(18f * d);
+            gd.setCornerRadius(10f * d);
             gd.setColor(bgColor);
-            gd.setStroke(Math.max(1, Math.round(1f * d)), strokeColor);
+            gd.setStroke(Math.max(1, Math.round(0.75f * d)), strokeColor);
             badge.setBackground(gd);
-            if (Build.VERSION.SDK_INT >= 21) {
-                badge.setElevation(4f * d);
-            }
 
             View copyIcon = new View(ctx) {
                 private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
                 @Override
                 protected void onDraw(Canvas canvas) {
                     p.setStyle(Paint.Style.STROKE);
-                    p.setStrokeWidth(1.5f * d);
+                    p.setStrokeWidth(1.25f * d);
                     p.setStrokeJoin(Paint.Join.ROUND);
                     p.setStrokeCap(Paint.Cap.ROUND);
                     p.setColor(accentColor);
                     float w = getWidth();
                     float h = getHeight();
-                    canvas.drawRoundRect(new RectF(w * 0.34f, h * 0.28f, w * 0.86f, h * 0.88f), 2f * d, 2f * d, p);
+                    canvas.drawRoundRect(new RectF(w * 0.34f, h * 0.28f, w * 0.86f, h * 0.88f), 1.5f * d, 1.5f * d, p);
                     Path back = new Path();
                     back.moveTo(w * 0.66f, h * 0.28f);
                     back.lineTo(w * 0.66f, h * 0.14f);
@@ -2091,24 +2089,23 @@ public final class VortexGramHooks {
                     canvas.drawPath(back, p);
                 }
             };
-            int iconSz = Math.round(15f * d);
+            int iconSz = Math.round(11f * d);
             LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSz, iconSz);
-            iconLp.rightMargin = Math.round(6f * d);
+            iconLp.rightMargin = Math.round(4.5f * d);
             badge.addView(copyIcon, iconLp);
 
             TextView tv = new TextView(ctx);
             tv.setText("ID: " + displayId);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
             tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             tv.setTextColor(textColor);
             tv.setSingleLine(true);
+            tv.setIncludeFontPadding(false);
             badge.addView(tv);
 
             badge.setClickable(true);
             badge.setFocusable(true);
-            badge.setOnClickListener(v -> {
-                copyPeerIdToClipboard(v, displayId);
-            });
+            badge.setOnClickListener(v -> copyPeerIdToClipboard(v, displayId));
             if (altId != null) {
                 badge.setOnLongClickListener(v -> {
                     copyPeerIdToClipboard(v, altId);
@@ -2116,31 +2113,120 @@ public final class VortexGramHooks {
                 });
             }
 
-            final int baseMargin = Math.round(16f * d);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL
             );
-            lp.setMargins(baseMargin, baseMargin, baseMargin, baseMargin);
             badge.setLayoutParams(lp);
-
-            if (Build.VERSION.SDK_INT >= 21) {
-                badge.setOnApplyWindowInsetsListener((v, insets) -> {
-                    int navBottom = insets.getSystemWindowInsetBottom();
-                    FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) v.getLayoutParams();
-                    int targetBottom = baseMargin + navBottom;
-                    if (flp.bottomMargin != targetBottom) {
-                        flp.bottomMargin = targetBottom;
-                        v.setLayoutParams(flp);
-                    }
-                    return insets;
-                });
-            }
-
+            badge.setVisibility(View.INVISIBLE);
             root.addView(badge);
+
+            // Anchor cleanly under ProfileActivity status line ("last seen recently" / subscribers)
+            // and above the 4-button action row; fade smoothly as the header collapses on scroll.
+            final View statusAnchor = resolveFragmentViewField(fragment, "r");
+            final View actionsAnchor = resolveFragmentViewField(fragment, "N");
+            final int statusBarH = resolveStatusBarHeight(ctx, d);
+            final int[] locR = new int[2];
+            final int[] locS = new int[2];
+            final int[] locA = new int[2];
+            final float[] expandedBottom = new float[] { -1f };
+
+            final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
+                try {
+                    int bh = badge.getHeight();
+                    if (bh <= 0 || root.getWidth() <= 0) return true;
+                    root.getLocationInWindow(locR);
+
+                    if (statusAnchor != null && statusAnchor.isShown() && statusAnchor.getHeight() > 0) {
+                        statusAnchor.getLocationInWindow(locS);
+                        float sTop = locS[1] - locR[1];
+                        float sBottom = sTop + statusAnchor.getHeight() * statusAnchor.getScaleY();
+                        if (sBottom > expandedBottom[0]) {
+                            expandedBottom[0] = sBottom;
+                        }
+
+                        float targetY = sBottom + 2f * d;
+                        if (actionsAnchor != null && actionsAnchor.isShown() && actionsAnchor.getHeight() > 0) {
+                            actionsAnchor.getLocationInWindow(locA);
+                            float aTop = locA[1] - locR[1];
+                            float gap = aTop - sBottom;
+                            if (gap > 4f * d && gap < 64f * d) {
+                                targetY = sBottom + (gap - bh) * 0.5f;
+                                if (targetY < sBottom + 1f * d) {
+                                    targetY = sBottom + 1f * d;
+                                }
+                            }
+                        }
+
+                        float scrollDelta = Math.max(0f, expandedBottom[0] - sBottom);
+                        float fadeRange = 28f * d;
+                        float alpha = Math.max(0f, Math.min(1f, 1f - (scrollDelta / fadeRange))) * statusAnchor.getAlpha();
+                        if (sBottom < statusBarH + 92f * d) {
+                            alpha = 0f;
+                        }
+
+                        badge.setTranslationY(targetY);
+                        badge.setAlpha(alpha);
+                        boolean interactive = alpha >= 0.08f;
+                        badge.setVisibility(interactive ? View.VISIBLE : View.INVISIBLE);
+                        badge.setClickable(interactive);
+                        badge.setLongClickable(interactive && altId != null);
+                    } else {
+                        badge.setTranslationY(statusBarH + 56f * d);
+                        badge.setAlpha(1f);
+                        badge.setVisibility(View.VISIBLE);
+                        badge.setClickable(true);
+                    }
+                } catch (Throwable ignored) {}
+                return true;
+            };
+
+            root.getViewTreeObserver().addOnPreDrawListener(preDrawListener);
+            badge.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {}
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    try {
+                        ViewTreeObserver vto = root.getViewTreeObserver();
+                        if (vto != null && vto.isAlive()) {
+                            vto.removeOnPreDrawListener(preDrawListener);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
             VortexGramLogManager.recordPeerIdActive(ctx);
         } catch (Throwable ignored) {}
+    }
+
+    private static View resolveFragmentViewField(Object fragment, String fieldName) {
+        try {
+            Class<?> c = fragment.getClass();
+            while (c != null) {
+                try {
+                    Field f = c.getDeclaredField(fieldName);
+                    f.setAccessible(true);
+                    Object val = f.get(fragment);
+                    if (val instanceof View) return (View) val;
+                    return null;
+                } catch (NoSuchFieldException ignored) {
+                    c = c.getSuperclass();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static int resolveStatusBarHeight(Context ctx, float density) {
+        try {
+            int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (resId > 0) {
+                int h = ctx.getResources().getDimensionPixelSize(resId);
+                if (h > 0) return h;
+            }
+        } catch (Throwable ignored) {}
+        return Math.round(24f * density);
     }
 
     private static void copyPeerIdToClipboard(View v, String idStr) {
