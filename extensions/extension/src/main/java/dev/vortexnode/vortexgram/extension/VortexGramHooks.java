@@ -1712,11 +1712,35 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) {}
     }
 
+    private static int resolveSafeAccount(View cell) {
+        try {
+            if (qsAccountField != null && cell != null) {
+                int acc = qsAccountField.getInt(cell);
+                if (acc >= 0 && acc < 4) return acc;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (qsLaunchGetFragMethod != null) {
+                Object frag = qsLaunchGetFragMethod.invoke(null);
+                if (frag != null) {
+                    try {
+                        Object res = frag.getClass().getMethod("getCurrentAccount").invoke(frag);
+                        if (res instanceof Integer) {
+                            int acc = (Integer) res;
+                            if (acc >= 0 && acc < 4) return acc;
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
     private static long getClientUserIdForCell(View cell) {
         try {
             ensureQuickSaveReflection(cell);
             if (qsSendHelperGetInstMethod == null || qsSendHelperGetUserCfgMethod == null) return 0L;
-            int acc = (qsAccountField != null) ? qsAccountField.getInt(cell) : 0;
+            int acc = resolveSafeAccount(cell);
             Object helper = qsSendHelperGetInstMethod.invoke(null, acc);
             if (helper == null) return 0L;
             Object userCfg = qsSendHelperGetUserCfgMethod.invoke(helper);
@@ -1970,7 +1994,7 @@ public final class VortexGramHooks {
             }
             if (toForward.isEmpty()) return;
 
-            int acc = (qsAccountField != null) ? qsAccountField.getInt(cell) : 0;
+            int acc = resolveSafeAccount(cell);
             Object helper = qsSendHelperGetInstMethod.invoke(null, acc);
             long myUid = getClientUserIdForCell(cell);
             if (helper == null || myUid == 0L) return;
@@ -2458,5 +2482,29 @@ public final class VortexGramHooks {
             } catch (Throwable ignored) {}
         }
         return currentSelected;
+    }
+
+    private static Paint vqCheckWhitePaint;
+
+    public static void fixQualityMenuCheckColor(View itemView) {
+        if (!(itemView instanceof ViewGroup)) return;
+        try {
+            ViewGroup vg = (ViewGroup) itemView;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View child = vg.getChildAt(i);
+                if (child == null) continue;
+                try {
+                    child.getClass().getMethod("getCheckBoxBase");
+                    if (vqCheckWhitePaint == null) {
+                        vqCheckWhitePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                        vqCheckWhitePaint.setColorFilter(
+                            new android.graphics.PorterDuffColorFilter(0xFFFAFAFA, android.graphics.PorterDuff.Mode.SRC_IN)
+                        );
+                    }
+                    child.setLayerType(View.LAYER_TYPE_HARDWARE, vqCheckWhitePaint);
+                    break;
+                } catch (NoSuchMethodException ignored) {}
+            }
+        } catch (Throwable ignored) {}
     }
 }

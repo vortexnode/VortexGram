@@ -2508,6 +2508,44 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
+        // Fix dark/invisible checkmark inside PhotoViewer's dark #1C1C1C video quality popup menu
+        val pvDef = classDefByOrNull("Lorg/telegram/ui/PhotoViewer;")
+        if (pvDef != null) {
+            val mPv = mutableClassDefBy(pvDef)
+            for (m in mPv.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                val hasRateStr = insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref is StringReference && ref.string == "/s)"
+                }
+                if (!hasRateStr) continue
+                for (k in insns.indices) {
+                    val ref = (insns[k] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (ref.name == "setChecked" && ref.parameterTypes == listOf("Z") && ref.returnType == "V") {
+                        var hasWhiteColor = false
+                        for (j in k + 1 until minOf(k + 5, insns.size)) {
+                            val lit = (insns[j] as? com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction)?.narrowLiteral
+                            if (lit == -0x50506) {
+                                hasWhiteColor = true
+                                break
+                            }
+                        }
+                        if (hasWhiteColor) {
+                            val itemReg = (insns[k] as? FiveRegisterInstruction)?.registerC ?: -1
+                            if (itemReg in 0..15) {
+                                m.addInstructions(
+                                    k + 1,
+                                    "invoke-static {v$itemReg}, $HOOKS_CLASS->fixQualityMenuCheckColor(Landroid/view/View;)V",
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+                break
+            }
+        }
+
         // 35. Appearance: Show copyable Peer ID badge in ProfileActivity
         val peerProfileDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
         if (peerProfileDef != null) {
