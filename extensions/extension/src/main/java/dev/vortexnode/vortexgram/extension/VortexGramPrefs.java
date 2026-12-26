@@ -82,6 +82,10 @@ public final class VortexGramPrefs {
     public static final String KEY_ALL_VIEWED_AT = "vg_all_viewed_at";
     public static final String KEY_FIRST_SEEN_PREFIX = "vg_feat_seen_";
     public static final String KEY_PENDING_CRASH_DIALOG = "vg_pending_crash_dialog";
+    public static final String KEY_MSG_MENU_COPY_PART = "vg_msg_menu_copy_part";
+    public static final String KEY_MSG_MENU_COPY_PHOTO = "vg_msg_menu_copy_photo";
+    public static final String KEY_MSG_MENU_DETAILS = "vg_msg_menu_details";
+    public static final String KEY_MSG_MENU_DETAILS_JSON = "vg_msg_menu_details_json";
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";

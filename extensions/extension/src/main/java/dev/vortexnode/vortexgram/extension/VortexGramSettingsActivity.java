@@ -1554,25 +1554,6 @@ public class VortexGramSettingsActivity extends Activity {
         ));
         body.addView(privCard);
 
-        if (VortexGramHooks.isExtendedMessageActionsPatched()) {
-            String[][] extMsgItems = new String[][] {
-                { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
-                { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
-                { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
-                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "page_message_menu"), "message menu context actions copy part photo details json меню сообщения контекстное" },
-                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_part"), "copy part selection text fragment копировать часть текста фрагмент" },
-                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_photo"), "copy photo image clipboard копировать фото картинку буфер обмена" },
-                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_details"), "message details id date dc cover video детали сообщения дата обложка видео" },
-                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_details_json"), "json dump mtproto tlrpc details дамп детали" },
-            };
-            for (final String[] it : extMsgItems) {
-                if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
-                    if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
-                    card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));
-                    count++;
-                }
-            }
-        }
         if (VortexGramHooks.isRestrictionsPatched()) {
             body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "group_restrictions_bypass")));
             LinearLayout restCard = VortexGramOneUi.createCard(this);
@@ -1772,6 +1753,26 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_LOGS, VortexGramLocales.t(this, "log_crash"), "crash error сбой ошибка" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_clear"), "clear delete logs очистить удалить логи" },
         };
+
+        if (VortexGramHooks.isExtendedMessageActionsPatched()) {
+            String[][] extMsgItems = new String[][] {
+                { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "page_message_menu"), "message menu context actions copy part photo details json меню сообщения контекстное" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_part"), "copy part selection text fragment копировать часть текста фрагмент" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_photo"), "copy photo image clipboard копировать фото картинку буфер обмена" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_details"), "message details id date dc cover video детали сообщения дата обложка видео" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_details_json"), "json dump mtproto tlrpc details дамп детали" },
+            };
+            for (final String[] it : extMsgItems) {
+                if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
+                    if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
+                    card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));
+                    count++;
+                }
+            }
+        }
 
         if (VortexGramHooks.isRestrictionsPatched()) {
             String[][] restItems = new String[][] {
