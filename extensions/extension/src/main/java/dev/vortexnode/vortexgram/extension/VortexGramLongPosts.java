@@ -10,12 +10,16 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.text.StaticLayout;
 import android.text.TextPaint;
-import android.os.SystemClock;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.view.MotionEvent;
 import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
+import android.view.animation.PathInterpolator;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -78,14 +82,18 @@ public final class VortexGramLongPosts {
         }
     };
 
-    private static final long EXPAND_ANIM_MS = 260L;
-    private static final long COLLAPSE_ANIM_MS = 220L;
+    private static final PathInterpolator SMOOTH_INTERPOLATOR = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
+    private static final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final int PARTICLE_COUNT = 52;
 
     private static final class AnimState {
-        long startTimeMs;
-        long durationMs;
-        float fromProgress;
-        float toProgress;
+        ValueAnimator animator;
+        float progress;
+        boolean expanding;
+        int animMode;
+        int seed;
+        ViewTreeObserver.OnPreDrawListener preDrawListener;
+        View attachedCell;
     }
 
     private static final Map<String, AnimState> activeAnims = new HashMap<>();
@@ -114,31 +122,163 @@ public final class VortexGramLongPosts {
         if (a == null) {
             return expanded ? 1f : 0f;
         }
-        long elapsed = SystemClock.uptimeMillis() - a.startTimeMs;
-        if (elapsed >= a.durationMs || a.durationMs <= 0L) {
-            activeAnims.remove(key);
-            return a.toProgress;
-        }
-        float t = Math.max(0f, Math.min(1f, (float) elapsed / (float) a.durationMs));
-        float inv = 1f - t;
-        float eased = 1f - inv * inv * inv; // cubic ease-out
-        float p = a.fromProgress + (a.toProgress - a.fromProgress) * eased;
-        if (cell != null) {
-            cell.postInvalidateOnAnimation();
-        }
-        return p;
+        return a.progress;
     }
 
     private static int computeVisibleHeight(BlockMetrics m, boolean expanded, float progress) {
-        if (!expanded) {
-            // During collapse the cell height shrinks to collapsedHeight immediately via Telegram's
-            // item animator, so keep clip/button at collapsedHeight to avoid overlapping reactions/time.
+        if (progress <= 0.002f) {
             return m.collapsedHeight;
         }
-        if (progress >= 0.995f) {
+        if (progress >= 0.998f) {
             return m.fullHeight;
         }
         return Math.round(m.collapsedHeight + (m.fullHeight - m.collapsedHeight) * progress);
+    }
+
+    private static void detachAnimListener(AnimState a) {
+        if (a != null && a.preDrawListener != null && a.attachedCell != null) {
+            try {
+                ViewTreeObserver vto = a.attachedCell.getViewTreeObserver();
+                if (vto != null && vto.isAlive()) {
+                    vto.removeOnPreDrawListener(a.preDrawListener);
+                }
+            } catch (Throwable ignored) {
+            }
+            a.preDrawListener = null;
+            a.attachedCell = null;
+        }
+    }
+
+    private static void forceInPlaceRemeasure(View cell) {
+        if (cell == null) return;
+        try {
+            if (cellLastScreenHeightFieldName != null) {
+                Field hf = cachedCellLastScreenHeightField;
+                if (hf == null) {
+                    hf = findField(cell.getClass(), cellLastScreenHeightFieldName);
+                    cachedCellLastScreenHeightField = hf;
+                }
+                if (hf != null) {
+                    hf.setInt(cell, -1);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        cell.requestLayout();
+        cell.invalidate();
+    }
+
+    private static void startSmoothToggleAnimation(final View cell, final String key, final boolean nowExpanded) {
+        Context ctx = cell.getContext();
+        float density = ctx != null ? ctx.getResources().getDisplayMetrics().density : 3f;
+        int animMode = ctx != null ? VortexGramPrefs.getCollapseLongPostsAnim(ctx) : VortexGramPrefs.LONG_POST_ANIM_SLIDE;
+
+        float startProgress = nowExpanded ? 0f : 1f;
+        AnimState prev = activeAnims.remove(key);
+        if (prev != null) {
+            startProgress = prev.progress;
+            detachAnimListener(prev);
+            if (prev.animator != null) {
+                try {
+                    prev.animator.cancel();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        final float targetProgress = nowExpanded ? 1f : 0f;
+        final int anchorTop = cell.getTop();
+        final int topMarginPx = Math.round(14f * density);
+        final ViewGroup parentRv = (cell.getParent() instanceof ViewGroup) ? (ViewGroup) cell.getParent() : null;
+
+        long durationMs;
+        if (animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
+            durationMs = nowExpanded ? 340L : 320L;
+        } else if (animMode == VortexGramPrefs.LONG_POST_ANIM_FADE) {
+            durationMs = nowExpanded ? 300L : 280L;
+        } else {
+            durationMs = nowExpanded ? 280L : 260L;
+        }
+
+        final AnimState state = new AnimState();
+        state.progress = startProgress;
+        state.expanding = nowExpanded;
+        state.animMode = animMode;
+        state.seed = key.hashCode() ^ (int) System.nanoTime();
+        state.attachedCell = cell;
+
+        // Keep top of post rock-solid anchored against Telegram's reverseLayout=true RecyclerView.
+        // On expand: post ALWAYS grows downward from anchorTop.
+        // On collapse: if top was already scrolled off-screen above, smoothly bring collapsed post into view.
+        if (parentRv != null) {
+            state.preDrawListener = new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    if (!cell.isAttachedToWindow()) {
+                        detachAnimListener(state);
+                        return true;
+                    }
+                    try {
+                        int desiredTop;
+                        if (nowExpanded || anchorTop >= topMarginPx) {
+                            desiredTop = anchorTop;
+                        } else {
+                            // Smoothly pull off-screen top into view at topMarginPx as progress -> 0
+                            desiredTop = Math.round(topMarginPx + (anchorTop - topMarginPx) * state.progress);
+                        }
+                        int dy = cell.getTop() - desiredTop;
+                        if (dy != 0) {
+                            parentRv.scrollBy(0, dy);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    return true;
+                }
+            };
+            try {
+                ViewTreeObserver vto = cell.getViewTreeObserver();
+                if (vto != null && vto.isAlive()) {
+                    vto.addOnPreDrawListener(state.preDrawListener);
+                }
+            } catch (Throwable ignored) {
+                state.preDrawListener = null;
+            }
+        }
+
+        ValueAnimator va = ValueAnimator.ofFloat(startProgress, targetProgress);
+        va.setDuration(durationMs);
+        va.setInterpolator(SMOOTH_INTERPOLATOR);
+        va.addUpdateListener(animation -> {
+            if (activeAnims.get(key) != state) return;
+            if (!cell.isAttachedToWindow()) {
+                animation.cancel();
+                return;
+            }
+            state.progress = (Float) animation.getAnimatedValue();
+            forceInPlaceRemeasure(cell);
+        });
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (activeAnims.get(key) == state) {
+                    state.progress = targetProgress;
+                    activeAnims.remove(key);
+                    forceInPlaceRemeasure(cell);
+                }
+                detachAnimListener(state);
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                if (activeAnims.get(key) == state) {
+                    activeAnims.remove(key);
+                }
+                detachAnimListener(state);
+            }
+        });
+        state.animator = va;
+        activeAnims.put(key, state);
+        va.start();
     }
 
     // UI-thread-only active Canvas save counts for nested-safe restore
@@ -239,12 +379,16 @@ public final class VortexGramLongPosts {
             logOnce(ctx, threshold);
             String key = buildPostKey(msgObj, false);
             boolean expanded = isExpanded(key);
+            float progress = getVisualProgress(key, expanded, null);
             int reserve = computeButtonReservePx(density, m.shortLastLine);
-            if (expanded) {
+            int collapsed = Math.min(origHeight, m.collapsedHeight);
+            if (progress <= 0.002f) {
+                return collapsed + reserve;
+            }
+            if (progress >= 0.998f) {
                 return origHeight + reserve;
             }
-            int collapsed = Math.min(origHeight, m.collapsedHeight);
-            return collapsed + reserve;
+            return Math.round(collapsed + (origHeight - collapsed) * progress) + reserve;
         } catch (Throwable ignored) {
             return origHeight;
         }
@@ -270,12 +414,16 @@ public final class VortexGramLongPosts {
             logOnce(ctx, threshold);
             String key = buildPostKey(msgObj, true);
             boolean expanded = isExpanded(key);
+            float progress = getVisualProgress(key, expanded, null);
             int reserve = computeButtonReservePx(density, m.shortLastLine);
-            if (expanded) {
+            int collapsed = Math.min(origHeight, m.collapsedHeight);
+            if (progress <= 0.002f) {
+                return collapsed + reserve;
+            }
+            if (progress >= 0.998f) {
                 return origHeight + reserve;
             }
-            int collapsed = Math.min(origHeight, m.collapsedHeight);
-            return collapsed + reserve;
+            return Math.round(collapsed + (origHeight - collapsed) * progress) + reserve;
         } catch (Throwable ignored) {
             return origHeight;
         }
@@ -522,9 +670,19 @@ public final class VortexGramLongPosts {
             btnRight = bgRight - 8f * density;
         }
 
-        // 1. Smooth 3-stop vertical gradient fade over bottom ~44dp of collapsed text,
-        // fading smoothly with (1 - progress) and strictly aligned to btnLeft..btnRight
-        float fadeStrength = clampedAlpha * Math.max(0f, Math.min(1f, 1f - progress));
+        AnimState activeAnim = activeAnims.get(postKey);
+        int animMode = activeAnim != null
+            ? activeAnim.animMode
+            : VortexGramPrefs.getCollapseLongPostsAnim(ctx);
+        boolean isAnimating = activeAnim != null && progress > 0.005f && progress < 0.995f;
+
+        // 1. Smooth 3-stop vertical gradient fade over bottom of collapsed text,
+        // enhanced with a tall feathered veil in Soft Fade mode during transition
+        float baseFade = Math.max(0f, Math.min(1f, 1f - progress));
+        float softVeilBoost = (isAnimating && animMode == VortexGramPrefs.LONG_POST_ANIM_FADE)
+            ? (float) Math.sin(progress * Math.PI) * 0.92f
+            : 0f;
+        float fadeStrength = clampedAlpha * Math.min(1f, Math.max(baseFade, softVeilBoost));
         if (fadeStrength > 0.01f) {
             int fallbackBubble = dark
                 ? (isOut ? 0xFF2B5278 : 0xFF182533)
@@ -533,7 +691,8 @@ public final class VortexGramLongPosts {
                 ctx, isOut ? "chat_outBubble" : "chat_inBubble", fallbackBubble
             );
             int rgb = bubbleColor & 0x00FFFFFF;
-            float fadeH = Math.min(44f * density, Math.max(24f * density, visibleHeight * 0.45f));
+            float baseH = (isAnimating && animMode == VortexGramPrefs.LONG_POST_ANIM_FADE) ? 68f : 44f;
+            float fadeH = Math.min(baseH * density, Math.max(24f * density, visibleHeight * 0.45f));
             float gradBottom = contentY + visibleHeight + 2f * density;
             float gradTop = gradBottom - fadeH;
             if (btnRight > btnLeft) {
@@ -548,6 +707,43 @@ public final class VortexGramLongPosts {
                 ));
                 canvas.drawRect(btnLeft, gradTop, btnRight, gradBottom, gradientPaint);
                 gradientPaint.setShader(null);
+            }
+        }
+
+        // 1b. Telegram Thanos-style particle dissolve/materialize along the moving fold edge
+        if (isAnimating && animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES && btnRight > btnLeft) {
+            int textColorFallback = dark ? 0xFFE6EDF3 : 0xFF222222;
+            int textColor = VortexGramHooks.getTelegramThemeColor(
+                ctx, isOut ? "chat_messageTextOut" : "chat_messageTextIn", textColorFallback
+            );
+            int accentFallbackP = dark ? 0xFF64B5F6 : 0xFF168ACD;
+            int accentColorP = VortexGramHooks.getTelegramThemeColor(
+                ctx, isOut ? "chat_messageLinkOut" : "chat_messageLinkIn", accentFallbackP
+            );
+            float edgeY = contentY + visibleHeight;
+            float spanW = btnRight - btnLeft;
+            float tNorm = activeAnim.expanding ? progress : (1f - progress);
+            float env = (float) Math.sin(tNorm * Math.PI);
+            int seed = activeAnim.seed;
+            for (int i = 0; i < PARTICLE_COUNT; i++) {
+                int h = seed ^ (i * 0x9E3779B9);
+                h ^= (h >>> 16);
+                h *= 0x85EBCA6B;
+                h ^= (h >>> 13);
+                float rx = ((h & 0x3FF) / 1023f);
+                float ry = (((h >>> 10) & 0xFF) / 255f);
+                float rSize = (((h >>> 18) & 0x3F) / 63f);
+                float rDrift = ((((h >>> 24) & 0x3F) / 63f) - 0.5f) * 2f;
+
+                float px = btnLeft + rx * spanW + rDrift * (18f * density) * tNorm;
+                float dir = activeAnim.expanding ? 1f : -1f;
+                float py = edgeY - (ry * 30f * density) + dir * (22f * density) * tNorm * (0.4f + ry * 0.8f);
+                float sz = (1.3f + rSize * 2.1f) * density * (0.65f + 0.35f * env);
+                int pAlpha = Math.round(210f * clampedAlpha * env * (0.45f + 0.55f * (1f - ry)));
+                if (pAlpha <= 2) continue;
+                int baseRgb = ((i & 3) == 0 ? accentColorP : textColor) & 0x00FFFFFF;
+                particlePaint.setColor((pAlpha << 24) | baseRgb);
+                canvas.drawRect(px - sz * 0.5f, py - sz * 0.5f, px + sz * 0.5f, py + sz * 0.5f, particlePaint);
             }
         }
 
@@ -743,18 +939,10 @@ public final class VortexGramLongPosts {
             cell.invalidate();
             if (insideMove) {
                 boolean wasExpanded = isExpanded(key);
-                float curP = getVisualProgress(key, wasExpanded, null);
                 toggleExpanded(key);
                 boolean nowExpanded = !wasExpanded;
-                AnimState anim = new AnimState();
-                anim.startTimeMs = SystemClock.uptimeMillis();
-                anim.durationMs = nowExpanded ? EXPAND_ANIM_MS : COLLAPSE_ANIM_MS;
-                anim.fromProgress = curP;
-                anim.toProgress = nowExpanded ? 1f : 0f;
-                activeAnims.put(key, anim);
                 cell.playSoundEffect(SoundEffectConstants.CLICK);
-                triggerCellRelayout(cell);
-                cell.postInvalidateOnAnimation();
+                startSmoothToggleAnimation(cell, key, nowExpanded);
             }
             return true;
         }

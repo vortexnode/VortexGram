@@ -323,7 +323,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Порог строк для сворачивания",
             "collapse_long_posts_lines_unit", "строк",
             "long_post_show_more", "Показать полностью",
-            "long_post_collapse", "Свернуть"
+            "long_post_collapse", "Свернуть",
+            "collapse_long_posts_anim", "Анимация сворачивания",
+            "long_post_anim_slide", "Шторка",
+            "long_post_anim_particles", "Частицы",
+            "long_post_anim_fade", "Проявление"
         );
     }
 
@@ -542,7 +546,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Поріг рядків для згортання",
             "collapse_long_posts_lines_unit", "рядків",
             "long_post_show_more", "Показати повністю",
-            "long_post_collapse", "Згорнути"
+            "long_post_collapse", "Згорнути",
+            "collapse_long_posts_anim", "Анімація згортання",
+            "long_post_anim_slide", "Шторка",
+            "long_post_anim_particles", "Частинки",
+            "long_post_anim_fade", "Проявлення"
         );
     }
 
@@ -761,7 +769,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Límite de líneas al contraer",
             "collapse_long_posts_lines_unit", "líneas",
             "long_post_show_more", "Mostrar más",
-            "long_post_collapse", "Contraer"
+            "long_post_collapse", "Contraer",
+            "collapse_long_posts_anim", "Animación de pliegue",
+            "long_post_anim_slide", "Deslizar",
+            "long_post_anim_particles", "Partículas",
+            "long_post_anim_fade", "Suave"
         );
     }
 
@@ -980,7 +992,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Limite de linhas ao recolher",
             "collapse_long_posts_lines_unit", "linhas",
             "long_post_show_more", "Mostrar mais",
-            "long_post_collapse", "Recolher"
+            "long_post_collapse", "Recolher",
+            "collapse_long_posts_anim", "Animação ao recolher",
+            "long_post_anim_slide", "Deslizar",
+            "long_post_anim_particles", "Partículas",
+            "long_post_anim_fade", "Suave"
         );
     }
 
@@ -1199,7 +1215,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Zeilenlimit beim Einklappen",
             "collapse_long_posts_lines_unit", "Zeilen",
             "long_post_show_more", "Mehr anzeigen",
-            "long_post_collapse", "Einklappen"
+            "long_post_collapse", "Einklappen",
+            "collapse_long_posts_anim", "Einklapp-Animation",
+            "long_post_anim_slide", "Gleiten",
+            "long_post_anim_particles", "Partikel",
+            "long_post_anim_fade", "Sanft"
         );
     }
 
@@ -1418,7 +1438,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Seuil de lignes à réduire",
             "collapse_long_posts_lines_unit", "lignes",
             "long_post_show_more", "Afficher plus",
-            "long_post_collapse", "Réduire"
+            "long_post_collapse", "Réduire",
+            "collapse_long_posts_anim", "Animation de repli",
+            "long_post_anim_slide", "Glisser",
+            "long_post_anim_particles", "Particules",
+            "long_post_anim_fade", "Fondu"
         );
     }
 
@@ -1637,7 +1661,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Soglia righe da comprimere",
             "collapse_long_posts_lines_unit", "righe",
             "long_post_show_more", "Mostra tutto",
-            "long_post_collapse", "Comprimi"
+            "long_post_collapse", "Comprimi",
+            "collapse_long_posts_anim", "Animazione chiusura",
+            "long_post_anim_slide", "Scorri",
+            "long_post_anim_particles", "Particelle",
+            "long_post_anim_fade", "Sfuma"
         );
     }
 
@@ -1856,7 +1884,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Próg wierszy do zwinięcia",
             "collapse_long_posts_lines_unit", "wierszy",
             "long_post_show_more", "Pokaż więcej",
-            "long_post_collapse", "Zwiń"
+            "long_post_collapse", "Zwiń",
+            "collapse_long_posts_anim", "Animacja zwijania",
+            "long_post_anim_slide", "Kurtyna",
+            "long_post_anim_particles", "Cząsteczki",
+            "long_post_anim_fade", "Przenikanie"
         );
     }
 
@@ -2075,7 +2107,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Daraltma satır eşiği",
             "collapse_long_posts_lines_unit", "satır",
             "long_post_show_more", "Devamını göster",
-            "long_post_collapse", "Daralt"
+            "long_post_collapse", "Daralt",
+            "collapse_long_posts_anim", "Daraltma animasyonu",
+            "long_post_anim_slide", "Kaydırma",
+            "long_post_anim_particles", "Parçacıklar",
+            "long_post_anim_fade", "Yumuşak"
         );
     }
 
@@ -2294,7 +2330,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "حد الأسطر للطي",
             "collapse_long_posts_lines_unit", "سطر",
             "long_post_show_more", "عرض المزيد",
-            "long_post_collapse", "طي"
+            "long_post_collapse", "طي",
+            "collapse_long_posts_anim", "حركة الطي",
+            "long_post_anim_slide", "انزلاق",
+            "long_post_anim_particles", "جسيمات",
+            "long_post_anim_fade", "تلاشي"
         );
     }
 
@@ -2513,7 +2553,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "آستانه خطوط برای جمع کردن",
             "collapse_long_posts_lines_unit", "خط",
             "long_post_show_more", "نمایش کامل",
-            "long_post_collapse", "جمع کردن"
+            "long_post_collapse", "جمع کردن",
+            "collapse_long_posts_anim", "انیمیشن جمع‌شدن",
+            "long_post_anim_slide", "کشویی",
+            "long_post_anim_particles", "ذرات",
+            "long_post_anim_fade", "محو نرم"
         );
     }
 
@@ -2732,7 +2776,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "समेटने की पंक्ति सीमा",
             "collapse_long_posts_lines_unit", "पंक्तियाँ",
             "long_post_show_more", "पूरा देखें",
-            "long_post_collapse", "समेटें"
+            "long_post_collapse", "समेटें",
+            "collapse_long_posts_anim", "संक्षिप्त एनीमेशन",
+            "long_post_anim_slide", "स्लाइड",
+            "long_post_anim_particles", "कण",
+            "long_post_anim_fade", "फ़ेड"
         );
     }
 
@@ -2951,7 +2999,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "折叠行数阈值",
             "collapse_long_posts_lines_unit", "行",
             "long_post_show_more", "展开全文",
-            "long_post_collapse", "收起"
+            "long_post_collapse", "收起",
+            "collapse_long_posts_anim", "折叠动画",
+            "long_post_anim_slide", "平滑滑动",
+            "long_post_anim_particles", "粒子消散",
+            "long_post_anim_fade", "柔和渐显"
         );
     }
 
@@ -3170,7 +3222,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "折りたたむ行数のしきい値",
             "collapse_long_posts_lines_unit", "行",
             "long_post_show_more", "すべて表示",
-            "long_post_collapse", "折りたたむ"
+            "long_post_collapse", "折りたたむ",
+            "collapse_long_posts_anim", "折りたたみアニメーション",
+            "long_post_anim_slide", "スライド",
+            "long_post_anim_particles", "粒子",
+            "long_post_anim_fade", "フェード"
         );
     }
 
@@ -3389,7 +3445,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "접기 기준 줄 수",
             "collapse_long_posts_lines_unit", "줄",
             "long_post_show_more", "더 보기",
-            "long_post_collapse", "접기"
+            "long_post_collapse", "접기",
+            "collapse_long_posts_anim", "접기 애니메이션",
+            "long_post_anim_slide", "슬라이드",
+            "long_post_anim_particles", "입자",
+            "long_post_anim_fade", "페이드"
         );
     }
 
@@ -3608,7 +3668,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Batas baris saat diciutkan",
             "collapse_long_posts_lines_unit", "baris",
             "long_post_show_more", "Tampilkan semua",
-            "long_post_collapse", "Ciutkan"
+            "long_post_collapse", "Ciutkan",
+            "collapse_long_posts_anim", "Animasi lipat",
+            "long_post_anim_slide", "Geser",
+            "long_post_anim_particles", "Partikel",
+            "long_post_anim_fade", "Halus"
         );
     }
 
@@ -3827,7 +3891,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Ngưỡng số dòng thu gọn",
             "collapse_long_posts_lines_unit", "dòng",
             "long_post_show_more", "Xem thêm",
-            "long_post_collapse", "Thu gọn"
+            "long_post_collapse", "Thu gọn",
+            "collapse_long_posts_anim", "Hiệu ứng thu gọn",
+            "long_post_anim_slide", "Trượt",
+            "long_post_anim_particles", "Hạt bụi",
+            "long_post_anim_fade", "Mờ dần"
         );
     }
 
@@ -4046,7 +4114,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Regellimiet voor inklappen",
             "collapse_long_posts_lines_unit", "regels",
             "long_post_show_more", "Meer tonen",
-            "long_post_collapse", "Inklappen"
+            "long_post_collapse", "Inklappen",
+            "collapse_long_posts_anim", "Inklapanimatie",
+            "long_post_anim_slide", "Schuiven",
+            "long_post_anim_particles", "Deeltjes",
+            "long_post_anim_fade", "Vervagen"
         );
     }
 
@@ -4265,7 +4337,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Kikomo cha mistari ya kukunja",
             "collapse_long_posts_lines_unit", "mistari",
             "long_post_show_more", "Onyesha zaidi",
-            "long_post_collapse", "Kunja"
+            "long_post_collapse", "Kunja",
+            "collapse_long_posts_anim", "Uhuishaji wa kukunja",
+            "long_post_anim_slide", "Telezesha",
+            "long_post_anim_particles", "Chembechembe",
+            "long_post_anim_fade", "Fifia"
         );
     }
 
@@ -4484,7 +4560,11 @@ public final class VortexGramLocales {
             "collapse_long_posts_lines", "Line threshold for collapsing",
             "collapse_long_posts_lines_unit", "lines",
             "long_post_show_more", "Show more",
-            "long_post_collapse", "Collapse"
+            "long_post_collapse", "Collapse",
+            "collapse_long_posts_anim", "Collapse animation",
+            "long_post_anim_slide", "Slide",
+            "long_post_anim_particles", "Particles",
+            "long_post_anim_fade", "Soft fade"
         );
     }
 

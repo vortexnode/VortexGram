@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.text.TextUtils;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -798,9 +799,13 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "collapse_long_posts_lines=" + val);
             }
         );
+        final View collapseAnimDiv = VortexGramOneUi.createDivider(this);
+        final LinearLayout collapseAnimRow = createLongPostAnimSelectorRow();
         boolean collapseOn = VortexGramPrefs.isCollapseLongPostsEnabled(this);
         collapseLinesDiv.setVisibility(collapseOn ? View.VISIBLE : View.GONE);
         collapseLinesRow.setVisibility(collapseOn ? View.VISIBLE : View.GONE);
+        collapseAnimDiv.setVisibility(collapseOn ? View.VISIBLE : View.GONE);
+        collapseAnimRow.setVisibility(collapseOn ? View.VISIBLE : View.GONE);
         card.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "collapse_long_posts"),
@@ -811,11 +816,15 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramPrefs.setCollapseLongPostsEnabled(this, checked);
                 collapseLinesDiv.setVisibility(checked ? View.VISIBLE : View.GONE);
                 collapseLinesRow.setVisibility(checked ? View.VISIBLE : View.GONE);
+                collapseAnimDiv.setVisibility(checked ? View.VISIBLE : View.GONE);
+                collapseAnimRow.setVisibility(checked ? View.VISIBLE : View.GONE);
                 VortexGramLogManager.i(this, "collapse_long_posts=" + checked);
             }
         ));
         card.addView(collapseLinesDiv);
         card.addView(collapseLinesRow);
+        card.addView(collapseAnimDiv);
+        card.addView(collapseAnimRow);
         card.addView(VortexGramOneUi.createDivider(this));
         int scCount = VortexGramPrefs.getSendConfirmEnabledCount(this);
         String scSub = scCount > 0
@@ -830,6 +839,96 @@ public class VortexGramSettingsActivity extends Activity {
         ));
         body.addView(card);
         return wrapScroll(body);
+    }
+
+    private LinearLayout createLongPostAnimSelectorRow() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int padH = VortexGramOneUi.dp(this, 20);
+        int padV = VortexGramOneUi.dp(this, 14);
+        container.setPadding(padH, padV, padH, padV);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView titleTv = new TextView(this);
+        titleTv.setText(VortexGramLocales.t(this, "collapse_long_posts_anim"));
+        titleTv.setTextColor(VortexGramOneUi.textPrimary(this));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleRow.addView(titleTv);
+        if (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS)) {
+            View dot = VortexGramOneUi.createTealDot(this);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                VortexGramOneUi.dp(this, 7), VortexGramOneUi.dp(this, 7)
+            );
+            dlp.setMarginStart(VortexGramOneUi.dp(this, 7));
+            titleRow.addView(dot, dlp);
+        }
+        container.addView(titleRow);
+
+        LinearLayout segRow = new LinearLayout(this);
+        segRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        segLp.topMargin = VortexGramOneUi.dp(this, 10);
+
+        final int[] modes = {
+            VortexGramPrefs.LONG_POST_ANIM_SLIDE,
+            VortexGramPrefs.LONG_POST_ANIM_PARTICLES,
+            VortexGramPrefs.LONG_POST_ANIM_FADE
+        };
+        final String[] labels = {
+            VortexGramLocales.t(this, "long_post_anim_slide"),
+            VortexGramLocales.t(this, "long_post_anim_particles"),
+            VortexGramLocales.t(this, "long_post_anim_fade")
+        };
+        final TextView[] btns = new TextView[3];
+        final int accent = VortexGramOneUi.getAccentColor(this);
+        final int idleBg = VortexGramOneUi.isDark(this) ? 0x1AFFFFFF : 0x10000000;
+        final int idleText = VortexGramOneUi.textPrimary(this);
+
+        final Runnable refresh = () -> {
+            int cur = VortexGramPrefs.getCollapseLongPostsAnim(this);
+            for (int i = 0; i < 3; i++) {
+                boolean sel = (modes[i] == cur);
+                btns[i].setBackground(VortexGramOneUi.createRoundedRipple(
+                    this, sel ? accent : idleBg, 14f
+                ));
+                btns[i].setTextColor(sel ? 0xFFFFFFFF : idleText);
+            }
+        };
+
+        for (int i = 0; i < 3; i++) {
+            final int mode = modes[i];
+            TextView tv = new TextView(this);
+            tv.setText(labels[i]);
+            tv.setGravity(Gravity.CENTER);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            int pH = VortexGramOneUi.dp(this, 8);
+            int pV = VortexGramOneUi.dp(this, 9);
+            tv.setPadding(pH, pV, pH, pV);
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+            );
+            if (i > 0) blp.setMarginStart(VortexGramOneUi.dp(this, 6));
+            tv.setOnClickListener(v -> {
+                VortexGramPrefs.setCollapseLongPostsAnim(this, mode);
+                refresh.run();
+                VortexGramLogManager.i(this, "collapse_long_posts_anim=" + mode);
+            });
+            btns[i] = tv;
+            segRow.addView(tv, blp);
+        }
+        refresh.run();
+        container.addView(segRow, segLp);
+        return container;
     }
 
     private View buildSendConfirmPage() {
@@ -1634,6 +1733,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts"), "collapse long posts read more show more fold lines сворачивать длинные посты показать полностью свернуть строки" },
             { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts_lines"), "collapse long posts threshold lines count порог строк сворачивание длинные посты" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts_anim"), "collapse long posts animation slide particles thanos fade анимация сворачивание шторка частицы проявление" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
