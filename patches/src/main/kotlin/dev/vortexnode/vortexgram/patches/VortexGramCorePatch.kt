@@ -4051,6 +4051,89 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
+            // Structurally resolve Telegram native OpenGL ES 3.0 ThanosEffect (TextureView + DrawingThread + ToSet)
+            var thanosDrawingThreadType: String? = null
+            var thanosAnimateBitmapMethodName = ""
+            var thanosToSetType: String? = null
+            classDefForEach { cls ->
+                if (thanosDrawingThreadType == null) {
+                    val hasMarker = cls.methods.any { m ->
+                        m.implementation?.instructions?.any { insn ->
+                            insn is ReferenceInstruction &&
+                                insn.reference is StringReference &&
+                                (insn.reference as StringReference).string == "ThanosEffect.DrawingThread"
+                        } == true
+                    }
+                    if (hasMarker) {
+                        thanosDrawingThreadType = cls.type
+                        thanosAnimateBitmapMethodName = cls.methods.firstOrNull { m ->
+                            m.parameters.size == 4 &&
+                                m.parameters[0].type == "Landroid/graphics/Matrix;" &&
+                                m.parameters[1].type == "Landroid/graphics/Bitmap;" &&
+                                m.parameters[2].type == "Ljava/lang/Runnable;" &&
+                                m.parameters[3].type == "Ljava/lang/Runnable;" &&
+                                m.returnType == "V"
+                        }?.name ?: ""
+                    }
+                }
+                if (thanosToSetType == null) {
+                    val isToSet = cls.methods.any { m ->
+                        m.name == "<init>" &&
+                            m.parameters.size == 4 &&
+                            m.parameters[0].type == "Landroid/graphics/Matrix;" &&
+                            m.parameters[1].type == "Landroid/graphics/Bitmap;" &&
+                            m.parameters[2].type == "Ljava/lang/Runnable;" &&
+                            m.parameters[3].type == "Ljava/lang/Runnable;"
+                    }
+                    if (isToSet) {
+                        thanosToSetType = cls.type
+                    }
+                }
+            }
+            var thanosEffectType: String? = null
+            var thanosSupportsMethodName = ""
+            var thanosDrawingThreadFieldName = ""
+            var thanosToSetFieldName = ""
+            var thanosFrameCbFieldName = ""
+            if (thanosDrawingThreadType != null) {
+                classDefForEach { cls ->
+                    if (thanosEffectType != null) return@classDefForEach
+                    if (cls.superclass == "Landroid/view/TextureView;" &&
+                        cls.instanceFields.any { f -> f.type == thanosDrawingThreadType }
+                    ) {
+                        thanosEffectType = cls.type
+                        thanosSupportsMethodName = cls.methods.firstOrNull { m ->
+                            (m.accessFlags and 0x8) != 0 &&
+                                m.parameters.isEmpty() &&
+                                m.returnType == "Z"
+                        }?.name ?: ""
+                        thanosDrawingThreadFieldName = cls.instanceFields.firstOrNull { f ->
+                            f.type == thanosDrawingThreadType
+                        }?.name ?: ""
+                        thanosToSetFieldName = cls.instanceFields.firstOrNull { f ->
+                            f.type == "Ljava/util/ArrayList;"
+                        }?.name ?: ""
+                        thanosFrameCbFieldName = cls.instanceFields.firstOrNull { f ->
+                            val fCls = classDefByOrNull(f.type)
+                            fCls != null && fCls.interfaces.contains("Landroid/view/Choreographer\$FrameCallback;")
+                        }?.name ?: ""
+                    }
+                }
+            }
+            fun smaliTypeToBinary(t: String?): String {
+                if (t == null || !t.startsWith("L") || !t.endsWith(";")) return ""
+                return t.substring(1, t.length - 1).replace('/', '.')
+            }
+            val packedThanosBridge = listOf(
+                smaliTypeToBinary(thanosEffectType),
+                thanosSupportsMethodName,
+                thanosDrawingThreadFieldName,
+                thanosFrameCbFieldName,
+                thanosToSetFieldName,
+                thanosAnimateBitmapMethodName,
+                smaliTypeToBinary(thanosToSetType),
+            ).joinToString("|")
+
             val packedLpBridge = listOf(
                 msgBlocksField,
                 capBlocksField,
@@ -4072,6 +4155,8 @@ val vortexGramCorePatch = bytecodePatch(
                 """
                 const-string v0, "$packedLpBridge"
                 invoke-static {v0}, $LONG_POSTS_CLASS->registerBridge(Ljava/lang/String;)V
+                const-string v0, "$packedThanosBridge"
+                invoke-static {v0}, $LONG_POSTS_CLASS->registerThanosBridge(Ljava/lang/String;)V
                 """.trimIndent(),
             )
         }

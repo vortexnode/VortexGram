@@ -876,22 +876,20 @@ public class VortexGramSettingsActivity extends Activity {
 
         final int[] modes = {
             VortexGramPrefs.LONG_POST_ANIM_SLIDE,
-            VortexGramPrefs.LONG_POST_ANIM_PARTICLES,
-            VortexGramPrefs.LONG_POST_ANIM_FADE
+            VortexGramPrefs.LONG_POST_ANIM_PARTICLES
         };
         final String[] labels = {
             VortexGramLocales.t(this, "long_post_anim_slide"),
-            VortexGramLocales.t(this, "long_post_anim_particles"),
-            VortexGramLocales.t(this, "long_post_anim_fade")
+            VortexGramLocales.t(this, "long_post_anim_particles")
         };
-        final TextView[] btns = new TextView[3];
+        final TextView[] btns = new TextView[2];
         final int accent = VortexGramOneUi.getAccentColor(this);
         final int idleBg = VortexGramOneUi.isDark(this) ? 0x1AFFFFFF : 0x10000000;
         final int idleText = VortexGramOneUi.textPrimary(this);
 
         final Runnable refresh = () -> {
             int cur = VortexGramPrefs.getCollapseLongPostsAnim(this);
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 2; i++) {
                 boolean sel = (modes[i] == cur);
                 btns[i].setBackground(VortexGramOneUi.createRoundedRipple(
                     this, sel ? accent : idleBg, 14f
@@ -900,7 +898,7 @@ public class VortexGramSettingsActivity extends Activity {
             }
         };
 
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 2; i++) {
             final int mode = modes[i];
             TextView tv = new TextView(this);
             tv.setText(labels[i]);
