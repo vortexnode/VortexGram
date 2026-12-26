@@ -3993,60 +3993,50 @@ val vortexGramCorePatch = bytecodePatch(
                 )
             }
 
-            // 4. Resolve ChatMessageCell.delegate + didPressQuoteExpand(cell, true) and lastScreenHeight fallback
-            var delegateField = ""
-            var delegateExpandMethod = ""
-            for (m in cellDef.methods) {
-                if (m.parameters.size != 1 || m.parameters[0].type != "Landroid/view/MotionEvent;" || m.returnType != "Z") continue
-                val insns = m.implementation?.instructions?.toList().orEmpty()
-                val hasHashSetAdd = insns.any { insn ->
-                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                    ref != null && ref.definingClass == "Ljava/util/HashSet;" && ref.name == "add"
-                }
-                if (!hasHashSetAdd) continue
-                for (i in insns.indices) {
-                    if (insns[i].opcode == Opcode.INVOKE_INTERFACE) {
-                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                        if (ref != null && ref.parameterTypes.size == 2 &&
-                            ref.parameterTypes[0] == cellDef.type && ref.parameterTypes[1] == "Z" &&
-                            ref.returnType == "V"
-                        ) {
-                            delegateExpandMethod = ref.name
-                            val delType = ref.definingClass
-                            for (k in i - 1 downTo maxOf(0, i - 10)) {
-                                if (insns[k].opcode == Opcode.IGET_OBJECT) {
-                                    val fref = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
-                                    if (fref != null && fref.definingClass == cellDef.type && fref.type == delType) {
-                                        delegateField = fref.name
-                                        break
-                                    }
-                                }
-                            }
-                            if (delegateField.isNotEmpty()) break
-                        }
-                    }
-                }
-                if (delegateField.isNotEmpty()) break
-            }
-
+            // 4. Resolve ChatMessageCell.lastScreenHeight and currentMessagesGroup (GroupedMessages) from onMeasure
             var lastScreenHField = ""
+            var messagesGroupField = ""
             cellDef.methods.firstOrNull {
                 it.name == "onMeasure" && it.parameters.size == 2 &&
                     it.parameters[0].type == "I" && it.parameters[1].type == "I"
             }?.implementation?.instructions?.toList()?.let { insns ->
                 for (i in insns.indices) {
-                    val ref = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
-                    if (ref != null && ref.definingClass == "Landroid/graphics/Point;" && ref.name == "y") {
-                        for (k in i - 1 downTo maxOf(0, i - 6)) {
-                            if (insns[k].opcode == Opcode.IGET) {
-                                val fref = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
-                                if (fref != null && fref.definingClass == cellDef.type && fref.type == "I") {
-                                    lastScreenHField = fref.name
-                                    break
+                    if (lastScreenHField.isEmpty()) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (ref != null && ref.definingClass == "Landroid/graphics/Point;" && ref.name == "y") {
+                            for (k in i - 1 downTo maxOf(0, i - 6)) {
+                                if (insns[k].opcode == Opcode.IGET) {
+                                    val fref = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fref != null && fref.definingClass == cellDef.type && fref.type == "I") {
+                                        lastScreenHField = fref.name
+                                        break
+                                    }
                                 }
                             }
                         }
-                        break
+                    }
+                    if (messagesGroupField.isEmpty() &&
+                        (insns[i].opcode == Opcode.INVOKE_VIRTUAL_RANGE || insns[i].opcode == Opcode.INVOKE_VIRTUAL)
+                    ) {
+                        val mref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (mref != null && mref.definingClass == cellDef.type &&
+                            mref.parameterTypes.size == 6 &&
+                            mref.parameterTypes[0] == msgObjType &&
+                            mref.parameterTypes[2] == "Z" && mref.parameterTypes[3] == "Z" &&
+                            mref.parameterTypes[4] == "Z" && mref.parameterTypes[5] == "Z" &&
+                            mref.returnType == "V"
+                        ) {
+                            val groupType = mref.parameterTypes[1]
+                            for (k in i - 1 downTo maxOf(0, i - 14)) {
+                                if (insns[k].opcode == Opcode.IGET_OBJECT) {
+                                    val fref = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fref != null && fref.definingClass == cellDef.type && fref.type == groupType) {
+                                        messagesGroupField = fref.name
+                                        break
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -4142,10 +4132,9 @@ val vortexGramCorePatch = bytecodePatch(
                 blockPadBottom,
                 blockHeight,
                 blockMsgField,
-                delegateField,
-                delegateExpandMethod,
                 lastScreenHField,
                 msgIsOutOwnerName,
+                messagesGroupField,
             ).joinToString("|")
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {

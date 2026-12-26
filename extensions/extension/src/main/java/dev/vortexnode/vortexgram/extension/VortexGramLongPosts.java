@@ -7,6 +7,8 @@ import android.graphics.Matrix;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -52,6 +54,7 @@ public final class VortexGramLongPosts {
     private static volatile String blockMsgFieldName;
     private static volatile String cellLastScreenHeightFieldName;
     private static volatile String msgIsOutOwnerMethodName;
+    private static volatile String cellMessagesGroupFieldName;
 
     // Cached reflection handles
     private static volatile Field cachedMsgBlocksField;
@@ -63,6 +66,7 @@ public final class VortexGramLongPosts {
     private static volatile Field cachedBlockHeightField;
     private static volatile Field cachedBlockMsgField;
     private static volatile Field cachedCellLastScreenHeightField;
+    private static volatile Field cachedCellMessagesGroupField;
     private static volatile Method cachedMsgIsOutOwnerMethod;
 
     private static volatile Method cachedGetMessageObject;
@@ -179,7 +183,21 @@ public final class VortexGramLongPosts {
         }
     }
 
-    private static void forceInPlaceRemeasure(View cell) {
+    private static Object getCellMessagesGroup(View cell) {
+        if (cell == null || cellMessagesGroupFieldName == null) return null;
+        try {
+            Field gf = cachedCellMessagesGroupField;
+            if (gf == null) {
+                gf = findField(cell.getClass(), cellMessagesGroupFieldName);
+                cachedCellMessagesGroupField = gf;
+            }
+            return gf != null ? gf.get(cell) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void markCellDirtyForRemeasure(View cell) {
         if (cell == null) return;
         try {
             if (cellLastScreenHeightFieldName != null) {
@@ -196,6 +214,28 @@ public final class VortexGramLongPosts {
         }
         cell.requestLayout();
         cell.invalidate();
+    }
+
+    private static void forceInPlaceRemeasure(View cell) {
+        if (cell == null) return;
+        markCellDirtyForRemeasure(cell);
+        ViewParent parent = cell.getParent();
+        if (parent instanceof ViewGroup) {
+            ViewGroup parentRv = (ViewGroup) parent;
+            Object group = getCellMessagesGroup(cell);
+            if (group != null) {
+                int count = parentRv.getChildCount();
+                Class<?> cellCls = cell.getClass();
+                for (int i = 0; i < count; i++) {
+                    View sibling = parentRv.getChildAt(i);
+                    if (sibling != null && sibling != cell && sibling.getClass() == cellCls
+                        && getCellMessagesGroup(sibling) == group) {
+                        markCellDirtyForRemeasure(sibling);
+                    }
+                }
+            }
+            parentRv.invalidate();
+        }
     }
 
     private static void startSmoothToggleAnimation(final View cell, final String key, final boolean nowExpanded) {
@@ -218,12 +258,16 @@ public final class VortexGramLongPosts {
 
         final float targetProgress = nowExpanded ? 1f : 0f;
         final int anchorTop = cell.getTop();
-        final int topMarginPx = Math.round(14f * density);
+        final int anchorBottom = cell.getBottom();
         final ViewGroup parentRv = (cell.getParent() instanceof ViewGroup) ? (ViewGroup) cell.getParent() : null;
+        final int desiredTop = parentRv != null
+            ? Math.max(parentRv.getPaddingTop() + Math.round(12f * density), Math.round(76f * density))
+            : Math.round(76f * density);
+        final boolean pinTop = nowExpanded || anchorTop >= desiredTop;
 
         long durationMs = (animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES)
-            ? (nowExpanded ? 320L : 280L)
-            : (nowExpanded ? 300L : 270L);
+            ? (nowExpanded ? 320L : 340L)
+            : (nowExpanded ? 310L : 280L);
 
         final AnimState state = new AnimState();
         state.progress = startProgress;
@@ -231,12 +275,11 @@ public final class VortexGramLongPosts {
         state.animMode = animMode;
         state.attachedCell = cell;
 
-        // Keep top of post rock-solid anchored against Telegram's reverseLayout=true RecyclerView
-        // whenever expanding, or when collapsing a post whose top is already visible on screen.
-        // When collapsing a tall post/album whose top is scrolled off-screen above, let reverseLayout
-        // naturally shrink from the top toward the user's current bottom position (zero 2000px jump,
-        // zero recycled-cell white rectangle flash!).
-        if (parentRv != null && (nowExpanded || anchorTop >= topMarginPx)) {
+        // Keep viewport cleanly anchored on every frame against Telegram's reverseLayout=true RecyclerView:
+        // - Expanding or collapsing a post whose top is visible: keep top rock-solid at anchorTop.
+        // - Collapsing a very tall post whose top is off-screen above: pin bottom to anchorBottom while
+        //   shrinking, then clamp top to desiredTop so older posts above never flood the screen.
+        if (parentRv != null) {
             state.preDrawListener = new ViewTreeObserver.OnPreDrawListener() {
                 @Override
                 public boolean onPreDraw() {
@@ -245,12 +288,18 @@ public final class VortexGramLongPosts {
                         return true;
                     }
                     try {
-                        int beforeTop = cell.getTop();
-                        int dy = beforeTop - anchorTop;
+                        int curTop = cell.getTop();
+                        int wantedTop;
+                        if (pinTop) {
+                            wantedTop = anchorTop;
+                        } else {
+                            int curHeight = cell.getBottom() - curTop;
+                            wantedTop = Math.min(desiredTop, anchorBottom - curHeight);
+                        }
+                        int dy = curTop - wantedTop;
                         if (dy != 0) {
                             parentRv.scrollBy(0, dy);
-                            if (cell.getTop() != beforeTop) {
-                                // Cancel stale pre-scroll draw pass so newly positioned views render cleanly
+                            if (cell.getTop() != curTop) {
                                 return false;
                             }
                         }
@@ -334,7 +383,7 @@ public final class VortexGramLongPosts {
     public static void registerBridge(String packed) {
         if (packed == null || packed.isEmpty()) return;
         String[] parts = packed.split("\\|", -1);
-        if (parts.length < 10) return;
+        if (parts.length < 9) return;
         msgBlocksFieldName = nonEmpty(parts[0]);
         captionBlocksFieldName = nonEmpty(parts[1]);
         blockLayoutFieldName = nonEmpty(parts[2]);
@@ -342,8 +391,9 @@ public final class VortexGramLongPosts {
         blockPadBottomFieldName = nonEmpty(parts[4]);
         blockHeightFieldName = nonEmpty(parts[5]);
         blockMsgFieldName = nonEmpty(parts[6]);
-        cellLastScreenHeightFieldName = nonEmpty(parts[9]);
-        if (parts.length > 10) msgIsOutOwnerMethodName = nonEmpty(parts[10]);
+        cellLastScreenHeightFieldName = nonEmpty(parts[7]);
+        msgIsOutOwnerMethodName = nonEmpty(parts[8]);
+        if (parts.length > 9) cellMessagesGroupFieldName = nonEmpty(parts[9]);
     }
 
     /**
@@ -1064,7 +1114,7 @@ public final class VortexGramLongPosts {
                 int rawBottom = originY + fullH;
                 int visTop = Math.max(rawTop, -cell.getTop());
                 int visBottom = Math.min(rawBottom, parentRv.getHeight() - cell.getTop());
-                int maxH = Math.round(420f * density);
+                int maxH = Math.round(240f * density);
                 if (visBottom - visTop > maxH) {
                     visTop = visBottom - maxH;
                 }
@@ -1074,6 +1124,7 @@ public final class VortexGramLongPosts {
 
                 bmp = Bitmap.createBitmap(sliceW, sliceH, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(bmp);
+                c.save();
                 c.translate(-sliceLeft, -sliceTop);
                 int yCursor = originY;
                 for (int i = 0; i < blocks.size(); i++) {
@@ -1095,8 +1146,23 @@ public final class VortexGramLongPosts {
                     }
                     yCursor += padTop + bh + padBottom;
                 }
+                c.restore();
+
+                // Soft top/bottom alpha feather so dissolving ink never hovers as a hard block over the next post
+                Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                float topStop = Math.min(0.22f, (20f * density) / sliceH);
+                float botStop = Math.max(topStop + 0.15f, 1f - Math.min(0.35f, (36f * density) / sliceH));
+                maskPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, sliceH,
+                    new int[]{0x00000000, 0xD8000000, 0xD8000000, 0x00000000},
+                    new float[]{0f, topStop, botStop, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0f, 0f, sliceW, sliceH, maskPaint);
             } else {
-                // EXPANDING: dissolve the frosted fade curtain + "Show more" button into Telegram GPU dust!
+                // EXPANDING: dissolve only the soft frosted veil + text-free shimmer bar into GPU dust
+                // (never draw "Show more" text here so zero ghost text hovers over the revealed post)
                 float fadeH = Math.min(44f * density, Math.max(24f * density, collapsedH * 0.45f));
                 sliceTop = btnRect.top - fadeH;
                 sliceH = Math.round(btnRect.bottom - sliceTop);
@@ -1104,6 +1170,7 @@ public final class VortexGramLongPosts {
 
                 bmp = Bitmap.createBitmap(sliceW, sliceH, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(bmp);
+                c.save();
                 c.translate(-sliceLeft, -sliceTop);
 
                 int rgb = bubbleColor & 0x00FFFFFF;
@@ -1112,7 +1179,7 @@ public final class VortexGramLongPosts {
                 Paint gPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 gPaint.setShader(new LinearGradient(
                     0f, gradTop, 0f, gradBottom,
-                    new int[]{rgb, (188 << 24) | rgb, (255 << 24) | rgb},
+                    new int[]{rgb, (170 << 24) | rgb, (235 << 24) | rgb},
                     new float[]{0f, 0.58f, 1f},
                     Shader.TileMode.CLAMP
                 ));
@@ -1120,19 +1187,19 @@ public final class VortexGramLongPosts {
 
                 int accentRgb = accentColor & 0x00FFFFFF;
                 Paint bPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-                bPaint.setColor((52 << 24) | accentRgb);
+                bPaint.setColor((44 << 24) | accentRgb);
                 c.drawRoundRect(btnRect, 8f * density, 8f * density, bPaint);
+                c.restore();
 
-                String label = VortexGramLocales.t(ctx, "long_post_show_more");
-                TextPaint tPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-                tPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-                tPaint.setTextSize(13.5f * density);
-                tPaint.setColor(0xFF000000 | accentRgb);
-                float textW = tPaint.measureText(label);
-                Paint.FontMetrics fm = tPaint.getFontMetrics();
-                float cx = (btnRect.left + btnRect.right - textW) * 0.5f;
-                float baseline = (btnRect.top + btnRect.bottom) * 0.5f - (fm.ascent + fm.descent) * 0.5f;
-                c.drawText(label, cx, baseline, tPaint);
+                Paint edgeMask = new Paint(Paint.ANTI_ALIAS_FLAG);
+                edgeMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                edgeMask.setShader(new LinearGradient(
+                    0f, 0f, sliceW, 0f,
+                    new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000},
+                    new float[]{0f, 0.06f, 0.94f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0f, 0f, sliceW, sliceH, edgeMask);
             }
 
             int[] cellLoc = new int[2];
