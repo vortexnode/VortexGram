@@ -38,6 +38,7 @@ public class VortexGramSettingsActivity extends Activity {
     private static final String PAGE_PRIVACY = "privacy";
     private static final String PAGE_CLEANUP = "cleanup";
     private static final String PAGE_SEND_CONFIRM = "send_confirm";
+    private static final String PAGE_MESSAGE_MENU = "message_menu";
     private static final String PAGE_UPDATES_LOGIN = "updates_login";
     private static final String PAGE_LOGS = "logs";
 
@@ -72,7 +73,7 @@ public class VortexGramSettingsActivity extends Activity {
                     showPage(PAGE_MEDIA, true, true);
                 } else if (PAGE_CLEANUP.equals(currentPage)) {
                     showPage(PAGE_PRIVACY, true, true);
-                } else if (PAGE_SEND_CONFIRM.equals(currentPage)) {
+                } else if (PAGE_SEND_CONFIRM.equals(currentPage) || PAGE_MESSAGE_MENU.equals(currentPage)) {
                     showPage(PAGE_CHATS, true, true);
                 } else if (!PAGE_HUB.equals(currentPage)) {
                     showPage(PAGE_HUB, true, true);
@@ -307,7 +308,7 @@ public class VortexGramSettingsActivity extends Activity {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_PRIVACY, true, true);
-        } else if (PAGE_SEND_CONFIRM.equals(currentPage)) {
+        } else if (PAGE_SEND_CONFIRM.equals(currentPage) || PAGE_MESSAGE_MENU.equals(currentPage)) {
             showPage(PAGE_CHATS, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
@@ -322,7 +323,7 @@ public class VortexGramSettingsActivity extends Activity {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_PRIVACY, true, true);
-        } else if (PAGE_SEND_CONFIRM.equals(currentPage)) {
+        } else if (PAGE_SEND_CONFIRM.equals(currentPage) || PAGE_MESSAGE_MENU.equals(currentPage)) {
             showPage(PAGE_CHATS, true, true);
         } else if (!PAGE_HUB.equals(currentPage)) {
             showPage(PAGE_HUB, true, true);
@@ -370,6 +371,10 @@ public class VortexGramSettingsActivity extends Activity {
             case PAGE_SEND_CONFIRM:
                 headerTitleTv.setText(VortexGramLocales.t(this, "page_send_confirm"));
                 content = buildSendConfirmPage();
+                break;
+            case PAGE_MESSAGE_MENU:
+                headerTitleTv.setText(VortexGramLocales.t(this, "page_message_menu"));
+                content = buildMessageMenuPage();
                 break;
             case PAGE_UPDATES_LOGIN:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_updates_login"));
@@ -459,7 +464,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QUICK_SHARE)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_EXTENDED_SHARE)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS)
+                || (VortexGramHooks.isExtendedMessageActionsPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1)),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -749,6 +755,7 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "cyclic_folders=" + checked);
             }
         ));
+        if (VortexGramHooks.isExtendedMessageActionsPatched()) {
         card.addView(VortexGramOneUi.createDivider(this));
         card.addView(VortexGramOneUi.createSwitchRow(
             this,
@@ -785,6 +792,19 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "extended_share_menu=" + checked);
             }
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        int mmCount = VortexGramPrefs.getMsgMenuEnabledCount(this);
+        String mmSub = mmCount > 0
+            ? VortexGramLocales.t(this, "send_confirm_sub_count").replace("%d", Integer.toString(mmCount))
+            : VortexGramLocales.t(this, "send_confirm_sub_none");
+        card.addView(VortexGramOneUi.createSubNavRow(
+            this,
+            VortexGramLocales.t(this, "page_message_menu"),
+            mmSub,
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1),
+            v -> showPage(PAGE_MESSAGE_MENU, true, false)
+        ));
+        }
         card.addView(VortexGramOneUi.createDivider(this));
         final View collapseLinesDiv = VortexGramOneUi.createDivider(this);
         final LinearLayout collapseLinesRow = VortexGramOneUi.createSliderRow(
@@ -829,6 +849,75 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM),
             v -> showPage(PAGE_SEND_CONFIRM, true, false)
         ));
+        body.addView(card);
+        return wrapScroll(body);
+    }
+
+    private View buildMessageMenuPage() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        LinearLayout card = VortexGramOneUi.createCard(this);
+        boolean isNew = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1);
+
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "msg_menu_copy_part"),
+            VortexGramLocales.t(this, "msg_menu_copy_part_sub"),
+            VortexGramPrefs.isMsgMenuCopyPartEnabled(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setMsgMenuCopyPartEnabled(this, checked);
+                VortexGramLogManager.i(this, "msg_menu_copy_part=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "msg_menu_copy_photo"),
+            VortexGramLocales.t(this, "msg_menu_copy_photo_sub"),
+            VortexGramPrefs.isMsgMenuCopyPhotoEnabled(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setMsgMenuCopyPhotoEnabled(this, checked);
+                VortexGramLogManager.i(this, "msg_menu_copy_photo=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+
+        final View jsonDiv = VortexGramOneUi.createDivider(this);
+        final LinearLayout jsonRow = VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "msg_menu_details_json"),
+            VortexGramLocales.t(this, "msg_menu_details_json_sub"),
+            VortexGramPrefs.isMsgMenuDetailsJsonEnabled(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setMsgMenuDetailsJsonEnabled(this, checked);
+                VortexGramLogManager.i(this, "msg_menu_details_json=" + checked);
+            }
+        );
+        boolean detailsOn = VortexGramPrefs.isMsgMenuDetailsEnabled(this);
+        jsonDiv.setVisibility(detailsOn ? View.VISIBLE : View.GONE);
+        jsonRow.setVisibility(detailsOn ? View.VISIBLE : View.GONE);
+
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "msg_menu_details"),
+            VortexGramLocales.t(this, "msg_menu_details_sub"),
+            detailsOn,
+            isNew,
+            checked -> {
+                VortexGramPrefs.setMsgMenuDetailsEnabled(this, checked);
+                jsonDiv.setVisibility(checked ? View.VISIBLE : View.GONE);
+                jsonRow.setVisibility(checked ? View.VISIBLE : View.GONE);
+                VortexGramLogManager.i(this, "msg_menu_details=" + checked);
+            }
+        ));
+        card.addView(jsonDiv);
+        card.addView(jsonRow);
+
         body.addView(card);
         return wrapScroll(body);
     }
@@ -1465,6 +1554,25 @@ public class VortexGramSettingsActivity extends Activity {
         ));
         body.addView(privCard);
 
+        if (VortexGramHooks.isExtendedMessageActionsPatched()) {
+            String[][] extMsgItems = new String[][] {
+                { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "page_message_menu"), "message menu context actions copy part photo details json меню сообщения контекстное" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_part"), "copy part selection text fragment копировать часть текста фрагмент" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_photo"), "copy photo image clipboard копировать фото картинку буфер обмена" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_details"), "message details id date dc cover video детали сообщения дата обложка видео" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_details_json"), "json dump mtproto tlrpc details дамп детали" },
+            };
+            for (final String[] it : extMsgItems) {
+                if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
+                    if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
+                    card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));
+                    count++;
+                }
+            }
+        }
         if (VortexGramHooks.isRestrictionsPatched()) {
             body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "group_restrictions_bypass")));
             LinearLayout restCard = VortexGramOneUi.createCard(this);
@@ -1624,15 +1732,12 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_keyboard_on_scroll"), "keyboard hide scroll chat клавиатура скрыть прокрутка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "always_add_to_folder"), "folder add to folder папка добавить в папку" },
             { PAGE_CHATS, VortexGramLocales.t(this, "cyclic_folders"), "cyclic folders loop tabs swipe циклическая смена папок папки" },
-            { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_gif"), "confirm gif animation send подтверждение гиф анимация" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_voice"), "confirm voice audio record send подтверждение голосовые аудио" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_video_note"), "confirm video note round circle send подтверждение кружки видеосообщения" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_photo"), "confirm photo image picture send подтверждение фото картинка" },
-            { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
-            { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts"), "collapse long posts read more show more fold lines сворачивать длинные посты показать полностью свернуть строки" },
             { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts_lines"), "collapse long posts threshold lines count порог строк сворачивание длинные посты" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },

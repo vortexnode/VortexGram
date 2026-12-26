@@ -116,6 +116,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_QUICK_SHARE = "feat_quick_share_035";
     public static final String FEATURE_EXTENDED_SHARE = "feat_extended_share_036";
     public static final String FEATURE_COLLAPSE_LONG_POSTS = "feat_collapse_long_posts_042";
+    public static final String FEATURE_MESSAGE_MENU_STAGE1 = "feat_msg_menu_stage1_058";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -150,7 +151,8 @@ public final class VortexGramPrefs {
         FEATURE_SEND_CONFIRM,
         FEATURE_QUICK_SHARE,
         FEATURE_EXTENDED_SHARE,
-        FEATURE_COLLAPSE_LONG_POSTS
+        FEATURE_COLLAPSE_LONG_POSTS,
+        FEATURE_MESSAGE_MENU_STAGE1
     };
 
     private static volatile Context appContext;
@@ -806,5 +808,53 @@ public final class VortexGramPrefs {
         int clamped = Math.max(5, Math.min(30, lines));
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putInt(KEY_COLLAPSE_LONG_POSTS_LINES, clamped).apply();
+    }
+
+    public static boolean isMsgMenuCopyPartEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_COPY_PART, false);
+    }
+
+    public static void setMsgMenuCopyPartEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_COPY_PART, enabled).apply();
+    }
+
+    public static boolean isMsgMenuCopyPhotoEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_COPY_PHOTO, false);
+    }
+
+    public static void setMsgMenuCopyPhotoEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_COPY_PHOTO, enabled).apply();
+    }
+
+    public static boolean isMsgMenuDetailsEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_DETAILS, false);
+    }
+
+    public static void setMsgMenuDetailsEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_DETAILS, enabled).apply();
+    }
+
+    public static boolean isMsgMenuDetailsJsonEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_DETAILS_JSON, false);
+    }
+
+    public static void setMsgMenuDetailsJsonEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_DETAILS_JSON, enabled).apply();
+    }
+
+    public static int getMsgMenuEnabledCount(Context ctx) {
+        int c = 0;
+        if (isMsgMenuCopyPartEnabled(ctx)) c++;
+        if (isMsgMenuCopyPhotoEnabled(ctx)) c++;
+        if (isMsgMenuDetailsEnabled(ctx)) c++;
+        return c;
     }
 }

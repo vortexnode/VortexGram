@@ -640,6 +640,16 @@ public final class VortexGramHooks {
         return restrictionsPatched;
     }
 
+    private static volatile boolean extendedMessageActionsPatched = false;
+
+    public static void markExtendedMessageActionsPatched() {
+        extendedMessageActionsPatched = true;
+    }
+
+    public static boolean isExtendedMessageActionsPatched() {
+        return extendedMessageActionsPatched;
+    }
+
     public static boolean shouldBypassRestrictions() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();

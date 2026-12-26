@@ -5,7 +5,11 @@
   "patches": [
     {
       "name": "VortexGram Core",
-      "description": "Dedicated VortexGram Settings (20 locales, live search, AMOLED Black, chat ergonomics), About updater, diagnostic logs, cert spoof, ad/analytics/upsell/stories/update controls."
+      "description": "Dedicated VortexGram Settings (20 locales, live search, AMOLED Black, chat ergonomics, media controls, long-post folding), About updater, diagnostic logs, cert spoof, ad/analytics/upsell/stories/update controls."
+    },
+    {
+      "name": "Extended Message Actions",
+      "description": "Adds extended message context menu actions (Copy part of text, Copy photo to clipboard, Message details with video cover saver and optional JSON dump), Quick Save and Quick Share buttons on posts, and Extended Share Menu with folder tabs and on-the-fly editing. Enabled by default when patching; individual toggles start OFF in VortexGram Settings."
     },
     {
       "name": "Local Telegram Premium",
@@ -20,5 +24,5 @@
       "description": "Enabled by default (dev.vortexnode.gram / VortexGram): changes the package name, app display name, permissions, provider authorities, and internal references so VortexGram can be installed alongside official Telegram."
     }
   ],
-  "version": "0.1.0-test26"
+  "version": "0.1.0-test58"
 }

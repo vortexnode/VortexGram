@@ -56,6 +56,13 @@ public final class VortexGramLogManager {
     private static final AtomicInteger updatesBlocked = new AtomicInteger(0);
     private static final AtomicInteger upsellsBlocked = new AtomicInteger(0);
     private static final AtomicInteger storiesHidden = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuOpened = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuInjected = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuCopyPart = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuCopyPhoto = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuDetails = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuCoverSave = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuJson = new AtomicInteger(0);
     private static final AtomicInteger fgTransitions = new AtomicInteger(0);
     private static final AtomicInteger bgTransitions = new AtomicInteger(0);
     private static volatile long lastUpsellBurstMs = 0L;
@@ -540,6 +547,16 @@ public final class VortexGramLogManager {
             + " | translate_own=" + VortexGramPrefs.isTranslateOwnMessages(ctx)
             + " | anti_delete=" + VortexGramPrefs.isAntiDeleteMessages(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
+            + " | ext_msg_actions_patch=" + VortexGramHooks.isExtendedMessageActionsPatched()
+            + " | quick_share=" + VortexGramPrefs.isQuickShareButtonEnabled(ctx)
+            + " | ext_share_menu=" + VortexGramPrefs.isExtendedShareMenuEnabled(ctx)
+            + " | collapse_long_posts=" + VortexGramPrefs.isCollapseLongPostsEnabled(ctx)
+            + "(" + VortexGramPrefs.getCollapseLongPostsLines(ctx) + ")"
+            + " | msg_menu(part/photo/det/json)="
+            + VortexGramPrefs.isMsgMenuCopyPartEnabled(ctx) + "/"
+            + VortexGramPrefs.isMsgMenuCopyPhotoEnabled(ctx) + "/"
+            + VortexGramPrefs.isMsgMenuDetailsEnabled(ctx) + "/"
+            + VortexGramPrefs.isMsgMenuDetailsJsonEnabled(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 
@@ -683,7 +700,11 @@ public final class VortexGramLogManager {
             + ",keepAlive=" + keepAliveWakeups.get() + ")"
             + " | health(W/E/A)=" + warningCount.get() + "/" + errorCount.get() + "/" + anomalyCount.get()
             + " | blocked(ads/analytics/updates/upsells/stories)="
-            + adsBlocked.get() + "/" + analyticsBlocked.get() + "/" + updatesBlocked.get() + "/" + upsellsBlocked.get() + "/" + storiesHidden.get();
+            + adsBlocked.get() + "/" + analyticsBlocked.get() + "/" + updatesBlocked.get() + "/" + upsellsBlocked.get() + "/" + storiesHidden.get()
+            + " | msgMenu(open/inj/part/photo/det/cov/json)="
+            + msgMenuOpened.get() + "/" + msgMenuInjected.get() + "/"
+            + msgMenuCopyPart.get() + "/" + msgMenuCopyPhoto.get() + "/"
+            + msgMenuDetails.get() + "/" + msgMenuCoverSave.get() + "/" + msgMenuJson.get();
     }
 
     private static void installCrashHandler(final Context app) {
@@ -983,5 +1004,33 @@ public final class VortexGramLogManager {
         String cls = errorObj != null ? errorObj.getClass().getName() : "null";
         String msg = errorObj != null ? String.valueOf(errorObj) : "null";
         recordAnomaly(ctx, "Passkey login failed: " + cls + " -> " + msg);
+    }
+
+    public static void recordMsgMenuOpened() {
+        msgMenuOpened.incrementAndGet();
+    }
+
+    public static void recordMsgMenuInjected(int count) {
+        msgMenuInjected.addAndGet(count);
+    }
+
+    public static void recordMsgMenuCopyPart() {
+        msgMenuCopyPart.incrementAndGet();
+    }
+
+    public static void recordMsgMenuCopyPhoto() {
+        msgMenuCopyPhoto.incrementAndGet();
+    }
+
+    public static void recordMsgMenuDetails() {
+        msgMenuDetails.incrementAndGet();
+    }
+
+    public static void recordMsgMenuCoverSave() {
+        msgMenuCoverSave.incrementAndGet();
+    }
+
+    public static void recordMsgMenuJson() {
+        msgMenuJson.incrementAndGet();
     }
 }
