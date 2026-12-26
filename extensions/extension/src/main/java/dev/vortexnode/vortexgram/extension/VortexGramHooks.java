@@ -3244,11 +3244,11 @@ public final class VortexGramHooks {
                 return maxWidth;
             }
             if (qsDrawShareFieldName == null || qsDrawShareFieldName.isEmpty()) return maxWidth;
-            Field f = qsDrawShareField;
+            Field f = sQuickShareByteField;
             if (f == null || f.getDeclaringClass() != cell.getClass()) {
                 f = cell.getClass().getDeclaredField(qsDrawShareFieldName);
                 f.setAccessible(true);
-                qsDrawShareField = f;
+                sQuickShareByteField = f;
             }
             if (f.getByte(cell) == 0) return maxWidth;
             android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
