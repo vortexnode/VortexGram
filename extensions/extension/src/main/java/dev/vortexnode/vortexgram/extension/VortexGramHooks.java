@@ -1693,6 +1693,7 @@ public final class VortexGramHooks {
     private static volatile String qsBulletinOfMethodName;
     private static volatile String qsBulletinShowSavedMethodName;
     private static volatile String qsLaunchGetFragMethodName;
+    private static volatile String qsDrawShareFieldName;
 
     private static final WeakHashMap<View, RectF> quickSaveRects = new WeakHashMap<>();
     private static final WeakHashMap<View, Boolean> quickSavePressed = new WeakHashMap<>();
@@ -1742,6 +1743,9 @@ public final class VortexGramHooks {
             qsBulletinOfMethodName = nonEmpty(parts[10]);
             qsBulletinShowSavedMethodName = nonEmpty(parts[11]);
             qsLaunchGetFragMethodName = nonEmpty(parts[12]);
+        }
+        if (parts.length >= 14) {
+            qsDrawShareFieldName = nonEmpty(parts[13]);
         }
     }
 
@@ -3224,6 +3228,51 @@ public final class VortexGramHooks {
         return null;
     }
 
+    public static void maybeEnableQuickShareCell(View cell, Object msgObj) {
+        String fieldName = qsDrawShareFieldName;
+        if (cell == null || msgObj == null || fieldName == null || fieldName.isEmpty()) return;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null || !VortexGramPrefs.isQuickShareButtonEnabled(ctx)) return;
+            Field f = sQuickShareByteField;
+            if (f == null || f.getDeclaringClass() != cell.getClass()) {
+                f = cell.getClass().getDeclaredField(fieldName);
+                f.setAccessible(true);
+                sQuickShareByteField = f;
+            }
+            if (f.getByte(cell) != 0) return;
+
+            Field ownerF = sQuickShareMsgOwnerField;
+            if (ownerF == null || ownerF.getDeclaringClass() != msgObj.getClass()) {
+                for (Field cand : msgObj.getClass().getDeclaredFields()) {
+                    if (cand.getType().getName().endsWith("TLRPC$Message")) {
+                        cand.setAccessible(true);
+                        ownerF = cand;
+                        sQuickShareMsgOwnerField = cand;
+                        break;
+                    }
+                }
+            }
+            if (ownerF == null) return;
+            Object owner = ownerF.get(msgObj);
+            if (owner == null) return;
+            String ownerName = owner.getClass().getName();
+            if (ownerName.contains("TL_messageService")) return;
+
+            Field idF = sQuickShareMsgIdField;
+            if (idF == null) {
+                idF = owner.getClass().getField("id");
+                sQuickShareMsgIdField = idF;
+            }
+            if (idF.getInt(owner) <= 0) return;
+
+            f.setByte(cell, (byte) 1);
+            if (sQuickShareLogged.compareAndSet(false, true)) {
+                VortexGramLogManager.i(ctx, "Quick share button hook active");
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public static void maybeEnableQuickShare(View cell, String drawShareFieldName) {
         if (cell == null || drawShareFieldName == null || drawShareFieldName.isEmpty()) return;
         try {
@@ -3485,7 +3534,6 @@ public final class VortexGramHooks {
             if (qsPreparePhotoMethod == null) return false;
             Class<?>[] pts = qsPreparePhotoMethod.getParameterTypes();
             Object[] args = new Object[pts.length];
-            int arrayListSeen = 0;
             boolean notifySet = false;
             for (int i = 0; i < pts.length; i++) {
                 Class<?> pt = pts[i];
@@ -3494,8 +3542,7 @@ public final class VortexGramHooks {
                 else if (i == 4) args[i] = Long.valueOf(peer);
                 else if (pt == CharSequence.class) args[i] = caption;
                 else if (pt == ArrayList.class) {
-                    arrayListSeen++;
-                    if (arrayListSeen == 2) args[i] = entities;
+                    args[i] = null;
                 } else if (pt == boolean.class) {
                     if (!notifySet) {
                         args[i] = Boolean.TRUE;

@@ -2537,6 +2537,7 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
+            var drawShareByteField: String? = null
             // Hook right before "drawableShareIcon" in ChatMessageCell.drawShareButton (w1)
             for (m in ccCls.methods) {
                 val insns = m.implementation?.instructions?.toList() ?: continue
@@ -2585,7 +2586,6 @@ val vortexGramCorePatch = bytecodePatch(
                     )
                 }
                 // Structural resolution for Quick Share button (ChatMessageCell.drawShareButton byte field)
-                var drawShareByteField: String? = null
                 for (k in 0 until minOf(25, insns.size)) {
                     val rk = (insns[k] as? ReferenceInstruction)?.reference
                     if (insns[k].opcode == Opcode.IGET_BYTE && rk is FieldReference && rk.definingClass == chatCellType && rk.type == "B") {
@@ -2593,26 +2593,60 @@ val vortexGramCorePatch = bytecodePatch(
                         break
                     }
                 }
-                if (drawShareByteField != null) {
+                val targetDrawShareField = drawShareByteField
+                if (targetDrawShareField != null) {
                     for (setM in ccCls.methods) {
                         val sInsns = setM.implementation?.instructions?.toList() ?: continue
                         val writesField = sInsns.any { insn ->
                             insn.opcode == Opcode.IPUT_BYTE &&
                                 ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let {
-                                    it.definingClass == chatCellType && it.name == drawShareByteField && it.type == "B"
+                                    it.definingClass == chatCellType && it.name == targetDrawShareField && it.type == "B"
                                 } == true
                         }
                         if (!writesField) continue
-                        val retIndices = sInsns.indices.filter { sInsns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                        for (retIdx in retIndices) {
+
+                        // Locate the unconditional post-T8 merge point BEFORE bubble maxWidth is calculated:
+                        // find `iget-byte T8` followed within 10 insns by `iput-byte T8`, then 2 `iput-boolean`
+                        // instructions (`X8` on :goto_500, `O7` on :goto_502), and inject right after the 2nd
+                        // `iput-boolean` so every path runs our hook before maxWidth reservation.
+                        var hookIdx = -1
+                        for (idx in sInsns.indices) {
+                            if (sInsns[idx].opcode != Opcode.IPUT_BYTE) continue
+                            val ref = (sInsns[idx] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (ref.definingClass != chatCellType || ref.name != targetDrawShareField || ref.type != "B") continue
+                            val hasNearbyIget = (maxOf(0, idx - 10) until idx).any { j ->
+                                sInsns[j].opcode == Opcode.IGET_BYTE &&
+                                    ((sInsns[j] as? ReferenceInstruction)?.reference as? FieldReference)?.let {
+                                        it.definingClass == chatCellType && it.name == targetDrawShareField && it.type == "B"
+                                    } == true
+                            }
+                            if (!hasNearbyIget) continue
+                            var boolPuts = 0
+                            for (j in (idx + 1) until minOf(sInsns.size, idx + 8)) {
+                                if (sInsns[j].opcode == Opcode.IPUT_BOOLEAN) {
+                                    boolPuts++
+                                    if (boolPuts == 2) {
+                                        hookIdx = j + 1
+                                        break
+                                    }
+                                }
+                            }
+                            if (hookIdx >= 0) break
+                        }
+
+                        if (hookIdx >= 0) {
                             setM.addInstructions(
-                                retIdx,
-                                """
-                                move-object/from16 v0, p0
-                                const-string v1, "$drawShareByteField"
-                                invoke-static {v0, v1}, $HOOKS_CLASS->maybeEnableQuickShare(Landroid/view/View;Ljava/lang/String;)V
-                                """.trimIndent(),
+                                hookIdx,
+                                "invoke-static/range {p0 .. p1}, $HOOKS_CLASS->maybeEnableQuickShareCell(Landroid/view/View;Ljava/lang/Object;)V",
                             )
+                        } else {
+                            val retIndices = sInsns.indices.filter { sInsns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                            for (retIdx in retIndices) {
+                                setM.addInstructions(
+                                    retIdx,
+                                    "invoke-static/range {p0 .. p1}, $HOOKS_CLASS->maybeEnableQuickShareCell(Landroid/view/View;Ljava/lang/Object;)V",
+                                )
+                            }
                         }
                         break
                     }
@@ -2637,6 +2671,7 @@ val vortexGramCorePatch = bytecodePatch(
                 bulletinOfName ?: "",
                 bulletinShowSavedName ?: "",
                 launchGetFragName ?: "",
+                drawShareByteField ?: "",
             ).joinToString("|")
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {

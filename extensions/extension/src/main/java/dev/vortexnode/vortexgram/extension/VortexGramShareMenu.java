@@ -5,18 +5,19 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
+import android.widget.PopupWindow;
 import android.widget.Space;
 import android.widget.TextView;
 
@@ -29,9 +30,11 @@ import java.util.WeakHashMap;
 
 /**
  * Extended Share Menu (ShareAlert enhancement):
- * - Compact top bar with Author (drop_author) and Caption (drop_media_captions) toggles
- * - Overflow menu (Select all, Group messages, Remove link preview, List/Grid view)
- * - Horizontal folder tabs (auto-hidden when the user has no custom folders)
+ * - Preserves Telegram's native Search bar at the top of the sheet
+ * - Compact bar below Search with Author (drop_author) and Caption (drop_media_captions) toggles
+ * - Theme-matched custom overflow PopupWindow (Select all, Group messages, Remove link preview, 3/4-col grid)
+ * - Horizontal folder tabs (auto-filters out default ALL_CHATS and empty read-only folders)
+ * - Seamlessly matches AMOLED Black, Dark, and Light themes
  *
  * All Telegram class/field/method anchors are resolved structurally at patch/runtime
  * with zero hardcoded R8 names.
@@ -45,12 +48,60 @@ public final class VortexGramShareMenu {
         boolean includeCaption = true;
         boolean grouped = true;
         boolean removeLinkPreview = false;
-        boolean listMode = false;
+        boolean largeGrid = false;
         boolean allSelected = false;
         int activeFolderIndex = -1; // -1 = All chats
         ArrayList<Object> fullDialogs = null;
         ArrayList<Object> customFilters = null;
         int currentAccount = 0;
+    }
+
+    private static final class Palette {
+        final int bg;
+        final int chipBgOn;
+        final int chipBgOff;
+        final int accent;
+        final int textPrimary;
+        final int textMuted;
+        final int divider;
+        final int popupBg;
+        final int popupBorder;
+
+        Palette(Context ctx) {
+            boolean dark = isDarkTheme(ctx);
+            boolean amoled = dark && VortexGramPrefs.isAmoledBlackEnabled(ctx);
+            if (amoled) {
+                bg = 0xFF000000;
+                chipBgOn = 0xFF172B3F;
+                chipBgOff = 0xFF161616;
+                accent = 0xFF64B5F6;
+                textPrimary = 0xFFFFFFFF;
+                textMuted = 0xFF8E8E93;
+                divider = 0x1FFFFFFF;
+                popupBg = 0xFF161618;
+                popupBorder = 0x26FFFFFF;
+            } else if (dark) {
+                bg = 0xFF1F2936;
+                chipBgOn = 0xFF244361;
+                chipBgOff = 0xFF2B3848;
+                accent = 0xFF64B5F6;
+                textPrimary = 0xFFECEFF1;
+                textMuted = 0xFF8A99A8;
+                divider = 0x22FFFFFF;
+                popupBg = 0xFF222E3C;
+                popupBorder = 0x24FFFFFF;
+            } else {
+                bg = 0xFFFFFFFF;
+                chipBgOn = 0xFFE3F2FD;
+                chipBgOff = 0xFFF1F3F5;
+                accent = 0xFF2481CC;
+                textPrimary = 0xFF212121;
+                textMuted = 0xFF757575;
+                divider = 0x16000000;
+                popupBg = 0xFFFFFFFF;
+                popupBorder = 0x1A000000;
+            }
+        }
     }
 
     private static final Map<Object, ShareState> STATES =
@@ -89,6 +140,7 @@ public final class VortexGramShareMenu {
     private static Method mGetDialogFilters;
     private static Method mFilterIncludesDialog;
     private static Field fFilterName;
+    private static Field fFilterId;
     private static Field fDialogId;
 
     public static void configureAnchors(
@@ -160,6 +212,7 @@ public final class VortexGramShareMenu {
     /**
      * Called at the end of ShareAlert's primary constructor.
      */
+    @SuppressWarnings("unchecked")
     public static void onShareAlertCreated(final Object shareAlert) {
         if (shareAlert == null) return;
         try {
@@ -178,64 +231,58 @@ public final class VortexGramShareMenu {
             if (headerFrame == null || gridView == null || listAdapter == null) return;
 
             final ShareState state = new ShareState();
-            state.listMode = VortexGramPrefs.isShareAsList(ctx);
+            state.largeGrid = VortexGramPrefs.isShareAsList(ctx);
             state.currentAccount = resolveAccount(shareAlert);
             STATES.put(shareAlert, state);
 
-            // Load user's custom folders structurally from MessagesController.getDialogFilters()
-            state.customFilters = loadCustomFilters(ctx, state.currentAccount);
+            ArrayList<Object> initialDialogs = null;
+            try {
+                Object rawList = fAdapterDialogs.get(listAdapter);
+                if (rawList instanceof ArrayList<?>) {
+                    initialDialogs = (ArrayList<Object>) rawList;
+                }
+            } catch (Throwable ignored) {}
+
+            // Load user's custom folders, skipping default ALL_CHATS and empty read-only folders
+            state.customFilters = loadNonEmptyCustomFilters(ctx, state.currentAccount, initialDialogs);
             final boolean hasFolders = state.customFilters != null && !state.customFilters.isEmpty();
 
-            // Apply saved List/Grid view mode immediately
-            if (state.listMode && gridLM != null && mSetSpanCount != null) {
+            // Apply saved 3-col / 4-col grid mode immediately
+            if (state.largeGrid && gridLM != null && mSetSpanCount != null) {
                 try {
-                    mSetSpanCount.invoke(gridLM, 1);
+                    mSetSpanCount.invoke(gridLM, 3);
                 } catch (Throwable ignored) {}
             }
 
-            final boolean dark = isDarkTheme(ctx);
-            final int bgColor = dark ? 0xFF1F2936 : 0xFFFFFFFF;
-            final int chipBgOff = dark ? 0xFF2B3848 : 0xFFEFF2F5;
-            final int chipBgOn = dark ? 0xFF244361 : 0xFFE3F2FD;
-            final int accentColor = dark ? 0xFF64B5F6 : 0xFF2481CC;
-            final int textPrimary = dark ? 0xFFECEFF1 : 0xFF212121;
-            final int textMuted = dark ? 0xFF8A99A8 : 0xFF757575;
-            final int dividerColor = dark ? 0x22FFFFFF : 0x16000000;
+            final Palette pal = new Palette(ctx);
 
             final LinearLayout barRoot = new LinearLayout(ctx);
             barRoot.setOrientation(LinearLayout.VERTICAL);
-            barRoot.setBackgroundColor(bgColor);
+            barRoot.setBackgroundColor(pal.bg);
             barRoot.setClickable(true);
 
-            // Subtle top hairline
-            View topLine = new View(ctx);
-            topLine.setBackgroundColor(dividerColor);
-            barRoot.addView(topLine, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(ctx, 1))
-            ));
-
             // Row 1: Compact action bar ([Author] [Caption] ... [⋮])
-            final int row1Height = dp(ctx, 40);
+            final int row1Height = dp(ctx, 38);
             LinearLayout row1 = new LinearLayout(ctx);
             row1.setOrientation(LinearLayout.HORIZONTAL);
             row1.setGravity(Gravity.CENTER_VERTICAL);
-            row1.setPadding(dp(ctx, 12), dp(ctx, 4), dp(ctx, 6), dp(ctx, 4));
+            row1.setPadding(dp(ctx, 12), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2));
 
             final TextView authorChip = buildToggleChip(
                 ctx,
                 VortexGramLocales.t(ctx, "share_toggle_author"),
-                true, chipBgOn, chipBgOff, accentColor, textMuted
+                true, pal
             );
             authorChip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     state.includeAuthor = !state.includeAuthor;
-                    styleToggleChip(authorChip, state.includeAuthor, chipBgOn, chipBgOff, accentColor, textMuted);
+                    styleToggleChip(authorChip, state.includeAuthor, pal);
                     VortexGramLogManager.d(ctx, "ExtendedShareMenu: includeAuthor=" + state.includeAuthor);
                 }
             });
             LinearLayout.LayoutParams lpAuthor = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 30)
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 28)
             );
             lpAuthor.rightMargin = dp(ctx, 8);
             row1.addView(authorChip, lpAuthor);
@@ -243,18 +290,18 @@ public final class VortexGramShareMenu {
             final TextView captionChip = buildToggleChip(
                 ctx,
                 VortexGramLocales.t(ctx, "share_toggle_caption"),
-                true, chipBgOn, chipBgOff, accentColor, textMuted
+                true, pal
             );
             captionChip.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     state.includeCaption = !state.includeCaption;
-                    styleToggleChip(captionChip, state.includeCaption, chipBgOn, chipBgOff, accentColor, textMuted);
+                    styleToggleChip(captionChip, state.includeCaption, pal);
                     VortexGramLogManager.d(ctx, "ExtendedShareMenu: includeCaption=" + state.includeCaption);
                 }
             });
             LinearLayout.LayoutParams lpCaption = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 30)
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 28)
             );
             row1.addView(captionChip, lpCaption);
 
@@ -266,13 +313,13 @@ public final class VortexGramShareMenu {
             moreBtn.setText("\u22EE");
             moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
             moreBtn.setTypeface(Typeface.DEFAULT_BOLD);
-            moreBtn.setTextColor(textPrimary);
+            moreBtn.setTextColor(pal.textPrimary);
             moreBtn.setGravity(Gravity.CENTER);
             moreBtn.setContentDescription(VortexGramLocales.t(ctx, "share_more_options"));
             moreBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View anchor) {
-                    showOverflowMenu(ctx, anchor, shareAlert, state, gridLM, listAdapter);
+                    showOverflowMenu(ctx, anchor, shareAlert, state, gridLM, listAdapter, pal);
                 }
             });
             row1.addView(moreBtn, new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 32)));
@@ -281,7 +328,7 @@ public final class VortexGramShareMenu {
                 ViewGroup.LayoutParams.MATCH_PARENT, row1Height
             ));
 
-            // Row 2: Horizontal Folder Tabs (only when user has custom folders)
+            // Row 2: Horizontal Folder Tabs (only when user has non-empty writable folders)
             int row2Height = 0;
             if (hasFolders) {
                 row2Height = dp(ctx, 36);
@@ -297,14 +344,13 @@ public final class VortexGramShareMenu {
                 final ArrayList<TextView> tabViews = new ArrayList<>();
                 // Tab 0: "All"
                 TextView allTab = buildFolderTab(
-                    ctx, VortexGramLocales.t(ctx, "share_folder_all"),
-                    true, chipBgOn, accentColor, textMuted
+                    ctx, VortexGramLocales.t(ctx, "share_folder_all"), true, pal
                 );
                 tabViews.add(allTab);
                 allTab.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        applyFolderFilter(ctx, shareAlert, state, listAdapter, -1, tabViews, chipBgOn, accentColor, textMuted);
+                        applyFolderFilter(ctx, state, listAdapter, -1, tabViews, pal);
                     }
                 });
                 LinearLayout.LayoutParams lpTab = new LinearLayout.LayoutParams(
@@ -317,12 +363,12 @@ public final class VortexGramShareMenu {
                     final int filterIdx = i;
                     String title = getFilterName(state.customFilters.get(i));
                     if (TextUtils.isEmpty(title)) continue;
-                    TextView tab = buildFolderTab(ctx, title, false, chipBgOn, accentColor, textMuted);
+                    TextView tab = buildFolderTab(ctx, title, false, pal);
                     tabViews.add(tab);
                     tab.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            applyFolderFilter(ctx, shareAlert, state, listAdapter, filterIdx, tabViews, chipBgOn, accentColor, textMuted);
+                            applyFolderFilter(ctx, state, listAdapter, filterIdx, tabViews, pal);
                         }
                     });
                     LinearLayout.LayoutParams lpF = new LinearLayout.LayoutParams(
@@ -341,18 +387,39 @@ public final class VortexGramShareMenu {
             }
 
             View bottomLine = new View(ctx);
-            bottomLine.setBackgroundColor(dividerColor);
+            bottomLine.setBackgroundColor(pal.divider);
             barRoot.addView(bottomLine, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(ctx, 1))
             ));
 
-            final int extraHeight = row1Height + row2Height + Math.max(2, dp(ctx, 2));
+            final int extraHeight = row1Height + row2Height + Math.max(1, dp(ctx, 1));
 
-            // Attach cleanly at the bottom of headerFrame and shift gridView top padding down
+            // 1. Preserve Telegram's native Search bar (p2) at the top of headerFrame.
+            // ShareAlert adds FragmentSearchField with Gravity.BOTTOM inside the 58dp headerFrame;
+            // re-anchor any bottom-aligned existing child to Gravity.TOP at its exact original Y
+            // before expanding headerFrame so our bar sits cleanly BELOW the Search bar.
             int origHeaderH = dp(ctx, 58);
             ViewGroup.LayoutParams headerLp = headerFrame.getLayoutParams();
             if (headerLp != null && headerLp.height > 0) {
                 origHeaderH = headerLp.height;
+            }
+            for (int i = 0; i < headerFrame.getChildCount(); i++) {
+                View child = headerFrame.getChildAt(i);
+                ViewGroup.LayoutParams clpRaw = child.getLayoutParams();
+                if (clpRaw instanceof FrameLayout.LayoutParams) {
+                    FrameLayout.LayoutParams clp = (FrameLayout.LayoutParams) clpRaw;
+                    if ((clp.gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM) {
+                        int childH = clp.height > 0 ? clp.height : dp(ctx, 40);
+                        int preservedTop = Math.max(dp(ctx, 4), origHeaderH - childH - clp.bottomMargin);
+                        clp.gravity = (clp.gravity & ~Gravity.VERTICAL_GRAVITY_MASK) | Gravity.TOP;
+                        clp.topMargin = preservedTop;
+                        clp.bottomMargin = 0;
+                        child.setLayoutParams(clp);
+                    }
+                }
+            }
+
+            if (headerLp != null) {
                 headerLp.height = origHeaderH + extraHeight;
                 headerFrame.setLayoutParams(headerLp);
             }
@@ -364,18 +431,15 @@ public final class VortexGramShareMenu {
             );
             headerFrame.addView(barRoot, barLp);
 
-            // Shift gridView content down so the first row of chats never sits under our bar
-            gridView.setPadding(
-                gridView.getPaddingLeft(),
-                gridView.getPaddingTop() + extraHeight,
-                gridView.getPaddingRight(),
-                gridView.getPaddingBottom()
-            );
+            // 2. Shift gridView (and sibling searchGridView) down via topMargin instead of paddingTop,
+            // because ShareAlert.updateLayout() dynamically resets paddingTop on scroll/measure
+            // whereas topMargin is preserved so the first row of chats is never clipped.
+            shiftGridTopMargins(gridView, extraHeight);
 
             VortexGramLogManager.d(
                 ctx,
                 "ExtendedShareMenu: attached (folders=" + (hasFolders ? state.customFilters.size() : 0)
-                    + ", listMode=" + state.listMode + ")"
+                    + ", largeGrid=" + state.largeGrid + ")"
             );
         } catch (Throwable t) {
             try {
@@ -384,6 +448,32 @@ public final class VortexGramShareMenu {
                     VortexGramLogManager.w(ctx, "ExtendedShareMenu init error: " + t.getMessage());
                 }
             } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void shiftGridTopMargins(View gridView, int extraHeight) {
+        ViewParent parent = gridView.getParent();
+        if (parent instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) parent;
+            Class<?> gridClass = gridView.getClass();
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View child = vg.getChildAt(i);
+                if (child == gridView || child.getClass() == gridClass) {
+                    ViewGroup.LayoutParams lp = child.getLayoutParams();
+                    if (lp instanceof ViewGroup.MarginLayoutParams) {
+                        ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                        mlp.topMargin += extraHeight;
+                        child.setLayoutParams(mlp);
+                    }
+                }
+            }
+        } else {
+            ViewGroup.LayoutParams lp = gridView.getLayoutParams();
+            if (lp instanceof ViewGroup.MarginLayoutParams) {
+                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                mlp.topMargin += extraHeight;
+                gridView.setLayoutParams(mlp);
+            }
         }
     }
 
@@ -429,7 +519,7 @@ public final class VortexGramShareMenu {
     /**
      * Hooked right before SendMessagesHelper.forwardMessages (p0):
      * when "Group messages" is toggled OFF and multiple messages are selected,
-     * sends them individually instead of grouped. Returns true if handled individually.
+     * sends them individually instead of grouped.
      */
     public static boolean shouldForwardIndividually(Object shareAlert) {
         if (shareAlert == null) return false;
@@ -443,65 +533,154 @@ public final class VortexGramShareMenu {
         final Object shareAlert,
         final ShareState state,
         final Object gridLM,
-        final Object listAdapter
+        final Object listAdapter,
+        final Palette pal
     ) {
-        PopupMenu popup = new PopupMenu(ctx, anchor);
-        Menu menu = popup.getMenu();
+        LinearLayout container = new LinearLayout(ctx);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(0, dp(ctx, 6), 0, dp(ctx, 6));
 
-        final int ID_SELECT_ALL = 1;
-        final int ID_GROUP = 2;
-        final int ID_NO_PREVIEW = 3;
-        final int ID_VIEW_MODE = 4;
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(pal.popupBg);
+        cardBg.setCornerRadius(dp(ctx, 14));
+        cardBg.setStroke(Math.max(1, dp(ctx, 1)), pal.popupBorder);
+        container.setBackground(cardBg);
 
-        menu.add(0, ID_SELECT_ALL, 0, VortexGramLocales.t(
-            ctx, state.allSelected ? "share_deselect_all" : "share_select_all"
-        ));
+        final PopupWindow popup = new PopupWindow(
+            container,
+            dp(ctx, 232),
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        );
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        if (Build.VERSION.SDK_INT >= 21) {
+            popup.setElevation(dp(ctx, 12));
+        }
 
-        MenuItem groupItem = menu.add(0, ID_GROUP, 1, VortexGramLocales.t(ctx, "share_group_messages"));
-        groupItem.setCheckable(true);
-        groupItem.setChecked(state.grouped);
-
-        MenuItem previewItem = menu.add(0, ID_NO_PREVIEW, 2, VortexGramLocales.t(ctx, "share_remove_link_preview"));
-        previewItem.setCheckable(true);
-        previewItem.setChecked(state.removeLinkPreview);
-
-        menu.add(0, ID_VIEW_MODE, 3, VortexGramLocales.t(
-            ctx, state.listMode ? "share_view_grid" : "share_view_list"
-        ));
-
-        popup.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-            @Override
-            public boolean onMenuItemClick(MenuItem item) {
-                int id = item.getItemId();
-                if (id == ID_SELECT_ALL) {
+        // 1. Select all / Deselect all
+        container.addView(buildPopupRow(
+            ctx,
+            VortexGramLocales.t(ctx, state.allSelected ? "share_deselect_all" : "share_select_all"),
+            false,
+            false,
+            pal,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    popup.dismiss();
                     toggleSelectAll(ctx, shareAlert, state, listAdapter);
-                    return true;
-                } else if (id == ID_GROUP) {
+                }
+            }
+        ));
+
+        // 2. Group messages
+        container.addView(buildPopupRow(
+            ctx,
+            VortexGramLocales.t(ctx, "share_group_messages"),
+            true,
+            state.grouped,
+            pal,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    popup.dismiss();
                     state.grouped = !state.grouped;
                     VortexGramLogManager.d(ctx, "ExtendedShareMenu: grouped=" + state.grouped);
-                    return true;
-                } else if (id == ID_NO_PREVIEW) {
+                }
+            }
+        ));
+
+        // 3. Remove link preview
+        container.addView(buildPopupRow(
+            ctx,
+            VortexGramLocales.t(ctx, "share_remove_link_preview"),
+            true,
+            state.removeLinkPreview,
+            pal,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    popup.dismiss();
                     state.removeLinkPreview = !state.removeLinkPreview;
                     VortexGramLogManager.d(ctx, "ExtendedShareMenu: removeLinkPreview=" + state.removeLinkPreview);
-                    return true;
-                } else if (id == ID_VIEW_MODE) {
-                    state.listMode = !state.listMode;
-                    VortexGramPrefs.setShareAsList(ctx, state.listMode);
+                }
+            }
+        ));
+
+        // 4. Grid density: 3-column large grid vs 4-column standard grid
+        container.addView(buildPopupRow(
+            ctx,
+            VortexGramLocales.t(ctx, state.largeGrid ? "share_view_grid" : "share_view_list"),
+            false,
+            false,
+            pal,
+            new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    popup.dismiss();
+                    state.largeGrid = !state.largeGrid;
+                    VortexGramPrefs.setShareAsList(ctx, state.largeGrid);
                     if (gridLM != null && mSetSpanCount != null) {
                         try {
-                            mSetSpanCount.invoke(gridLM, state.listMode ? 1 : 4);
+                            mSetSpanCount.invoke(gridLM, state.largeGrid ? 3 : 4);
                             if (mNotifyDataSetChanged != null) {
                                 mNotifyDataSetChanged.invoke(listAdapter);
                             }
                         } catch (Throwable ignored) {}
                     }
-                    VortexGramLogManager.d(ctx, "ExtendedShareMenu: listMode=" + state.listMode);
-                    return true;
+                    VortexGramLogManager.d(ctx, "ExtendedShareMenu: largeGrid=" + state.largeGrid);
                 }
-                return false;
             }
-        });
-        popup.show();
+        ));
+
+        int xOff = -dp(ctx, 232) + anchor.getWidth() - dp(ctx, 6);
+        int yOff = dp(ctx, 4);
+        popup.showAsDropDown(anchor, xOff, yOff);
+    }
+
+    private static View buildPopupRow(
+        Context ctx,
+        String label,
+        boolean checkable,
+        boolean checked,
+        Palette pal,
+        View.OnClickListener onClick
+    ) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(ctx, 16), dp(ctx, 11), dp(ctx, 16), dp(ctx, 11));
+        row.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        TypedValue ripple = new TypedValue();
+        if (ctx.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
+            row.setBackgroundResource(ripple.resourceId);
+        }
+
+        TextView title = new TextView(ctx);
+        title.setText(label);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        title.setTextColor(pal.textPrimary);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (checkable) {
+            TextView check = new TextView(ctx);
+            check.setText(checked ? "\u2713" : "");
+            check.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            check.setTypeface(Typeface.DEFAULT_BOLD);
+            check.setTextColor(pal.accent);
+            check.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lpCheck = new LinearLayout.LayoutParams(dp(ctx, 24), ViewGroup.LayoutParams.WRAP_CONTENT);
+            lpCheck.leftMargin = dp(ctx, 8);
+            row.addView(check, lpCheck);
+        }
+
+        row.setOnClickListener(onClick);
+        return row;
     }
 
     @SuppressWarnings("unchecked")
@@ -540,14 +719,11 @@ public final class VortexGramShareMenu {
     @SuppressWarnings("unchecked")
     private static void applyFolderFilter(
         Context ctx,
-        Object shareAlert,
         ShareState state,
         Object listAdapter,
         int filterIndex,
         ArrayList<TextView> tabViews,
-        int activeBg,
-        int accentColor,
-        int mutedColor
+        Palette pal
     ) {
         try {
             ArrayList<Object> adapterList = (ArrayList<Object>) fAdapterDialogs.get(listAdapter);
@@ -560,7 +736,7 @@ public final class VortexGramShareMenu {
             // Update tab visuals
             int selectedTabPos = filterIndex + 1;
             for (int i = 0; i < tabViews.size(); i++) {
-                styleFolderTab(tabViews.get(i), i == selectedTabPos, activeBg, accentColor, mutedColor);
+                styleFolderTab(tabViews.get(i), i == selectedTabPos, pal);
             }
 
             if (filterIndex < 0 || state.customFilters == null || filterIndex >= state.customFilters.size()) {
@@ -573,10 +749,7 @@ public final class VortexGramShareMenu {
                 for (Object dlg : state.fullDialogs) {
                     if (dlg == null) continue;
                     long did = getDialogId(dlg);
-                    if (did == Long.MAX_VALUE) {
-                        filtered.add(dlg);
-                        continue;
-                    }
+                    if (did == Long.MAX_VALUE) continue;
                     if (filterIncludesDialog(filter, accInst, did)) {
                         filtered.add(dlg);
                     }
@@ -594,15 +767,7 @@ public final class VortexGramShareMenu {
         }
     }
 
-    private static TextView buildToggleChip(
-        Context ctx,
-        String label,
-        boolean active,
-        int bgOn,
-        int bgOff,
-        int accentColor,
-        int mutedColor
-    ) {
+    private static TextView buildToggleChip(Context ctx, String label, boolean active, Palette pal) {
         TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -610,23 +775,16 @@ public final class VortexGramShareMenu {
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         tv.setPadding(dp(ctx, 11), 0, dp(ctx, 11), 0);
-        styleToggleChip(tv, active, bgOn, bgOff, accentColor, mutedColor);
+        styleToggleChip(tv, active, pal);
         return tv;
     }
 
-    private static void styleToggleChip(
-        TextView tv,
-        boolean active,
-        int bgOn,
-        int bgOff,
-        int accentColor,
-        int mutedColor
-    ) {
+    private static void styleToggleChip(TextView tv, boolean active, Palette pal) {
         GradientDrawable gd = new GradientDrawable();
         gd.setCornerRadius(dp(tv.getContext(), 14));
-        gd.setColor(active ? bgOn : bgOff);
+        gd.setColor(active ? pal.chipBgOn : pal.chipBgOff);
         tv.setBackground(gd);
-        tv.setTextColor(active ? accentColor : mutedColor);
+        tv.setTextColor(active ? pal.accent : pal.textMuted);
         if (active) {
             tv.setPaintFlags(tv.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
         } else {
@@ -634,14 +792,7 @@ public final class VortexGramShareMenu {
         }
     }
 
-    private static TextView buildFolderTab(
-        Context ctx,
-        String title,
-        boolean active,
-        int activeBg,
-        int accentColor,
-        int mutedColor
-    ) {
+    private static TextView buildFolderTab(Context ctx, String title, boolean active, Palette pal) {
         TextView tv = new TextView(ctx);
         tv.setText(title);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
@@ -650,27 +801,21 @@ public final class VortexGramShareMenu {
         tv.setEllipsize(TextUtils.TruncateAt.END);
         tv.setMaxWidth(dp(ctx, 120));
         tv.setPadding(dp(ctx, 10), 0, dp(ctx, 10), 0);
-        styleFolderTab(tv, active, activeBg, accentColor, mutedColor);
+        styleFolderTab(tv, active, pal);
         return tv;
     }
 
-    private static void styleFolderTab(
-        TextView tv,
-        boolean active,
-        int activeBg,
-        int accentColor,
-        int mutedColor
-    ) {
+    private static void styleFolderTab(TextView tv, boolean active, Palette pal) {
         if (active) {
             GradientDrawable gd = new GradientDrawable();
             gd.setCornerRadius(dp(tv.getContext(), 12));
-            gd.setColor(activeBg);
+            gd.setColor(pal.chipBgOn);
             tv.setBackground(gd);
-            tv.setTextColor(accentColor);
+            tv.setTextColor(pal.accent);
             tv.setTypeface(Typeface.DEFAULT_BOLD);
         } else {
             tv.setBackgroundColor(Color.TRANSPARENT);
-            tv.setTextColor(mutedColor);
+            tv.setTextColor(pal.textMuted);
             tv.setTypeface(Typeface.DEFAULT);
         }
     }
@@ -744,7 +889,11 @@ public final class VortexGramShareMenu {
         }
     }
 
-    private static ArrayList<Object> loadCustomFilters(Context ctx, int account) {
+    private static ArrayList<Object> loadNonEmptyCustomFilters(
+        Context ctx,
+        int account,
+        ArrayList<Object> availableDialogs
+    ) {
         ArrayList<Object> result = new ArrayList<>();
         try {
             Object mc = getMessagesController(account);
@@ -762,17 +911,55 @@ public final class VortexGramShareMenu {
             if (mGetDialogFilters == null) return result;
             Object raw = mGetDialogFilters.invoke(mc);
             if (!(raw instanceof ArrayList<?>)) return result;
+
+            Object accInst = getAccountInstance(account);
+            boolean canPreCount = availableDialogs != null && !availableDialogs.isEmpty() && accInst != null;
+
             for (Object f : (ArrayList<?>) raw) {
                 if (f == null) continue;
                 String name = getFilterName(f);
-                if (!TextUtils.isEmpty(name)) {
-                    result.add(f);
+                if (TextUtils.isEmpty(name)) continue;
+                if (isDefaultFilter(f, name)) continue;
+                if (canPreCount && !hasAnyMatchingDialog(f, accInst, availableDialogs)) {
+                    continue;
                 }
+                result.add(f);
             }
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "ExtendedShareMenu loadFilters error: " + t.getMessage());
         }
         return result;
+    }
+
+    private static boolean isDefaultFilter(Object filter, String name) {
+        if ("ALL_CHATS".equalsIgnoreCase(name)) return true;
+        try {
+            if (fFilterId == null) {
+                for (Field f : filter.getClass().getDeclaredFields()) {
+                    if (f.getType() == int.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                        f.setAccessible(true);
+                        fFilterId = f;
+                        break;
+                    }
+                }
+            }
+            if (fFilterId != null && fFilterId.getInt(filter) == 0) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean hasAnyMatchingDialog(Object filter, Object accInst, ArrayList<Object> dialogs) {
+        for (Object dlg : dialogs) {
+            if (dlg == null) continue;
+            long did = getDialogId(dlg);
+            if (did == 0L || did == Long.MAX_VALUE) continue;
+            if (filterIncludesDialog(filter, accInst, did)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String getFilterName(Object filter) {
@@ -854,7 +1041,6 @@ public final class VortexGramShareMenu {
             if (pts.length == 2 && pts[0] == long.class && pts[1] == Object.class && m.getReturnType() == void.class) {
                 mSparsePut = m;
             } else if (pts.length == 0 && m.getReturnType() == void.class) {
-                // clear() is a 0-arg void method (we also check name if available)
                 String n = m.getName();
                 if ("clear".equals(n) || "b".equals(n)) {
                     mSparseClear = m;
@@ -937,7 +1123,6 @@ public final class VortexGramShareMenu {
             }
             c = c.getSuperclass();
         }
-        // R8 fallback: find void(int) method on GridLayoutManager subclass
         for (Method m : lmCls.getDeclaredMethods()) {
             if (m.getParameterTypes().length == 1
                 && m.getParameterTypes()[0] == int.class
