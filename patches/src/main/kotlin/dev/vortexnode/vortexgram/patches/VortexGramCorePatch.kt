@@ -3772,7 +3772,7 @@ val vortexGramCorePatch = bytecodePatch(
             val blockLayoutField = blockDef?.fields?.firstOrNull { it.type == "Landroid/text/StaticLayout;" }?.name ?: ""
             val blockMsgField = blockDef?.fields?.firstOrNull { it.type == msgObjType }?.name ?: ""
 
-            // Locate MessageObject.textHeight(TransitionParams)I (X5) and textLayoutBlocks field (B2)
+            // Locate MessageObject.textHeight(TransitionParams)I (X5), getTextHeight()I (W5), isOutOwner()Z (P3)
             val msgDef = classDefByOrNull(msgObjType) ?: return@run
             val msgHeightMethod = msgDef.methods.firstOrNull { m ->
                 m.parameters.size == 1 && m.parameters[0].type == transParamsType && m.returnType == "I" &&
@@ -3789,7 +3789,17 @@ val vortexGramCorePatch = bytecodePatch(
                 } else null
             } ?: return@run
 
+            val msgIsOutOwnerName = msgDef.methods.firstOrNull { m ->
+                m.parameters.isEmpty() && m.returnType == "Z" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        ref != null && ref.definingClass == "Lorg/telegram/tgnet/TLRPC\$MessageFwdHeader;" && ref.name == "saved_out"
+                    } == true
+            }?.name ?: ""
+
             // 1. Hook MessageObject.getTextHeight()I (W5) and textHeight(TransitionParams)I (X5) returns
+            // IMPORTANT: Use replaceInstruction(idx) + addInstructions(idx + 1) so branch labels (:cond_49, :cond_35)
+            // pointing at the return instruction stay attached to our invoke-static hook!
             val mutMsg = mutableClassDefBy(msgObjType)
             val msgHeight0Name = msgDef.methods.firstOrNull { m ->
                 m.parameters.isEmpty() && m.returnType == "I" &&
@@ -3815,13 +3825,16 @@ val vortexGramCorePatch = bytecodePatch(
                     val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
                     for (idx in retIndices) {
                         val reg = (insns[idx] as OneRegisterInstruction).registerA
-                        // Skip early branch where p0 was overwritten with int (reg >= paramStart)
                         if (reg < paramStart && reg < 16) {
-                            m.addInstructions(
+                            m.replaceInstruction(
                                 idx,
+                                "invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I",
+                            )
+                            m.addInstructions(
+                                idx + 1,
                                 """
-                                invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I
                                 move-result v$reg
+                                return v$reg
                                 """.trimIndent(),
                             )
                         }
@@ -3841,18 +3854,22 @@ val vortexGramCorePatch = bytecodePatch(
                 for (idx in retIndices) {
                     val reg = (insns[idx] as OneRegisterInstruction).registerA
                     if (reg < paramStart && reg < 16) {
-                        m.addInstructions(
+                        m.replaceInstruction(
                             idx,
+                            "invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I",
+                        )
+                        m.addInstructions(
+                            idx + 1,
                             """
-                            invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I
                             move-result v$reg
+                            return v$reg
                             """.trimIndent(),
                         )
                     }
                 }
             }
 
-            // 2. Hook TextLayoutBlocks.<init>, getHeight()I, and getHeight(TransitionParams)I
+            // 2. Hook TextLayoutBlocks.<init>, getHeight()I (b), and getHeight(TransitionParams)I (c)
             val mutCap = mutableClassDefBy(capBlocksType)
             mutCap.methods.firstOrNull {
                 it.name == "<init>" &&
@@ -3863,10 +3880,11 @@ val vortexGramCorePatch = bytecodePatch(
                 val insns = ctor.implementation?.instructions?.toList().orEmpty()
                 val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
                 for (idx in retIndices) {
-                    ctor.addInstructions(
+                    ctor.replaceInstruction(
                         idx,
                         "invoke-static/range {p0 .. p1}, $LONG_POSTS_CLASS->registerCaptionOwner(Ljava/lang/Object;Ljava/lang/Object;)V",
                     )
+                    ctor.addInstructions(idx + 1, "return-void")
                 }
             }
             if (capHeight0 != null) {
@@ -3877,11 +3895,15 @@ val vortexGramCorePatch = bytecodePatch(
                     val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
                     for (idx in retIndices) {
                         val reg = (insns[idx] as OneRegisterInstruction).registerA
-                        m.addInstructions(
+                        m.replaceInstruction(
                             idx,
+                            "invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustCaptionHeight(Ljava/lang/Object;I)I",
+                        )
+                        m.addInstructions(
+                            idx + 1,
                             """
-                            invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustCaptionHeight(Ljava/lang/Object;I)I
                             move-result v$reg
+                            return v$reg
                             """.trimIndent(),
                         )
                     }
@@ -3897,11 +3919,15 @@ val vortexGramCorePatch = bytecodePatch(
                 val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
                 for (idx in retIndices) {
                     val reg = (insns[idx] as OneRegisterInstruction).registerA
-                    m.addInstructions(
+                    m.replaceInstruction(
                         idx,
+                        "invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustCaptionHeight(Ljava/lang/Object;I)I",
+                    )
+                    m.addInstructions(
+                        idx + 1,
                         """
-                        invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustCaptionHeight(Ljava/lang/Object;I)I
                         move-result v$reg
+                        return v$reg
                         """.trimIndent(),
                     )
                 }
@@ -3923,10 +3949,11 @@ val vortexGramCorePatch = bytecodePatch(
                 val insns = drawTextM.implementation?.instructions?.toList().orEmpty()
                 val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
                 for (idx in retIndices) {
-                    drawTextM.addInstructions(
+                    drawTextM.replaceInstruction(
                         idx,
                         "invoke-static/range {p0 .. p1}, $LONG_POSTS_CLASS->afterDrawMessageText(Ljava/lang/Object;Landroid/graphics/Canvas;)V",
                     )
+                    drawTextM.addInstructions(idx + 1, "return-void")
                 }
                 drawTextM.addInstructions(
                     0,
@@ -3949,10 +3976,11 @@ val vortexGramCorePatch = bytecodePatch(
                 val lastRet = retIndices.lastOrNull()
                 for (idx in retIndices.reversed()) {
                     val target = if (idx == lastRet) "afterDrawCaption" else "restoreCaptionClip"
-                    drawCapM.addInstructions(
+                    drawCapM.replaceInstruction(
                         idx,
                         "invoke-static/range {p0 .. p5}, $LONG_POSTS_CLASS->$target(Ljava/lang/Object;Landroid/graphics/Canvas;Ljava/lang/Object;ZZF)V",
                     )
+                    drawCapM.addInstructions(idx + 1, "return-void")
                 }
                 drawCapM.addInstructions(
                     0,
@@ -4029,6 +4057,7 @@ val vortexGramCorePatch = bytecodePatch(
                 delegateField,
                 delegateExpandMethod,
                 lastScreenHField,
+                msgIsOutOwnerName,
             ).joinToString("|")
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {

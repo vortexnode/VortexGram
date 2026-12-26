@@ -41,6 +41,7 @@ public final class VortexGramLongPosts {
     private static volatile String cellDelegateFieldName;
     private static volatile String delegateExpandMethodName;
     private static volatile String cellLastScreenHeightFieldName;
+    private static volatile String msgIsOutOwnerMethodName;
 
     // Cached reflection handles
     private static volatile Field cachedMsgBlocksField;
@@ -54,6 +55,7 @@ public final class VortexGramLongPosts {
     private static volatile Field cachedCellDelegateField;
     private static volatile Field cachedCellLastScreenHeightField;
     private static volatile Method cachedDelegateExpandMethod;
+    private static volatile Method cachedMsgIsOutOwnerMethod;
 
     private static volatile Method cachedGetMessageObject;
     private static volatile Method cachedGetCaptionLayout;
@@ -127,6 +129,7 @@ public final class VortexGramLongPosts {
         cellDelegateFieldName = nonEmpty(parts[7]);
         delegateExpandMethodName = nonEmpty(parts[8]);
         cellLastScreenHeightFieldName = nonEmpty(parts[9]);
+        if (parts.length > 10) msgIsOutOwnerMethodName = nonEmpty(parts[10]);
     }
 
     private static String nonEmpty(String s) {
@@ -781,24 +784,27 @@ public final class VortexGramLongPosts {
     }
 
     private static boolean isMessageOut(Object msgObj) {
+        if (msgObj == null) return false;
+        // 1. Prefer Telegram's native MessageObject.isOutOwner() (handles Saved Messages, channels, forwards)
+        try {
+            if (msgIsOutOwnerMethodName != null) {
+                Method m = cachedMsgIsOutOwnerMethod;
+                if (m == null) {
+                    m = msgObj.getClass().getMethod(msgIsOutOwnerMethodName);
+                    m.setAccessible(true);
+                    cachedMsgIsOutOwnerMethod = m;
+                }
+                Object res = m.invoke(msgObj);
+                if (res instanceof Boolean) return (Boolean) res;
+            }
+        } catch (Throwable ignored) {
+        }
+        // 2. Fallback to TLRPC$Message.out
         try {
             Object owner = getMessageOwner(msgObj);
             if (owner != null) {
                 Field outF = owner.getClass().getField("out");
-                boolean out = outF.getBoolean(owner);
-                if (!out) return false;
-                try {
-                    Field fwdF = owner.getClass().getField("fwd_from");
-                    Object fwd = fwdF.get(owner);
-                    if (fwd != null) {
-                        Field savedF = fwd.getClass().getField("saved_from_peer");
-                        if (savedF.get(fwd) != null) {
-                            return false;
-                        }
-                    }
-                } catch (Throwable ignored) {
-                }
-                return true;
+                return outF.getBoolean(owner);
             }
         } catch (Throwable ignored) {
         }
