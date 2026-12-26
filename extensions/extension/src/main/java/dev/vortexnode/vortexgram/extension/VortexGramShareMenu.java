@@ -43,6 +43,8 @@ public final class VortexGramShareMenu {
 
     private VortexGramShareMenu() {}
 
+    private static volatile int sActiveExtraHeaderHeight = 0;
+
     private static final class ShareState {
         boolean includeAuthor = true;
         boolean includeCaption = true;
@@ -218,7 +220,10 @@ public final class VortexGramShareMenu {
         try {
             Context ctx = extractContext(shareAlert);
             if (ctx == null) return;
-            if (!VortexGramPrefs.isExtendedShareMenuEnabled(ctx)) return;
+            if (!VortexGramPrefs.isExtendedShareMenuEnabled(ctx)) {
+                sActiveExtraHeaderHeight = 0;
+                return;
+            }
             if (!ensureReflection(shareAlert)) {
                 VortexGramLogManager.w(ctx, "ExtendedShareMenu: reflection anchors unavailable");
                 return;
@@ -431,10 +436,9 @@ public final class VortexGramShareMenu {
             );
             headerFrame.addView(barRoot, barLp);
 
-            // 2. Grow ShareDialogsAdapter's position-0 top spacer View (plain View.class) by extraHeight
-            // + 4dp breathing room so Row 0 is never hidden beneath our expanded headerFrame/barRoot
-            // on any folder tab or 3/4-column grid mode, regardless of ShareAlert's dynamic paddingTop.
-            boostGridTopSpacer(gridView, extraHeight + dp(ctx, 4));
+            // 2. Record exact extra header height so ShareDialogsAdapter / ShareSearchAdapter
+            // create their native position-0 spacer View at (56dp + extraHeight + 4dp).
+            sActiveExtraHeaderHeight = extraHeight + dp(ctx, 4);
 
             VortexGramLogManager.d(
                 ctx,
@@ -451,50 +455,13 @@ public final class VortexGramShareMenu {
         }
     }
 
-    private static final int SPACER_TAG_KEY = 0x7F0B5A01;
-
-    private static void boostSpacerIfPlainView(View child, int extraHeight) {
-        if (child == null || child.getClass() != View.class) return;
-        if (child.getTag(SPACER_TAG_KEY) != null) return;
-        ViewGroup.LayoutParams lp = child.getLayoutParams();
-        if (lp != null && lp.height > 0) {
-            lp.height += extraHeight;
-            child.setLayoutParams(lp);
-            child.setTag(SPACER_TAG_KEY, Boolean.TRUE);
-        }
-    }
-
-    private static void attachSpacerBooster(final ViewGroup listView, final int extraHeight) {
-        if (listView == null || extraHeight <= 0) return;
-        for (int i = 0; i < listView.getChildCount(); i++) {
-            boostSpacerIfPlainView(listView.getChildAt(i), extraHeight);
-        }
-        listView.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
-            @Override
-            public void onChildViewAdded(View parent, View child) {
-                boostSpacerIfPlainView(child, extraHeight);
-            }
-
-            @Override
-            public void onChildViewRemoved(View parent, View child) {}
-        });
-        listView.requestLayout();
-    }
-
-    private static void boostGridTopSpacer(View gridView, int extraHeight) {
-        ViewParent parent = gridView.getParent();
-        if (parent instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) parent;
-            Class<?> gridClass = gridView.getClass();
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View child = vg.getChildAt(i);
-                if ((child == gridView || child.getClass() == gridClass) && child instanceof ViewGroup) {
-                    attachSpacerBooster((ViewGroup) child, extraHeight);
-                }
-            }
-        } else if (gridView instanceof ViewGroup) {
-            attachSpacerBooster((ViewGroup) gridView, extraHeight);
-        }
+    /**
+     * Called directly from ShareDialogsAdapter.onCreateViewHolder and ShareSearchAdapter.onCreateViewHolder
+     * when creating the position-0 top spacer View, so Row 0 starts cleanly below our expanded headerFrame.
+     */
+    public static int adjustTopSpacerHeight(int baseHeightPx) {
+        int extra = sActiveExtraHeaderHeight;
+        return extra > 0 ? baseHeightPx + extra : baseHeightPx;
     }
 
     /**

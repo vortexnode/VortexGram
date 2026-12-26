@@ -3253,7 +3253,7 @@ public final class VortexGramHooks {
             if (f.getByte(cell) == 0) return maxWidth;
             android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
             int minW = Math.round(140f * dm.density);
-            int maxAllowed = dm.widthPixels - Math.round(112f * dm.density);
+            int maxAllowed = dm.widthPixels - Math.round(124f * dm.density);
             if (maxAllowed > minW && maxWidth > maxAllowed) {
                 return maxAllowed;
             }

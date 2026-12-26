@@ -8,6 +8,7 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -2659,8 +2660,10 @@ val vortexGramCorePatch = bytecodePatch(
                             for (k in (idx + 4) until minOf(sInsns.size, idx + 10)) {
                                 if (sInsns[k].opcode == Opcode.SUB_INT_2ADDR) {
                                     val wReg = (sInsns[k] as? TwoRegisterInstruction)?.registerA ?: continue
-                                    if (cellReg <= 15 && wReg <= 15) {
-                                        replyCapIdx = k + 1
+                                    if (cellReg <= 15 && wReg <= 15 && k + 2 < sInsns.size) {
+                                        // Insert at k + 2 (strictly AFTER the labeled :cond_61cf instruction at k + 1),
+                                        // because Dexlib2 keeps existing branch-target labels on the old instruction at k + 1.
+                                        replyCapIdx = k + 2
                                         replyCellReg = cellReg
                                         replyWidthReg = wReg
                                     }
@@ -3418,6 +3421,68 @@ val vortexGramCorePatch = bytecodePatch(
                                 invoke-static {v0, v1}, $SHARE_MENU_CLASS->onShareAlertCreated(Ljava/lang/Object;Ljava/lang/String;)V
                                 """.trimIndent(),
                             )
+                        }
+                    }
+
+                    // 4b. Patch ShareDialogsAdapter & ShareSearchAdapter onCreateViewHolder top spacer height
+                    // so the position-0 spacer View natively includes our expanded headerFrame height.
+                    val adapterTypes = mutableSetOf<String>()
+                    for (f in saCls.fields) {
+                        if (f.type.startsWith("L") && !f.type.startsWith("Landroid/") && !f.type.startsWith("Ljava/")) {
+                            adapterTypes.add(f.type)
+                        }
+                    }
+                    for (aType in adapterTypes) {
+                        if (classDefByOrNull(aType) == null) continue
+                        val aCls = mutableClassDefBy(aType)
+                        for (m in aCls.methods) {
+                            if (m.parameterTypes.size != 2 || m.parameterTypes[0].toString() != "Landroid/view/ViewGroup;" || m.parameterTypes[1].toString() != "I") continue
+                            val aInsns = m.implementation?.instructions?.toList() ?: continue
+                            // Pattern A (ShareDialogsAdapter): const/high16 56.0f (0x42600000) -> dp(F)I -> move-result rX -> <init>(II)V
+                            var patchedSpacer = false
+                            for (i in 0 until aInsns.size - 3) {
+                                val ins = aInsns[i]
+                                if (ins.opcode == Opcode.CONST_HIGH16 && (ins as? NarrowLiteralInstruction)?.narrowLiteral == 0x42600000) {
+                                    for (j in (i + 1) until minOf(aInsns.size - 1, i + 8)) {
+                                        if (aInsns[j].opcode == Opcode.MOVE_RESULT && aInsns[j + 1].opcode == Opcode.INVOKE_DIRECT) {
+                                            val reg = (aInsns[j] as? OneRegisterInstruction)?.registerA ?: break
+                                            if (reg <= 15) {
+                                                m.addInstructions(
+                                                    j + 1,
+                                                    """
+                                                        invoke-static {v$reg}, $SHARE_MENU_CLASS->adjustTopSpacerHeight(I)I
+                                                        move-result v$reg
+                                                    """.trimIndent(),
+                                                )
+                                                patchedSpacer = true
+                                            }
+                                            break
+                                        }
+                                    }
+                                }
+                                if (patchedSpacer) break
+                            }
+                            if (patchedSpacer) continue
+                            // Pattern B (ShareSearchAdapter): getCurrentActionBarHeight()I -> move-result rX -> <init>(II)V
+                            for (i in 0 until aInsns.size - 2) {
+                                val ins = aInsns[i]
+                                if (ins.opcode == Opcode.INVOKE_STATIC) {
+                                    val mref = (ins as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                                    if (mref.name == "getCurrentActionBarHeight" && aInsns[i + 1].opcode == Opcode.MOVE_RESULT && aInsns[i + 2].opcode == Opcode.INVOKE_DIRECT) {
+                                        val reg = (aInsns[i + 1] as? OneRegisterInstruction)?.registerA ?: continue
+                                        if (reg <= 15) {
+                                            m.addInstructions(
+                                                i + 2,
+                                                """
+                                                    invoke-static {v$reg}, $SHARE_MENU_CLASS->adjustTopSpacerHeight(I)I
+                                                    move-result v$reg
+                                                """.trimIndent(),
+                                            )
+                                            break
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
