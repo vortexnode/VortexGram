@@ -2707,8 +2707,10 @@ val vortexGramCorePatch = bytecodePatch(
             // 1b. Hook MessageObject.needDrawShareButton() (p5()Z) structurally so Telegram's own
             // MessageObject.getMaxWidth() (m1) and ChatMessageCell.isDrawShareButton() (U) reserve
             // right-side share-button space across ALL group messages, forwards, and replies.
-            for (moCls in classDefs) {
-                var patchedNeedShare = false
+            var needShareMoType: String? = null
+            var needShareMethodName: String? = null
+            classDefForEach { moCls ->
+                if (needShareMoType != null) return@classDefForEach
                 for (m in moCls.methods) {
                     if (m.parameterTypes.isNotEmpty() || m.returnType != "Z") continue
                     val mInsns = m.implementation?.instructions?.toList() ?: continue
@@ -2721,27 +2723,28 @@ val vortexGramCorePatch = bytecodePatch(
                             else if (s == "ReviewInsightsBot") hasReviewInsights = true
                         }
                     }
-                    if (!hasReviewsBot || !hasReviewInsights) continue
-                    val mutMo = mutableClassDefBy(moCls.type)
-                    val mutM = mutMo.methods.firstOrNull {
-                        it.name == m.name && it.parameterTypes.isEmpty() && it.returnType == "Z"
-                    } ?: continue
-                    mutM.addInstructions(
-                        0,
-                        """
-                            invoke-static/range {p0 .. p0}, $HOOKS_CLASS->shouldForceNeedDrawShareButton(Ljava/lang/Object;)Z
-                            move-result v0
-                            if-eqz v0, :vgram_orig_need_share
-                            const/4 v0, 0x1
-                            return v0
-                            :vgram_orig_need_share
-                            nop
-                        """.trimIndent(),
-                    )
-                    patchedNeedShare = true
-                    break
+                    if (hasReviewsBot && hasReviewInsights) {
+                        needShareMoType = moCls.type
+                        needShareMethodName = m.name
+                        return@classDefForEach
+                    }
                 }
-                if (patchedNeedShare) break
+            }
+            if (needShareMoType != null && needShareMethodName != null) {
+                mutableClassDefBy(needShareMoType!!).methods.firstOrNull {
+                    it.name == needShareMethodName && it.parameterTypes.isEmpty() && it.returnType == "Z"
+                }?.addInstructions(
+                    0,
+                    """
+                        invoke-static/range {p0 .. p0}, $HOOKS_CLASS->shouldForceNeedDrawShareButton(Ljava/lang/Object;)Z
+                        move-result v0
+                        if-eqz v0, :vgram_orig_need_share
+                        const/4 v0, 0x1
+                        return v0
+                        :vgram_orig_need_share
+                        nop
+                    """.trimIndent(),
+                )
             }
 
             // Register bridge in ApplicationLoader.onCreate
@@ -3528,22 +3531,24 @@ val vortexGramCorePatch = bytecodePatch(
 
                     // 4c. Patch ShareAlert ContainerView.onMeasure(II)V contentSize (main grid + search grid)
                     // so small folders include our expanded header height and never clip bottom rows behind Copy Link.
-                    for (cvCls in classDefs) {
-                        if (cvCls.superclass != "Landroid/widget/FrameLayout;") continue
+                    var shareCvType: String? = null
+                    val shareCvSites = mutableListOf<Pair<Int, Int>>()
+                    classDefForEach { cvCls ->
+                        if (shareCvType != null) return@classDefForEach
+                        if (cvCls.superclass != "Landroid/widget/FrameLayout;") return@classDefForEach
                         val hasSaField = cvCls.fields.any { it.type == saType }
-                        if (!hasSaField) continue
+                        if (!hasSaField) return@classDefForEach
                         val om = cvCls.methods.firstOrNull {
                             it.name == "onMeasure" &&
                                 it.parameterTypes.size == 2 &&
                                 it.parameterTypes[0].toString() == "I" &&
                                 it.parameterTypes[1].toString() == "I"
-                        } ?: continue
-                        val omInsns = om.implementation?.instructions?.toList() ?: continue
+                        } ?: return@classDefForEach
+                        val omInsns = om.implementation?.instructions?.toList() ?: return@classDefForEach
                         val has103 = omInsns.any {
                             it.opcode == Opcode.CONST_HIGH16 && (it as? NarrowLiteralInstruction)?.narrowLiteral == 0x42ce0000
                         }
-                        if (!has103) continue
-                        val patchSites = mutableListOf<Pair<Int, Int>>()
+                        if (!has103) return@classDefForEach
                         for (idx in omInsns.indices) {
                             val ins = omInsns[idx]
                             if (ins.opcode != Opcode.INVOKE_STATIC) continue
@@ -3553,30 +3558,30 @@ val vortexGramCorePatch = bytecodePatch(
                                 if (omInsns[k].opcode == Opcode.IGET && omInsns[k + 1].opcode == Opcode.ADD_INT_2ADDR) {
                                     val reg = (omInsns[k + 1] as? TwoRegisterInstruction)?.registerA ?: break
                                     if (reg <= 15 && k + 2 < omInsns.size) {
-                                        patchSites.add((k + 2) to reg)
+                                        shareCvSites.add((k + 2) to reg)
                                     }
                                     break
                                 }
                             }
                         }
-                        if (patchSites.isNotEmpty()) {
-                            val mutCv = mutableClassDefBy(cvCls.type)
-                            val mutOm = mutCv.methods.firstOrNull {
-                                it.name == "onMeasure" && it.parameterTypes.size == 2
-                            }
-                            if (mutOm != null) {
-                                for ((insIdx, reg) in patchSites.sortedByDescending { it.first }) {
-                                    mutOm.addInstructions(
-                                        insIdx,
-                                        """
-                                            invoke-static {v$reg}, $SHARE_MENU_CLASS->adjustContentSize(I)I
-                                            move-result v$reg
-                                        """.trimIndent(),
-                                    )
-                                }
+                        if (shareCvSites.isNotEmpty()) {
+                            shareCvType = cvCls.type
+                        }
+                    }
+                    if (shareCvType != null && shareCvSites.isNotEmpty()) {
+                        mutableClassDefBy(shareCvType!!).methods.firstOrNull {
+                            it.name == "onMeasure" && it.parameterTypes.size == 2
+                        }?.let { mutOm ->
+                            for ((insIdx, reg) in shareCvSites.sortedByDescending { it.first }) {
+                                mutOm.addInstructions(
+                                    insIdx,
+                                    """
+                                        invoke-static {v$reg}, $SHARE_MENU_CLASS->adjustContentSize(I)I
+                                        move-result v$reg
+                                    """.trimIndent(),
+                                )
                             }
                         }
-                        break
                     }
                 }
 
