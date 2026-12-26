@@ -3457,6 +3457,7 @@ public final class VortexGramHooks {
     private static Method qsSendParamsSendMethod;
     private static Method qsSendParamsOfTextMethod;
     private static Method qsSendParamsOfSimpleMethod;
+    private static Method qsSendParamsMasterOfMethod;
 
     private static Object extractMessageOwner(Object msgObj) {
         if (msgObj == null) return null;
@@ -3580,9 +3581,11 @@ public final class VortexGramHooks {
     @SuppressWarnings("unchecked")
     /**
      * Sends messages with an on-the-fly edited text/caption from Extended Share Menu.
+     * Uses Telegram's native SendMessageParams with existing server-side TLRPC$TL_photo /
+     * TLRPC$TL_document references first (instant, zero re-upload, works even for uncached
+     * videos/media), falling back to local cached files only if needed.
      * Returns true if fully handled (original forwardMessages should be skipped),
-     * or false if media files are not cached locally (caller falls back to forwardMessages
-     * with forced hideCaption=true and sends the edited text right after).
+     * or false if unsupported media requires native forwardMessages fallback.
      */
     public static boolean sendEditedMessages(
         Object sendHelper,
@@ -3593,6 +3596,7 @@ public final class VortexGramHooks {
     ) {
         if (sendHelper == null || messages == null || messages.isEmpty()) return false;
         String finalText = (includeCaption && editedText != null) ? editedText : "";
+        Context logCtx = VortexGramPrefs.getAppContext();
         try {
             Method getAccInst = sendHelper.getClass().getMethod("getAccountInstance");
             Object accInst = getAccInst.invoke(sendHelper);
@@ -3613,11 +3617,12 @@ public final class VortexGramHooks {
                 }
             }
 
+            ArrayList<Object> mediaMsgObjs = new ArrayList<>();
             ArrayList<Object> mediaOwners = new ArrayList<>();
+            ArrayList<Object> mediaPhotos = new ArrayList<>();
+            ArrayList<Object> mediaDocs = new ArrayList<>();
             ArrayList<Boolean> mediaIsPhoto = new ArrayList<>();
             ArrayList<String> mediaMimes = new ArrayList<>();
-            ArrayList<java.io.File> mediaFiles = new ArrayList<>();
-            boolean hasAnyRealMedia = false;
 
             for (Object msgObj : messages) {
                 Object owner = extractMessageOwner(msgObj);
@@ -3627,73 +3632,110 @@ public final class VortexGramHooks {
                 if (media != null) {
                     String mName = media.getClass().getSimpleName();
                     if (!mName.contains("Empty") && !mName.contains("WebPage")) {
-                        hasAnyRealMedia = true;
                         boolean isPhoto = mName.contains("Photo");
+                        Object tlPhoto = null;
+                        Object tlDoc = null;
                         String mime = null;
+                        if (isPhoto) {
+                            try { tlPhoto = media.getClass().getField("photo").get(media); } catch (Throwable ignored) {}
+                        }
                         try {
-                            Object doc = media.getClass().getField("document").get(media);
-                            if (doc != null) {
-                                mime = (String) doc.getClass().getField("mime_type").get(doc);
+                            tlDoc = media.getClass().getField("document").get(media);
+                            if (tlDoc != null) {
+                                mime = (String) tlDoc.getClass().getField("mime_type").get(tlDoc);
                             }
                         } catch (Throwable ignored) {}
-                        java.io.File localFile = null;
-                        if (qsFileLoaderGetPathMethod != null) {
-                            localFile = (java.io.File) qsFileLoaderGetPathMethod.invoke(null, owner);
-                        }
-                        if (localFile == null || !localFile.exists() || localFile.length() <= 0L) {
-                            // Media is not cached locally: let native forwardMessages carry the media
-                            // with hideCaption=true, and follow up with our edited text.
-                            if (!finalText.isEmpty()) {
-                                final Object shFinal = sendHelper;
-                                final String txtFinal = finalText;
-                                final long peerFinal = peer;
-                                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                                    () -> sendTextChunked(shFinal, txtFinal, null, peerFinal),
-                                    250L
-                                );
-                            }
-                            return false;
-                        }
+                        mediaMsgObjs.add(msgObj);
                         mediaOwners.add(owner);
+                        mediaPhotos.add(tlPhoto);
+                        mediaDocs.add(tlDoc);
                         mediaIsPhoto.add(isPhoto);
                         mediaMimes.add(mime);
-                        mediaFiles.add(localFile);
                     }
                 }
             }
 
-            if (!hasAnyRealMedia) {
+            if (mediaOwners.isEmpty()) {
                 if (!finalText.isEmpty()) {
                     sendTextChunked(sendHelper, finalText, null, peer);
+                }
+                if (logCtx != null) {
+                    VortexGramLogManager.d(logCtx, "sendEditedMessages: textOnly len=" + finalText.length());
                 }
                 return true;
             }
 
-            if (accInst == null) return false;
             boolean splitLongCaption = finalText.length() > 1024;
             boolean captionAttached = false;
-            for (int i = 0; i < mediaFiles.size(); i++) {
-                String path = mediaFiles.get(i).getAbsolutePath();
+            int sentDirect = 0;
+            int sentLocal = 0;
+
+            for (int i = 0; i < mediaOwners.size(); i++) {
                 String cap = (!captionAttached && !splitLongCaption && !finalText.isEmpty()) ? finalText : null;
                 boolean sent = false;
-                if (mediaIsPhoto.get(i)) {
-                    sent = invokePrepareSendingPhoto(sendHelper.getClass(), accInst, path, peer, cap, null);
+
+                // Path A: Direct server-side TLRPC$TL_photo / TLRPC$TL_document via SendMessageParams
+                Object tlPhoto = mediaPhotos.get(i);
+                Object tlDoc = mediaDocs.get(i);
+                if (tlPhoto != null || tlDoc != null) {
+                    sent = invokeSendExistingMediaToPeer(
+                        sendHelper, tlPhoto, tlDoc, cap, peer, mediaMsgObjs.get(i)
+                    );
+                    if (sent) sentDirect++;
                 }
-                if (!sent) {
-                    sent = invokePrepareSendingDocuments(sendHelper.getClass(), accInst, path, cap, mediaMimes.get(i), peer);
+
+                // Path B: Fallback to locally cached file if server-side reference was unavailable
+                if (!sent && accInst != null && qsFileLoaderGetPathMethod != null) {
+                    java.io.File localFile = (java.io.File) qsFileLoaderGetPathMethod.invoke(null, mediaOwners.get(i));
+                    if (localFile != null && localFile.exists() && localFile.length() > 0L) {
+                        String path = localFile.getAbsolutePath();
+                        if (mediaIsPhoto.get(i)) {
+                            sent = invokePrepareSendingPhoto(sendHelper.getClass(), accInst, path, peer, cap, null);
+                        }
+                        if (!sent) {
+                            sent = invokePrepareSendingDocuments(sendHelper.getClass(), accInst, path, cap, mediaMimes.get(i), peer);
+                        }
+                        if (sent) sentLocal++;
+                    }
                 }
+
                 if (sent && cap != null) {
                     captionAttached = true;
                 }
             }
+
+            if (sentDirect + sentLocal == 0) {
+                // Unsupported media (e.g. poll/location/contact): let native forwardMessages carry it
+                // with hideCaption=true, and follow up with our edited text.
+                if (!finalText.isEmpty()) {
+                    final Object shFinal = sendHelper;
+                    final String txtFinal = finalText;
+                    final long peerFinal = peer;
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                        () -> sendTextChunked(shFinal, txtFinal, null, peerFinal),
+                        250L
+                    );
+                }
+                if (logCtx != null) {
+                    VortexGramLogManager.d(logCtx, "sendEditedMessages: fallback-forward count=" + mediaOwners.size());
+                }
+                return false;
+            }
+
             if (!finalText.isEmpty() && (!captionAttached || splitLongCaption)) {
                 sendTextChunked(sendHelper, finalText, null, peer);
             }
+            if (logCtx != null) {
+                VortexGramLogManager.d(
+                    logCtx,
+                    "sendEditedMessages: direct=" + sentDirect + " local=" + sentLocal
+                        + " capLen=" + finalText.length() + " attached=" + captionAttached
+                );
+            }
             return true;
         } catch (Throwable t) {
-            Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx != null) {
-                VortexGramLogManager.w(ctx, "sendEditedMessages error: " + t.getMessage());
+            if (logCtx != null) {
+                VortexGramLogManager.w(logCtx, "sendEditedMessages error: " + t.getMessage());
             }
             return false;
         }
@@ -3893,40 +3935,109 @@ public final class VortexGramHooks {
         }
     }
 
-    private static boolean invokeSendTextToPeer(Object sendHelper, String text, ArrayList<Object> entities, long peer) {
-        try {
-            if (qsSendParamsSendMethod == null) {
-                for (Method m : sendHelper.getClass().getDeclaredMethods()) {
-                    Class<?>[] pts = m.getParameterTypes();
-                    if (pts.length == 1 && m.getReturnType() == void.class) {
-                        Class<?> pCls = pts[0];
-                        if (pCls.isPrimitive() || pCls.getName().startsWith("java.") || pCls.getName().startsWith("android.")) continue;
-                        // SendMessageParams has TLRPC$TL_photo and TLRPC$TL_document fields
-                        boolean hasPhoto = false, hasDoc = false;
-                        for (Field f : pCls.getDeclaredFields()) {
-                            String tn = f.getType().getName();
-                            if (tn.endsWith("TLRPC$TL_photo")) hasPhoto = true;
-                            if (tn.endsWith("TLRPC$TL_document")) hasDoc = true;
-                        }
-                        if (hasPhoto && hasDoc) {
-                            m.setAccessible(true);
-                            qsSendParamsSendMethod = m;
-                            for (Method sm : pCls.getDeclaredMethods()) {
-                                if (!java.lang.reflect.Modifier.isStatic(sm.getModifiers()) || sm.getReturnType() != pCls) continue;
-                                Class<?>[] spts = sm.getParameterTypes();
-                                if (spts.length == 2 && spts[0] == long.class && spts[1] == String.class) {
-                                    sm.setAccessible(true);
-                                    qsSendParamsOfSimpleMethod = sm;
-                                } else if (spts.length >= 10 && spts[0] == String.class && spts[1] == long.class) {
-                                    sm.setAccessible(true);
-                                    qsSendParamsOfTextMethod = sm;
-                                }
-                            }
-                            break;
+    private static void ensureSendParamsMethods(Object sendHelper) {
+        if (qsSendParamsSendMethod != null || sendHelper == null) return;
+        for (Method m : sendHelper.getClass().getDeclaredMethods()) {
+            Class<?>[] pts = m.getParameterTypes();
+            if (pts.length == 1 && m.getReturnType() == void.class) {
+                Class<?> pCls = pts[0];
+                if (pCls.isPrimitive() || pCls.getName().startsWith("java.") || pCls.getName().startsWith("android.")) continue;
+                boolean hasPhoto = false, hasDoc = false;
+                for (Field f : pCls.getDeclaredFields()) {
+                    String tn = f.getType().getName();
+                    if (tn.endsWith("TLRPC$TL_photo")) hasPhoto = true;
+                    if (tn.endsWith("TLRPC$TL_document")) hasDoc = true;
+                }
+                if (hasPhoto && hasDoc) {
+                    m.setAccessible(true);
+                    qsSendParamsSendMethod = m;
+                    for (Method sm : pCls.getDeclaredMethods()) {
+                        if (!java.lang.reflect.Modifier.isStatic(sm.getModifiers()) || sm.getReturnType() != pCls) continue;
+                        Class<?>[] spts = sm.getParameterTypes();
+                        if (spts.length == 2 && spts[0] == long.class && spts[1] == String.class) {
+                            sm.setAccessible(true);
+                            qsSendParamsOfSimpleMethod = sm;
+                        } else if (spts.length >= 25
+                            && spts[0] == String.class
+                            && spts[1] == String.class
+                            && spts[3].getName().endsWith("TLRPC$TL_photo")
+                            && spts[6].getName().endsWith("TLRPC$TL_document")
+                            && spts[10] == long.class
+                            && spts[11] == String.class) {
+                            sm.setAccessible(true);
+                            qsSendParamsMasterOfMethod = sm;
+                        } else if (spts.length >= 10 && spts.length < 25 && spts[0] == String.class && spts[1] == long.class) {
+                            sm.setAccessible(true);
+                            qsSendParamsOfTextMethod = sm;
                         }
                     }
+                    break;
                 }
             }
+        }
+    }
+
+    private static boolean invokeSendExistingMediaToPeer(
+        Object sendHelper,
+        Object tlPhoto,
+        Object tlDocument,
+        String caption,
+        long peer,
+        Object parentObject
+    ) {
+        try {
+            ensureSendParamsMethods(sendHelper);
+            if (qsSendParamsSendMethod == null || qsSendParamsMasterOfMethod == null) return false;
+            Class<?>[] spts = qsSendParamsMasterOfMethod.getParameterTypes();
+            Object photoArg = (tlPhoto != null && spts[3].isInstance(tlPhoto)) ? tlPhoto : null;
+            Object docArg = (tlDocument != null && spts[6].isInstance(tlDocument)) ? tlDocument : null;
+            if (photoArg == null && docArg == null) return false;
+
+            Object[] args = new Object[spts.length];
+            for (int i = 0; i < spts.length; i++) {
+                Class<?> pt = spts[i];
+                if (i == 1) {
+                    args[i] = caption;
+                } else if (i == 3) {
+                    args[i] = photoArg;
+                } else if (i == 6) {
+                    args[i] = docArg;
+                } else if (i == 10) {
+                    args[i] = Long.valueOf(peer);
+                } else if (i == 15) {
+                    // searchLinks
+                    args[i] = Boolean.TRUE;
+                } else if (i == 20) {
+                    // notify
+                    args[i] = Boolean.TRUE;
+                } else if (i == 24) {
+                    // parentObject (for FileRefController refresh if needed)
+                    args[i] = parentObject;
+                } else if (pt == boolean.class) {
+                    args[i] = Boolean.FALSE;
+                } else if (pt == int.class) {
+                    args[i] = Integer.valueOf(0);
+                } else if (pt == long.class) {
+                    args[i] = Long.valueOf(0L);
+                }
+            }
+            Object params = qsSendParamsMasterOfMethod.invoke(null, args);
+            if (params != null) {
+                qsSendParamsSendMethod.invoke(sendHelper, params);
+                return true;
+            }
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.w(ctx, "invokeSendExistingMediaToPeer error: " + t.getMessage());
+            }
+        }
+        return false;
+    }
+
+    private static boolean invokeSendTextToPeer(Object sendHelper, String text, ArrayList<Object> entities, long peer) {
+        try {
+            ensureSendParamsMethods(sendHelper);
             if (qsSendParamsSendMethod == null) return false;
             Object params = null;
             if (qsSendParamsOfTextMethod != null) {

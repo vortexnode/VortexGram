@@ -15,6 +15,7 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -650,6 +651,77 @@ public final class VortexGramShareMenu {
         return "";
     }
 
+    private static boolean hasRealMediaInShareAlert(Object shareAlert) {
+        if (shareAlert == null) return false;
+        try {
+            Class<?> c = shareAlert.getClass();
+            while (c != null && c != Object.class) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (f.getType() != ArrayList.class) continue;
+                    f.setAccessible(true);
+                    Object val = f.get(shareAlert);
+                    if (!(val instanceof ArrayList<?>)) continue;
+                    ArrayList<?> list = (ArrayList<?>) val;
+                    if (list.isEmpty()) continue;
+                    Object first = list.get(0);
+                    if (first == null) continue;
+                    boolean isMsgList = false;
+                    for (Field mf : first.getClass().getDeclaredFields()) {
+                        if (mf.getType().getName().endsWith("TLRPC$Message")) {
+                            isMsgList = true;
+                            break;
+                        }
+                    }
+                    if (!isMsgList) continue;
+                    for (Object item : list) {
+                        if (item == null) continue;
+                        for (Field mf : item.getClass().getDeclaredFields()) {
+                            if (mf.getType().getName().endsWith("TLRPC$Message")) {
+                                mf.setAccessible(true);
+                                Object owner = mf.get(item);
+                                if (owner != null) {
+                                    Object media = null;
+                                    try { media = owner.getClass().getField("media").get(owner); } catch (Throwable ignored) {}
+                                    if (media != null) {
+                                        String mName = media.getClass().getSimpleName();
+                                        if (!mName.contains("Empty") && !mName.contains("WebPage")) {
+                                            return true;
+                                        }
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    return false;
+                }
+                c = c.getSuperclass();
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static String stripLastNonEmptyLine(String src) {
+        if (src == null || src.isEmpty()) return "";
+        String trimmedEnd = src.replaceAll("[ \t\r\n]+$", "");
+        int nl = trimmedEnd.lastIndexOf('\n');
+        if (nl < 0) return "";
+        return trimmedEnd.substring(0, nl).replaceAll("[ \t\r\n]+$", "");
+    }
+
+    private static String stripLinksAndMentions(String src) {
+        if (src == null || src.isEmpty()) return "";
+        String out = src
+            .replaceAll("(?i)https?://\\S+", "")
+            .replaceAll("(?i)(?:www\\.|t\\.me/|telegram\\.me/)\\S+", "")
+            .replaceAll("@[A-Za-z0-9_]{3,}", "")
+            .replaceAll("[ \t]{2,}", " ")
+            .replaceAll("(?m)^[ \t]+|[ \t]+$", "")
+            .replaceAll("\n{3,}", "\n\n")
+            .trim();
+        return out;
+    }
+
     private static void showEditDialog(
         final Context ctx,
         final Object shareAlert,
@@ -660,74 +732,170 @@ public final class VortexGramShareMenu {
         final Palette pal
     ) {
         try {
-            String initial = state.editedText != null ? state.editedText : extractOriginalShareText(shareAlert);
+            final String originalText = extractOriginalShareText(shareAlert);
+            final String initial = state.editedText != null ? state.editedText : originalText;
+            final boolean hasMedia = hasRealMediaInShareAlert(shareAlert);
+            final int maxLimit = hasMedia ? 1024 : 4096;
+
             final Dialog dialog = new Dialog(ctx);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
             LinearLayout root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
             int pad = dp(ctx, 18);
-            root.setPadding(pad, dp(ctx, 16), pad, dp(ctx, 12));
+            root.setPadding(pad, dp(ctx, 16), pad, dp(ctx, 14));
             GradientDrawable cardBg = new GradientDrawable();
             cardBg.setColor(pal.popupBg);
-            cardBg.setCornerRadius(dp(ctx, 18));
+            cardBg.setCornerRadius(dp(ctx, 20));
             cardBg.setStroke(Math.max(1, dp(ctx, 1)), pal.popupBorder);
             root.setBackground(cardBg);
+
+            // Header row: title + live limit counter (X / 1024 or X / 4096)
+            LinearLayout headerRow = new LinearLayout(ctx);
+            headerRow.setOrientation(LinearLayout.HORIZONTAL);
+            headerRow.setGravity(Gravity.CENTER_VERTICAL);
 
             TextView title = new TextView(ctx);
             title.setText(VortexGramLocales.t(ctx, "share_edit_title"));
             title.setTextColor(pal.textPrimary);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
             title.setTypeface(Typeface.DEFAULT_BOLD);
-            LinearLayout.LayoutParams lpTitle = new LinearLayout.LayoutParams(
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            headerRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final TextView counter = new TextView(ctx);
+            counter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            counter.setTypeface(Typeface.DEFAULT_BOLD);
+            LinearLayout.LayoutParams lpCnt = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            lpCnt.leftMargin = dp(ctx, 10);
+            headerRow.addView(counter, lpCnt);
+
+            LinearLayout.LayoutParams lpHdr = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             );
-            lpTitle.bottomMargin = dp(ctx, 12);
-            root.addView(title, lpTitle);
+            lpHdr.bottomMargin = dp(ctx, 12);
+            root.addView(headerRow, lpHdr);
 
+            // Multi-line text editor
             final EditText editText = new EditText(ctx);
             editText.setText(initial);
             editText.setSelection(initial.length());
             editText.setHint(VortexGramLocales.t(ctx, "share_edit_hint"));
             editText.setHintTextColor(pal.textMuted);
             editText.setTextColor(pal.textPrimary);
-            editText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            editText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             editText.setGravity(Gravity.TOP | Gravity.START);
-            editText.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            editText.setInputType(
+                InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            );
             editText.setMinLines(4);
-            editText.setMaxLines(10);
+            editText.setMaxLines(9);
             editText.setVerticalScrollBarEnabled(true);
-            int etPad = dp(ctx, 12);
-            editText.setPadding(etPad, dp(ctx, 10), etPad, dp(ctx, 10));
+            int etPadH = dp(ctx, 14);
+            int etPadV = dp(ctx, 11);
+            editText.setPadding(etPadH, etPadV, etPadH, etPadV);
             GradientDrawable etBg = new GradientDrawable();
             etBg.setColor(pal.chipBgOff);
-            etBg.setCornerRadius(dp(ctx, 12));
+            etBg.setCornerRadius(dp(ctx, 14));
             etBg.setStroke(Math.max(1, dp(ctx, 1)), pal.divider);
             editText.setBackground(etBg);
             root.addView(editText, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ));
 
-            final TextView counter = new TextView(ctx);
-            counter.setText(Integer.toString(initial.length()));
-            counter.setTextColor(pal.textMuted);
-            counter.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            counter.setGravity(Gravity.END);
-            LinearLayout.LayoutParams lpCnt = new LinearLayout.LayoutParams(
+            // Quick-clean helper bar (1-tap channel footer / link removal / clear / restore)
+            HorizontalScrollView quickScroll = new HorizontalScrollView(ctx);
+            quickScroll.setHorizontalScrollBarEnabled(false);
+            quickScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout quickRow = new LinearLayout(ctx);
+            quickRow.setOrientation(LinearLayout.HORIZONTAL);
+            quickRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView stripTailChip = buildQuickEditChip(ctx, VortexGramLocales.t(ctx, "share_edit_strip_tail"), pal);
+            stripTailChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    String updated = stripLastNonEmptyLine(editText.getText().toString());
+                    editText.setText(updated);
+                    editText.setSelection(updated.length());
+                }
+            });
+            quickRow.addView(stripTailChip);
+
+            TextView stripLinksChip = buildQuickEditChip(ctx, VortexGramLocales.t(ctx, "share_edit_strip_links"), pal);
+            stripLinksChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    String updated = stripLinksAndMentions(editText.getText().toString());
+                    editText.setText(updated);
+                    editText.setSelection(updated.length());
+                }
+            });
+            quickRow.addView(stripLinksChip);
+
+            TextView clearChip = buildQuickEditChip(ctx, VortexGramLocales.t(ctx, "share_edit_clear"), pal);
+            clearChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    editText.setText("");
+                }
+            });
+            quickRow.addView(clearChip);
+
+            final TextView restoreChip = buildQuickEditChip(ctx, VortexGramLocales.t(ctx, "share_edit_restore"), pal);
+            restoreChip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    editText.setText(originalText);
+                    editText.setSelection(originalText.length());
+                }
+            });
+            quickRow.addView(restoreChip);
+
+            quickScroll.addView(quickRow);
+            LinearLayout.LayoutParams lpQuick = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             );
-            lpCnt.topMargin = dp(ctx, 6);
-            lpCnt.bottomMargin = dp(ctx, 10);
-            root.addView(counter, lpCnt);
+            lpQuick.topMargin = dp(ctx, 10);
+            lpQuick.bottomMargin = dp(ctx, 14);
+            root.addView(quickScroll, lpQuick);
+
+            final Runnable updateUiState = new Runnable() {
+                @Override
+                public void run() {
+                    String cur = editText.getText() != null ? editText.getText().toString() : "";
+                    int len = cur.length();
+                    counter.setText(len + " / " + maxLimit);
+                    if (len > maxLimit) {
+                        counter.setTextColor(0xFFEF5350);
+                    } else if (len >= (int) (maxLimit * 0.9f)) {
+                        counter.setTextColor(0xFFFFB300);
+                    } else {
+                        counter.setTextColor(pal.textMuted);
+                    }
+                    restoreChip.setVisibility(!cur.equals(originalText) ? View.VISIBLE : View.GONE);
+                }
+            };
+            updateUiState.run();
 
             editText.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    counter.setText(Integer.toString(s != null ? s.length() : 0));
+                    updateUiState.run();
                 }
                 @Override public void afterTextChanged(Editable s) {}
             });
 
+            // Bottom action bar
             LinearLayout btnRow = new LinearLayout(ctx);
             btnRow.setOrientation(LinearLayout.HORIZONTAL);
             btnRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -756,7 +924,7 @@ public final class VortexGramShareMenu {
             });
             btnRow.addView(cancelBtn);
 
-            TextView applyBtn = buildDialogButton(ctx, VortexGramLocales.t(ctx, "share_edit_apply"), pal.accent, true);
+            TextView applyBtn = buildPrimaryDialogButton(ctx, VortexGramLocales.t(ctx, "share_edit_apply"), pal.accent);
             applyBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -784,7 +952,7 @@ public final class VortexGramShareMenu {
             Window win = dialog.getWindow();
             if (win != null) {
                 win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-                int w = Math.min(dp(ctx, 360), ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 32));
+                int w = Math.min(dp(ctx, 370), ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 28));
                 win.setLayout(w, ViewGroup.LayoutParams.WRAP_CONTENT);
                 win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
             }
@@ -795,13 +963,52 @@ public final class VortexGramShareMenu {
         }
     }
 
+    private static TextView buildQuickEditChip(Context ctx, String text, Palette pal) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(pal.textPrimary);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setSingleLine(true);
+        tv.setPadding(dp(ctx, 11), dp(ctx, 6), dp(ctx, 11), dp(ctx, 6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(pal.chipBgOff);
+        bg.setCornerRadius(dp(ctx, 14));
+        bg.setStroke(Math.max(1, dp(ctx, 1)), pal.popupBorder);
+        tv.setBackground(bg);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        lp.rightMargin = dp(ctx, 7);
+        tv.setLayoutParams(lp);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        return tv;
+    }
+
+    private static TextView buildPrimaryDialogButton(Context ctx, String text, int accentColor) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding(dp(ctx, 18), dp(ctx, 9), dp(ctx, 18), dp(ctx, 9));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(accentColor);
+        bg.setCornerRadius(dp(ctx, 18));
+        tv.setBackground(bg);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        return tv;
+    }
+
     private static TextView buildDialogButton(Context ctx, String text, int color, boolean bold) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTextColor(color);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         tv.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        tv.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+        tv.setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9));
         tv.setClickable(true);
         tv.setFocusable(true);
         return tv;
