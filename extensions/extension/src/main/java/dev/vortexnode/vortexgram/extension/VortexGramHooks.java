@@ -3592,11 +3592,18 @@ public final class VortexGramHooks {
         ArrayList<?> messages,
         long peer,
         String editedText,
-        boolean includeCaption
+        ArrayList<Object> editedEntities,
+        boolean includeCaption,
+        boolean grouped
     ) {
         if (sendHelper == null || messages == null || messages.isEmpty()) return false;
         String finalText = (includeCaption && editedText != null) ? editedText : "";
+        ArrayList<Object> finalEntities = (includeCaption && editedEntities != null && !editedEntities.isEmpty())
+            ? editedEntities : null;
         Context logCtx = VortexGramPrefs.getAppContext();
+        // Suppress SendConfirm dialog for edited forwards already confirmed in ShareAlert
+        sQuickSaveBypassPeer = peer;
+        sQuickSaveBypassUntilMs = android.os.SystemClock.uptimeMillis() + 8000L;
         try {
             Method getAccInst = sendHelper.getClass().getMethod("getAccountInstance");
             Object accInst = getAccInst.invoke(sendHelper);
@@ -3623,6 +3630,7 @@ public final class VortexGramHooks {
             ArrayList<Object> mediaDocs = new ArrayList<>();
             ArrayList<Boolean> mediaIsPhoto = new ArrayList<>();
             ArrayList<String> mediaMimes = new ArrayList<>();
+            ArrayList<Long> mediaGroupIds = new ArrayList<>();
 
             for (Object msgObj : messages) {
                 Object owner = extractMessageOwner(msgObj);
@@ -3636,6 +3644,7 @@ public final class VortexGramHooks {
                         Object tlPhoto = null;
                         Object tlDoc = null;
                         String mime = null;
+                        long srcGroupId = 0L;
                         if (isPhoto) {
                             try { tlPhoto = media.getClass().getField("photo").get(media); } catch (Throwable ignored) {}
                         }
@@ -3645,19 +3654,21 @@ public final class VortexGramHooks {
                                 mime = (String) tlDoc.getClass().getField("mime_type").get(tlDoc);
                             }
                         } catch (Throwable ignored) {}
+                        try { srcGroupId = owner.getClass().getField("grouped_id").getLong(owner); } catch (Throwable ignored) {}
                         mediaMsgObjs.add(msgObj);
                         mediaOwners.add(owner);
                         mediaPhotos.add(tlPhoto);
                         mediaDocs.add(tlDoc);
                         mediaIsPhoto.add(isPhoto);
                         mediaMimes.add(mime);
+                        mediaGroupIds.add(Long.valueOf(srcGroupId));
                     }
                 }
             }
 
             if (mediaOwners.isEmpty()) {
                 if (!finalText.isEmpty()) {
-                    sendTextChunked(sendHelper, finalText, null, peer);
+                    sendTextChunked(sendHelper, finalText, finalEntities, peer);
                 }
                 if (logCtx != null) {
                     VortexGramLogManager.d(logCtx, "sendEditedMessages: textOnly len=" + finalText.length());
@@ -3665,21 +3676,65 @@ public final class VortexGramHooks {
                 return true;
             }
 
+            // Precompute album groupId + final flags for contiguous direct-media runs sharing srcGroupId != 0
+            int n = mediaOwners.size();
+            long[] assignedGroupIds = new long[n];
+            boolean[] isGroupFinal = new boolean[n];
+            int groupedAlbums = 0;
+            if (grouped && n > 1) {
+                java.security.SecureRandom rng = new java.security.SecureRandom();
+                int idx = 0;
+                while (idx < n) {
+                    long srcGid = mediaGroupIds.get(idx).longValue();
+                    boolean hasDirect = mediaPhotos.get(idx) != null || mediaDocs.get(idx) != null;
+                    if (srcGid != 0L && hasDirect) {
+                        int runEnd = idx + 1;
+                        while (runEnd < n
+                            && (runEnd - idx) < 10
+                            && mediaGroupIds.get(runEnd).longValue() == srcGid
+                            && (mediaPhotos.get(runEnd) != null || mediaDocs.get(runEnd) != null)) {
+                            runEnd++;
+                        }
+                        if (runEnd - idx >= 2) {
+                            long newGid = Math.abs(rng.nextLong());
+                            if (newGid == 0L) newGid = 1L;
+                            for (int k = idx; k < runEnd; k++) {
+                                assignedGroupIds[k] = newGid;
+                            }
+                            isGroupFinal[runEnd - 1] = true;
+                            groupedAlbums++;
+                        }
+                        idx = runEnd;
+                    } else {
+                        idx++;
+                    }
+                }
+            }
+
             boolean splitLongCaption = finalText.length() > 1024;
             boolean captionAttached = false;
             int sentDirect = 0;
             int sentLocal = 0;
 
-            for (int i = 0; i < mediaOwners.size(); i++) {
+            for (int i = 0; i < n; i++) {
                 String cap = (!captionAttached && !splitLongCaption && !finalText.isEmpty()) ? finalText : null;
+                ArrayList<Object> capEntities = (cap != null) ? finalEntities : null;
                 boolean sent = false;
 
                 // Path A: Direct server-side TLRPC$TL_photo / TLRPC$TL_document via SendMessageParams
                 Object tlPhoto = mediaPhotos.get(i);
                 Object tlDoc = mediaDocs.get(i);
                 if (tlPhoto != null || tlDoc != null) {
+                    java.util.HashMap<String, String> paramsMap = null;
+                    if (assignedGroupIds[i] != 0L) {
+                        paramsMap = new java.util.HashMap<>();
+                        paramsMap.put("groupId", String.valueOf(assignedGroupIds[i]));
+                        if (isGroupFinal[i]) {
+                            paramsMap.put("final", "1");
+                        }
+                    }
                     sent = invokeSendExistingMediaToPeer(
-                        sendHelper, tlPhoto, tlDoc, cap, peer, mediaMsgObjs.get(i)
+                        sendHelper, tlPhoto, tlDoc, cap, capEntities, paramsMap, peer, mediaMsgObjs.get(i)
                     );
                     if (sent) sentDirect++;
                 }
@@ -3690,7 +3745,7 @@ public final class VortexGramHooks {
                     if (localFile != null && localFile.exists() && localFile.length() > 0L) {
                         String path = localFile.getAbsolutePath();
                         if (mediaIsPhoto.get(i)) {
-                            sent = invokePrepareSendingPhoto(sendHelper.getClass(), accInst, path, peer, cap, null);
+                            sent = invokePrepareSendingPhoto(sendHelper.getClass(), accInst, path, peer, cap, capEntities);
                         }
                         if (!sent) {
                             sent = invokePrepareSendingDocuments(sendHelper.getClass(), accInst, path, cap, mediaMimes.get(i), peer);
@@ -3710,26 +3765,30 @@ public final class VortexGramHooks {
                 if (!finalText.isEmpty()) {
                     final Object shFinal = sendHelper;
                     final String txtFinal = finalText;
+                    final ArrayList<Object> entFinal = finalEntities;
                     final long peerFinal = peer;
                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                        () -> sendTextChunked(shFinal, txtFinal, null, peerFinal),
+                        () -> sendTextChunked(shFinal, txtFinal, entFinal, peerFinal),
                         250L
                     );
                 }
                 if (logCtx != null) {
-                    VortexGramLogManager.d(logCtx, "sendEditedMessages: fallback-forward count=" + mediaOwners.size());
+                    VortexGramLogManager.d(logCtx, "sendEditedMessages: fallback-forward count=" + n);
                 }
                 return false;
             }
 
             if (!finalText.isEmpty() && (!captionAttached || splitLongCaption)) {
-                sendTextChunked(sendHelper, finalText, null, peer);
+                sendTextChunked(sendHelper, finalText, finalEntities, peer);
             }
             if (logCtx != null) {
                 VortexGramLogManager.d(
                     logCtx,
                     "sendEditedMessages: direct=" + sentDirect + " local=" + sentLocal
-                        + " capLen=" + finalText.length() + " attached=" + captionAttached
+                        + " albums=" + groupedAlbums
+                        + " capLen=" + finalText.length()
+                        + " ent=" + (finalEntities != null ? finalEntities.size() : 0)
+                        + " attached=" + captionAttached
                 );
             }
             return true;
@@ -3982,6 +4041,8 @@ public final class VortexGramHooks {
         Object tlPhoto,
         Object tlDocument,
         String caption,
+        ArrayList<Object> entities,
+        java.util.HashMap<String, String> paramsMap,
         long peer,
         Object parentObject
     ) {
@@ -4007,6 +4068,10 @@ public final class VortexGramHooks {
                 } else if (i == 15) {
                     // searchLinks
                     args[i] = Boolean.TRUE;
+                } else if (pt == ArrayList.class) {
+                    args[i] = entities;
+                } else if (pt == java.util.HashMap.class) {
+                    args[i] = paramsMap;
                 } else if (i == 20) {
                     // notify
                     args[i] = Boolean.TRUE;

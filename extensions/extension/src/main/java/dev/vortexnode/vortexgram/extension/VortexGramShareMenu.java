@@ -11,8 +11,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.style.URLSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -35,8 +39,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Extended Share Menu (ShareAlert enhancement):
@@ -71,8 +78,52 @@ public final class VortexGramShareMenu {
         ArrayList<Object> customFilters = null;
         int currentAccount = 0;
         String editedText = null;
+        ArrayList<HiddenLink> editedHiddenLinks = null;
         boolean forceHideCaptionOnce = false;
     }
+
+    private static final class HiddenLink {
+        final int offset;
+        final int length;
+        final String url;
+
+        HiddenLink(int offset, int length, String url) {
+            this.offset = offset;
+            this.length = length;
+            this.url = url;
+        }
+    }
+
+    private static final class OriginalShareContent {
+        final String text;
+        final ArrayList<HiddenLink> hiddenLinks;
+
+        OriginalShareContent(String text, ArrayList<HiddenLink> hiddenLinks) {
+            this.text = text != null ? text : "";
+            this.hiddenLinks = hiddenLinks != null ? hiddenLinks : new ArrayList<HiddenLink>();
+        }
+    }
+
+    private static final class EditedLinkSpan extends URLSpan {
+        final int accentColor;
+        final boolean isHiddenTextUrl;
+
+        EditedLinkSpan(String url, int accentColor, boolean isHiddenTextUrl) {
+            super(url != null ? url : "");
+            this.accentColor = accentColor;
+            this.isHiddenTextUrl = isHiddenTextUrl;
+        }
+
+        @Override
+        public void updateDrawState(TextPaint ds) {
+            ds.setColor(accentColor);
+            ds.setUnderlineText(true);
+        }
+    }
+
+    private static final Pattern PLAIN_LINK_PATTERN = Pattern.compile(
+        "(?i)(?:https?://\S+|(?:www\.|t\.me/|telegram\.me/)\S+|@[A-Za-z0-9_]{3,})"
+    );
 
     private static final class Palette {
         final int bg;
@@ -215,8 +266,9 @@ public final class VortexGramShareMenu {
         if (sa == null) return false;
         ShareState state = STATES.get(sa);
         if (state == null || state.editedText == null) return false;
+        ArrayList<Object> tlEntities = buildTlTextUrlEntities(state.editedHiddenLinks, state.editedText.length());
         boolean handled = VortexGramHooks.sendEditedMessages(
-            sendHelper, messages, peer, state.editedText, state.includeCaption
+            sendHelper, messages, peer, state.editedText, tlEntities, state.includeCaption, state.grouped
         );
         if (!handled) {
             // Uncached media fallback: forward media without original caption
@@ -605,8 +657,9 @@ public final class VortexGramShareMenu {
         return state != null && !state.grouped;
     }
 
-    private static String extractOriginalShareText(Object shareAlert) {
-        if (shareAlert == null) return "";
+    private static OriginalShareContent extractOriginalShareContent(Object shareAlert) {
+        ArrayList<HiddenLink> links = new ArrayList<>();
+        if (shareAlert == null) return new OriginalShareContent("", links);
         try {
             Class<?> c = shareAlert.getClass();
             while (c != null && c != Object.class) {
@@ -636,19 +689,140 @@ public final class VortexGramShareMenu {
                                 if (owner != null) {
                                     Object msgText = owner.getClass().getField("message").get(owner);
                                     if (msgText instanceof String && !((String) msgText).isEmpty()) {
-                                        return (String) msgText;
+                                        String text = (String) msgText;
+                                        try {
+                                            Object entObj = owner.getClass().getField("entities").get(owner);
+                                            if (entObj instanceof ArrayList<?>) {
+                                                for (Object ent : (ArrayList<?>) entObj) {
+                                                    if (ent == null) continue;
+                                                    String eName = ent.getClass().getSimpleName();
+                                                    if (eName.contains("TextUrl")) {
+                                                        int off = ent.getClass().getField("offset").getInt(ent);
+                                                        int len = ent.getClass().getField("length").getInt(ent);
+                                                        Object urlObj = ent.getClass().getField("url").get(ent);
+                                                        String url = urlObj instanceof String ? (String) urlObj : "";
+                                                        if (off >= 0 && len > 0 && off + len <= text.length() && !url.isEmpty()) {
+                                                            links.add(new HiddenLink(off, len, url));
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } catch (Throwable ignored) {}
+                                        return new OriginalShareContent(text, links);
                                     }
                                 }
                                 break;
                             }
                         }
                     }
-                    return "";
+                    return new OriginalShareContent("", links);
                 }
                 c = c.getSuperclass();
             }
         } catch (Throwable ignored) {}
-        return "";
+        return new OriginalShareContent("", links);
+    }
+
+    private static SpannableStringBuilder buildHighlightedSpannable(
+        String text,
+        ArrayList<HiddenLink> hiddenLinks,
+        int accentColor
+    ) {
+        SpannableStringBuilder ssb = new SpannableStringBuilder(text != null ? text : "");
+        if (hiddenLinks != null) {
+            int max = ssb.length();
+            for (HiddenLink hl : hiddenLinks) {
+                if (hl == null) continue;
+                int start = hl.offset;
+                int end = hl.offset + hl.length;
+                if (start >= 0 && end > start && end <= max) {
+                    ssb.setSpan(
+                        new EditedLinkSpan(hl.url, accentColor, true),
+                        start,
+                        end,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    );
+                }
+            }
+        }
+        applyLivePlainLinkHighlights(ssb, accentColor);
+        return ssb;
+    }
+
+    private static void applyLivePlainLinkHighlights(Editable s, int accentColor) {
+        if (s == null) return;
+        EditedLinkSpan[] existing = s.getSpans(0, s.length(), EditedLinkSpan.class);
+        for (EditedLinkSpan sp : existing) {
+            if (!sp.isHiddenTextUrl) {
+                s.removeSpan(sp);
+            }
+        }
+        String raw = s.toString();
+        if (raw.isEmpty()) return;
+        Matcher m = PLAIN_LINK_PATTERN.matcher(raw);
+        while (m.find()) {
+            int start = m.start();
+            int end = m.end();
+            // Skip if already covered by an explicit hidden TextUrl span
+            EditedLinkSpan[] overlapping = s.getSpans(start, end, EditedLinkSpan.class);
+            boolean covered = false;
+            for (EditedLinkSpan sp : overlapping) {
+                if (sp.isHiddenTextUrl) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (!covered) {
+                s.setSpan(
+                    new EditedLinkSpan(m.group(), accentColor, false),
+                    start,
+                    end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                );
+            }
+        }
+    }
+
+    private static ArrayList<HiddenLink> collectHiddenLinks(Editable s) {
+        ArrayList<HiddenLink> result = new ArrayList<>();
+        if (s == null || s.length() == 0) return result;
+        EditedLinkSpan[] spans = s.getSpans(0, s.length(), EditedLinkSpan.class);
+        for (EditedLinkSpan sp : spans) {
+            if (!sp.isHiddenTextUrl) continue;
+            int start = s.getSpanStart(sp);
+            int end = s.getSpanEnd(sp);
+            if (start >= 0 && end > start && end <= s.length()) {
+                result.add(new HiddenLink(start, end - start, sp.getURL()));
+            }
+        }
+        Collections.sort(result, new Comparator<HiddenLink>() {
+            @Override
+            public int compare(HiddenLink a, HiddenLink b) {
+                return Integer.compare(a.offset, b.offset);
+            }
+        });
+        return result;
+    }
+
+    private static ArrayList<Object> buildTlTextUrlEntities(ArrayList<HiddenLink> links, int textLen) {
+        if (links == null || links.isEmpty() || textLen <= 0) return null;
+        ArrayList<Object> out = new ArrayList<>();
+        try {
+            Class<?> entCls = Class.forName("org.telegram.tgnet.TLRPC$TL_messageEntityTextUrl");
+            Field fOffset = entCls.getField("offset");
+            Field fLength = entCls.getField("length");
+            Field fUrl = entCls.getField("url");
+            for (HiddenLink hl : links) {
+                if (hl == null || hl.url == null || hl.url.isEmpty()) continue;
+                if (hl.offset < 0 || hl.length <= 0 || hl.offset + hl.length > textLen) continue;
+                Object ent = entCls.getDeclaredConstructor().newInstance();
+                fOffset.setInt(ent, hl.offset);
+                fLength.setInt(ent, hl.length);
+                fUrl.set(ent, hl.url);
+                out.add(ent);
+            }
+        } catch (Throwable ignored) {}
+        return out.isEmpty() ? null : out;
     }
 
     private static boolean hasRealMediaInShareAlert(Object shareAlert) {
@@ -701,25 +875,112 @@ public final class VortexGramShareMenu {
         return false;
     }
 
-    private static String stripLastNonEmptyLine(String src) {
-        if (src == null || src.isEmpty()) return "";
-        String trimmedEnd = src.replaceAll("[ \t\r\n]+$", "");
-        int nl = trimmedEnd.lastIndexOf('\n');
-        if (nl < 0) return "";
-        return trimmedEnd.substring(0, nl).replaceAll("[ \t\r\n]+$", "");
+    private static void stripLastNonEmptyLineInPlace(Editable s) {
+        if (s == null || s.length() == 0) return;
+        int end = s.length();
+        while (end > 0) {
+            char ch = s.charAt(end - 1);
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+                end--;
+            } else {
+                break;
+            }
+        }
+        if (end == 0) {
+            s.clear();
+            return;
+        }
+        int nl = -1;
+        for (int i = end - 1; i >= 0; i--) {
+            if (s.charAt(i) == '\n') {
+                nl = i;
+                break;
+            }
+        }
+        if (nl < 0) {
+            s.clear();
+            return;
+        }
+        int cut = nl;
+        while (cut > 0) {
+            char ch = s.charAt(cut - 1);
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+                cut--;
+            } else {
+                break;
+            }
+        }
+        s.delete(cut, s.length());
     }
 
-    private static String stripLinksAndMentions(String src) {
-        if (src == null || src.isEmpty()) return "";
-        String out = src
-            .replaceAll("(?i)https?://\\S+", "")
-            .replaceAll("(?i)(?:www\\.|t\\.me/|telegram\\.me/)\\S+", "")
-            .replaceAll("@[A-Za-z0-9_]{3,}", "")
-            .replaceAll("[ \t]{2,}", " ")
-            .replaceAll("(?m)^[ \t]+|[ \t]+$", "")
-            .replaceAll("\n{3,}", "\n\n")
-            .trim();
-        return out;
+    private static void stripLinksAndMentionsInPlace(Editable s) {
+        if (s == null || s.length() == 0) return;
+        // 1. Remove all highlighted link spans (both hidden TextUrl links and plain URLs/mentions)
+        EditedLinkSpan[] spans = s.getSpans(0, s.length(), EditedLinkSpan.class);
+        if (spans != null && spans.length > 0) {
+            ArrayList<int[]> ranges = new ArrayList<>();
+            for (EditedLinkSpan sp : spans) {
+                int st = s.getSpanStart(sp);
+                int en = s.getSpanEnd(sp);
+                if (st >= 0 && en > st && en <= s.length()) {
+                    ranges.add(new int[]{st, en});
+                }
+            }
+            Collections.sort(ranges, new Comparator<int[]>() {
+                @Override
+                public int compare(int[] a, int[] b) {
+                    return Integer.compare(b[0], a[0]);
+                }
+            });
+            for (int[] r : ranges) {
+                int st = Math.max(0, Math.min(r[0], s.length()));
+                int en = Math.max(st, Math.min(r[1], s.length()));
+                if (en > st) {
+                    s.delete(st, en);
+                }
+            }
+        }
+        // 2. Also remove any plain URLs / @mentions not covered by spans
+        Matcher m = PLAIN_LINK_PATTERN.matcher(s.toString());
+        ArrayList<int[]> extra = new ArrayList<>();
+        while (m.find()) {
+            extra.add(new int[]{m.start(), m.end()});
+        }
+        for (int i = extra.size() - 1; i >= 0; i--) {
+            int[] r = extra.get(i);
+            if (r[1] <= s.length() && r[1] > r[0]) {
+                s.delete(r[0], r[1]);
+            }
+        }
+        // 3. Clean up leftover double spaces, trailing spaces, and excessive blank lines
+        int i = 0;
+        while (i < s.length() - 1) {
+            char a = s.charAt(i);
+            char b = s.charAt(i + 1);
+            if ((a == ' ' || a == '\t') && (b == ' ' || b == '\t')) {
+                s.delete(i + 1, i + 2);
+            } else {
+                i++;
+            }
+        }
+        int nlRun = 0;
+        for (int k = s.length() - 1; k >= 0; k--) {
+            if (s.charAt(k) == '\n') {
+                nlRun++;
+                if (nlRun > 2) {
+                    s.delete(k, k + 1);
+                }
+            } else if (s.charAt(k) != ' ' && s.charAt(k) != '\t') {
+                nlRun = 0;
+            }
+        }
+        // Trim leading/trailing whitespace
+        while (s.length() > 0 && Character.isWhitespace(s.charAt(0))) {
+            s.delete(0, 1);
+        }
+        while (s.length() > 0 && Character.isWhitespace(s.charAt(s.length() - 1))) {
+            s.delete(s.length() - 1, s.length());
+        }
     }
 
     private static void showEditDialog(
@@ -732,8 +993,12 @@ public final class VortexGramShareMenu {
         final Palette pal
     ) {
         try {
-            final String originalText = extractOriginalShareText(shareAlert);
-            final String initial = state.editedText != null ? state.editedText : originalText;
+            final OriginalShareContent original = extractOriginalShareContent(shareAlert);
+            final String originalText = original.text;
+            final String initialText = state.editedText != null ? state.editedText : originalText;
+            final ArrayList<HiddenLink> initialLinks = state.editedText != null
+                ? state.editedHiddenLinks
+                : original.hiddenLinks;
             final boolean hasMedia = hasRealMediaInShareAlert(shareAlert);
             final int maxLimit = hasMedia ? 1024 : 4096;
 
@@ -779,10 +1044,12 @@ public final class VortexGramShareMenu {
             lpHdr.bottomMargin = dp(ctx, 12);
             root.addView(headerRow, lpHdr);
 
-            // Multi-line text editor
+            // Multi-line text editor with highlighted links & hidden TextUrl entities
             final EditText editText = new EditText(ctx);
-            editText.setText(initial);
-            editText.setSelection(initial.length());
+            editText.setLinkTextColor(pal.accent);
+            SpannableStringBuilder initialSsb = buildHighlightedSpannable(initialText, initialLinks, pal.accent);
+            editText.setText(initialSsb, TextView.BufferType.EDITABLE);
+            editText.setSelection(editText.getText().length());
             editText.setHint(VortexGramLocales.t(ctx, "share_edit_hint"));
             editText.setHintTextColor(pal.textMuted);
             editText.setTextColor(pal.textPrimary);
@@ -821,9 +1088,9 @@ public final class VortexGramShareMenu {
                 @Override
                 public void onClick(View v) {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                    String updated = stripLastNonEmptyLine(editText.getText().toString());
-                    editText.setText(updated);
-                    editText.setSelection(updated.length());
+                    Editable ed = editText.getText();
+                    stripLastNonEmptyLineInPlace(ed);
+                    editText.setSelection(ed.length());
                 }
             });
             quickRow.addView(stripTailChip);
@@ -833,9 +1100,9 @@ public final class VortexGramShareMenu {
                 @Override
                 public void onClick(View v) {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                    String updated = stripLinksAndMentions(editText.getText().toString());
-                    editText.setText(updated);
-                    editText.setSelection(updated.length());
+                    Editable ed = editText.getText();
+                    stripLinksAndMentionsInPlace(ed);
+                    editText.setSelection(ed.length());
                 }
             });
             quickRow.addView(stripLinksChip);
@@ -855,8 +1122,11 @@ public final class VortexGramShareMenu {
                 @Override
                 public void onClick(View v) {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                    editText.setText(originalText);
-                    editText.setSelection(originalText.length());
+                    SpannableStringBuilder restored = buildHighlightedSpannable(
+                        originalText, original.hiddenLinks, pal.accent
+                    );
+                    editText.setText(restored, TextView.BufferType.EDITABLE);
+                    editText.setSelection(editText.getText().length());
                 }
             });
             quickRow.addView(restoreChip);
@@ -887,12 +1157,21 @@ public final class VortexGramShareMenu {
             };
             updateUiState.run();
 
+            final boolean[] updatingSpans = new boolean[]{false};
             editText.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                     updateUiState.run();
                 }
-                @Override public void afterTextChanged(Editable s) {}
+                @Override public void afterTextChanged(Editable s) {
+                    if (updatingSpans[0]) return;
+                    updatingSpans[0] = true;
+                    try {
+                        applyLivePlainLinkHighlights(s, pal.accent);
+                    } finally {
+                        updatingSpans[0] = false;
+                    }
+                }
             });
 
             // Bottom action bar
@@ -906,6 +1185,7 @@ public final class VortexGramShareMenu {
                     @Override
                     public void onClick(View v) {
                         state.editedText = null;
+                        state.editedHiddenLinks = null;
                         styleToggleChip(editChip, false, pal);
                         dialog.dismiss();
                     }
@@ -928,13 +1208,19 @@ public final class VortexGramShareMenu {
             applyBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    state.editedText = editText.getText().toString();
+                    Editable ed = editText.getText();
+                    state.editedText = ed != null ? ed.toString() : "";
+                    state.editedHiddenLinks = collectHiddenLinks(ed);
                     state.includeAuthor = false;
                     state.includeCaption = true;
                     styleToggleChip(authorChip, false, pal);
                     styleToggleChip(captionChip, true, pal);
                     styleToggleChip(editChip, true, pal);
-                    VortexGramLogManager.d(ctx, "ExtendedShareMenu: editedText len=" + state.editedText.length());
+                    VortexGramLogManager.d(
+                        ctx,
+                        "ExtendedShareMenu: editedText len=" + state.editedText.length()
+                            + " hiddenLinks=" + state.editedHiddenLinks.size()
+                    );
                     dialog.dismiss();
                 }
             });
