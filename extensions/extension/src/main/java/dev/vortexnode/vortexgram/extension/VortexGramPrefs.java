@@ -65,6 +65,8 @@ public final class VortexGramPrefs {
     public static final String KEY_CONFIRM_SEND_PHOTO = "vg_confirm_send_photo";
     public static final String KEY_QUICK_SHARE_BUTTON = "vg_quick_share_button";
     public static final String KEY_EXTENDED_SHARE_MENU = "vg_extended_share_menu";
+    public static final String KEY_COLLAPSE_LONG_POSTS = "vg_collapse_long_posts";
+    public static final String KEY_COLLAPSE_LONG_POSTS_LINES = "vg_collapse_long_posts_lines";
     public static final String KEY_SHARE_AS_LIST = "vg_share_as_list";
     private static final String KEY_DELETED_MESSAGES_STORE = "vg_deleted_messages_v1";
     public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
@@ -113,6 +115,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_SEND_CONFIRM = "feat_send_confirm_034";
     public static final String FEATURE_QUICK_SHARE = "feat_quick_share_035";
     public static final String FEATURE_EXTENDED_SHARE = "feat_extended_share_036";
+    public static final String FEATURE_COLLAPSE_LONG_POSTS = "feat_collapse_long_posts_042";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -146,7 +149,8 @@ public final class VortexGramPrefs {
         FEATURE_CLEANUP_PACK,
         FEATURE_SEND_CONFIRM,
         FEATURE_QUICK_SHARE,
-        FEATURE_EXTENDED_SHARE
+        FEATURE_EXTENDED_SHARE,
+        FEATURE_COLLAPSE_LONG_POSTS
     };
 
     private static volatile Context appContext;
@@ -778,5 +782,29 @@ public final class VortexGramPrefs {
     public static void setShareAsList(Context ctx, boolean asList) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_SHARE_AS_LIST, asList).apply();
+    }
+
+    public static boolean isCollapseLongPostsEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_COLLAPSE_LONG_POSTS, false);
+    }
+
+    public static void setCollapseLongPostsEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_COLLAPSE_LONG_POSTS, enabled).apply();
+    }
+
+    public static int getCollapseLongPostsLines(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = p != null ? p.getInt(KEY_COLLAPSE_LONG_POSTS_LINES, 12) : 12;
+        if (v < 5) return 5;
+        if (v > 30) return 30;
+        return v;
+    }
+
+    public static void setCollapseLongPostsLines(Context ctx, int lines) {
+        int clamped = Math.max(5, Math.min(30, lines));
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_COLLAPSE_LONG_POSTS_LINES, clamped).apply();
     }
 }

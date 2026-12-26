@@ -273,7 +273,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Список пока пуст.\nВыделите нужный канал или чат в списке, нажмите ⋮ и выберите «Автозагрузка фото и видео».",
                     "autodownload_whitelist_clear_all", "Очистить весь список",
                     "autodownload_whitelist_removed", "Удалено из белого списка",
-                    "btn_clear", "Очистить"
+                    "btn_clear", "Очистить",
+        "collapse_long_posts", "Сворачивать длинные посты",
+        "collapse_long_posts_sub", "Скрывать длинный текст и подписи за градиентом с кнопкой «Показать полностью»",
+        "collapse_long_posts_lines", "Порог строк для сворачивания",
+        "collapse_long_posts_lines_unit", "строк",
+        "long_post_show_more", "Показать полностью",
+        "long_post_collapse", "Свернуть"
                 );
             case "uk":
                 return putAll(
@@ -484,7 +490,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Список поки порожній.\nВиділіть потрібний канал або чат, натисніть ⋮ і виберіть «Автозавантаження фото й відео».",
                     "autodownload_whitelist_clear_all", "Очистити весь список",
                     "autodownload_whitelist_removed", "Видалено з білого списку",
-                    "btn_clear", "Очистити"
+                    "btn_clear", "Очистити",
+        "collapse_long_posts", "Згортати довгі дописи",
+        "collapse_long_posts_sub", "Приховувати довгий текст і підписи за градієнтом із кнопкою «Показати повністю»",
+        "collapse_long_posts_lines", "Поріг рядків для згортання",
+        "collapse_long_posts_lines_unit", "рядків",
+        "long_post_show_more", "Показати повністю",
+        "long_post_collapse", "Згорнути"
                 );
             case "es":
                 return putAll(
@@ -695,7 +707,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "La lista está vacía.\nSelecciona un canal o chat, toca ⋮ y elige «Descarga automática de fotos y videos».",
                     "autodownload_whitelist_clear_all", "Vaciar toda la lista",
                     "autodownload_whitelist_removed", "Eliminado de la lista blanca",
-                    "btn_clear", "Borrar"
+                    "btn_clear", "Borrar",
+        "collapse_long_posts", "Contraer publicaciones largas",
+        "collapse_long_posts_sub", "Ocultar texto y pies largos con un degradado y el botón «Mostrar más»",
+        "collapse_long_posts_lines", "Límite de líneas al contraer",
+        "collapse_long_posts_lines_unit", "líneas",
+        "long_post_show_more", "Mostrar más",
+        "long_post_collapse", "Contraer"
                 );
             case "pt":
                 return putAll(
@@ -906,7 +924,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "A lista está vazia.\nSelecione um canal ou chat, toque em ⋮ e escolha \"Baixar fotos e vídeos automaticamente\".",
                     "autodownload_whitelist_clear_all", "Limpar toda a lista",
                     "autodownload_whitelist_removed", "Removido da lista branca",
-                    "btn_clear", "Limpar"
+                    "btn_clear", "Limpar",
+        "collapse_long_posts", "Recolher posts longos",
+        "collapse_long_posts_sub", "Ocultar textos e legendas longas com degradê e botão «Mostrar mais»",
+        "collapse_long_posts_lines", "Limite de linhas ao recolher",
+        "collapse_long_posts_lines_unit", "linhas",
+        "long_post_show_more", "Mostrar mais",
+        "long_post_collapse", "Recolher"
                 );
             case "de":
                 return putAll(
@@ -1117,7 +1141,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Die Liste ist noch leer.\nWähle einen Kanal oder Chat, tippe auf ⋮ und wähle „Fotos & Videos automatisch laden“.",
                     "autodownload_whitelist_clear_all", "Gesamte Liste leeren",
                     "autodownload_whitelist_removed", "Aus der Liste entfernt",
-                    "btn_clear", "Leeren"
+                    "btn_clear", "Leeren",
+        "collapse_long_posts", "Lange Beiträge einklappen",
+        "collapse_long_posts_sub", "Langen Text und Bildunterschriften mit Verlauf und «Mehr anzeigen» kürzen",
+        "collapse_long_posts_lines", "Zeilenlimit beim Einklappen",
+        "collapse_long_posts_lines_unit", "Zeilen",
+        "long_post_show_more", "Mehr anzeigen",
+        "long_post_collapse", "Einklappen"
                 );
             case "fr":
                 return putAll(
@@ -1328,7 +1358,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "La liste est vide.\nSélectionnez un canal ou un chat, touchez ⋮ puis « Téléchargement auto photos et vidéos ».",
                     "autodownload_whitelist_clear_all", "Vider toute la liste",
                     "autodownload_whitelist_removed", "Retiré de la liste blanche",
-                    "btn_clear", "Effacer"
+                    "btn_clear", "Effacer",
+        "collapse_long_posts", "Réduire les longs messages",
+        "collapse_long_posts_sub", "Masquer les textes et légendes longs avec un dégradé et le bouton «Afficher plus»",
+        "collapse_long_posts_lines", "Seuil de lignes à réduire",
+        "collapse_long_posts_lines_unit", "lignes",
+        "long_post_show_more", "Afficher plus",
+        "long_post_collapse", "Réduire"
                 );
             case "it":
                 return putAll(
@@ -1539,7 +1575,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "La lista è vuota.\nSeleziona un canale o una chat, tocca ⋮ e scegli «Download automatico foto e video».",
                     "autodownload_whitelist_clear_all", "Svuota tutta la lista",
                     "autodownload_whitelist_removed", "Rimosso dalla lista bianca",
-                    "btn_clear", "Svuota"
+                    "btn_clear", "Svuota",
+        "collapse_long_posts", "Comprimi post lunghi",
+        "collapse_long_posts_sub", "Nascondi testi e didascalie lunghi con sfumatura e pulsante «Mostra tutto»",
+        "collapse_long_posts_lines", "Soglia righe da comprimere",
+        "collapse_long_posts_lines_unit", "righe",
+        "long_post_show_more", "Mostra tutto",
+        "long_post_collapse", "Comprimi"
                 );
             case "pl":
                 return putAll(
@@ -1750,7 +1792,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Lista jest pusta.\nZaznacz kanał lub czat, stuknij ⋮ i wybierz „Automatyczne pobieranie zdjęć i wideo”.",
                     "autodownload_whitelist_clear_all", "Wyczyść całą listę",
                     "autodownload_whitelist_removed", "Usunięto z białej listy",
-                    "btn_clear", "Wyczyść"
+                    "btn_clear", "Wyczyść",
+        "collapse_long_posts", "Zwijaj długie posty",
+        "collapse_long_posts_sub", "Ukrywaj długi tekst i podpisy za gradientem z przyciskiem «Pokaż więcej»",
+        "collapse_long_posts_lines", "Próg wierszy do zwinięcia",
+        "collapse_long_posts_lines_unit", "wierszy",
+        "long_post_show_more", "Pokaż więcej",
+        "long_post_collapse", "Zwiń"
                 );
             case "tr":
                 return putAll(
@@ -1961,7 +2009,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Liste henüz boş.\nBir kanal veya sohbet seçin, ⋮ dokunun ve \"Fotoğraf ve videoları otomatik indir\" seçin.",
                     "autodownload_whitelist_clear_all", "Tüm listeyi temizle",
                     "autodownload_whitelist_removed", "Beyaz listeden kaldırıldı",
-                    "btn_clear", "Temizle"
+                    "btn_clear", "Temizle",
+        "collapse_long_posts", "Uzun gönderileri daralt",
+        "collapse_long_posts_sub", "Uzun metin ve açıklamaları geçiş efekti ve «Devamını göster» düğmesiyle gizle",
+        "collapse_long_posts_lines", "Daraltma satır eşiği",
+        "collapse_long_posts_lines_unit", "satır",
+        "long_post_show_more", "Devamını göster",
+        "long_post_collapse", "Daralt"
                 );
             case "ar":
                 return putAll(
@@ -2172,7 +2226,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "القائمة فارغة حاليا.\nحدد قناة أو محادثة، اضغط ⋮ واختر «تنزيل الصور والفيديو تلقائيا».",
                     "autodownload_whitelist_clear_all", "مسح القائمة بالكامل",
                     "autodownload_whitelist_removed", "تمت الإزالة من القائمة البيضاء",
-                    "btn_clear", "مسح"
+                    "btn_clear", "مسح",
+        "collapse_long_posts", "طي المنشورات الطويلة",
+        "collapse_long_posts_sub", "إخفاء النصوص والتعليقات الطويلة بتدرج سلس وزر «عرض المزيد»",
+        "collapse_long_posts_lines", "حد الأسطر للطي",
+        "collapse_long_posts_lines_unit", "سطر",
+        "long_post_show_more", "عرض المزيد",
+        "long_post_collapse", "طي"
                 );
             case "fa":
                 return putAll(
@@ -2383,7 +2443,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "فهرست هنوز خالی است.\nکانال یا گفتگویی را انتخاب کنید، ⋮ را بزنید و «دانلود خودکار عکس و ویدیو» را انتخاب کنید.",
                     "autodownload_whitelist_clear_all", "پاک کردن کل فهرست",
                     "autodownload_whitelist_removed", "از فهرست سفید حذف شد",
-                    "btn_clear", "پاک کردن"
+                    "btn_clear", "پاک کردن",
+        "collapse_long_posts", "جمع کردن پست‌های طولانی",
+        "collapse_long_posts_sub", "پنهان کردن متن و کپشن‌های طولانی با محوشدگی نرم و دکمه «نمایش کامل»",
+        "collapse_long_posts_lines", "آستانه خطوط برای جمع کردن",
+        "collapse_long_posts_lines_unit", "خط",
+        "long_post_show_more", "نمایش کامل",
+        "long_post_collapse", "جمع کردن"
                 );
             case "hi":
                 return putAll(
@@ -2594,7 +2660,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "सूची अभी खाली है।\nकोई चैनल या चैट चुनें, ⋮ टैप करें और \"फ़ोटो और वीडियो ऑटो-डाउनलोड\" चुनें।",
                     "autodownload_whitelist_clear_all", "पूरी सूची साफ़ करें",
                     "autodownload_whitelist_removed", "व्हाइटलिस्ट से हटाया गया",
-                    "btn_clear", "साफ़ करें"
+                    "btn_clear", "साफ़ करें",
+        "collapse_long_posts", "लंबे पोस्ट समेटें",
+        "collapse_long_posts_sub", "लंबे टेक्स्ट और कैप्शन को ग्रेडिएंट और «पूरा देखें» बटन के साथ छोटा करें",
+        "collapse_long_posts_lines", "समेटने की पंक्ति सीमा",
+        "collapse_long_posts_lines_unit", "पंक्तियाँ",
+        "long_post_show_more", "पूरा देखें",
+        "long_post_collapse", "समेटें"
                 );
             case "zh":
                 return putAll(
@@ -2805,7 +2877,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "列表为空。\n长按选中频道或聊天，点击 ⋮ 并选择“自动下载照片和视频”。",
                     "autodownload_whitelist_clear_all", "清空整个列表",
                     "autodownload_whitelist_removed", "已从白名单移除",
-                    "btn_clear", "清空"
+                    "btn_clear", "清空",
+        "collapse_long_posts", "折叠长帖子",
+        "collapse_long_posts_sub", "使用平滑渐变和「展开全文」按钮收起较长的消息和媒体说明",
+        "collapse_long_posts_lines", "折叠行数阈值",
+        "collapse_long_posts_lines_unit", "行",
+        "long_post_show_more", "展开全文",
+        "long_post_collapse", "收起"
                 );
             case "ja":
                 return putAll(
@@ -3016,7 +3094,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "リストは空です。\nチャンネルまたはチャットを選択し、⋮ から「写真と動画を自動ダウンロード」を選んでください。",
                     "autodownload_whitelist_clear_all", "リストをすべてクリア",
                     "autodownload_whitelist_removed", "ホワイトリストから削除しました",
-                    "btn_clear", "クリア"
+                    "btn_clear", "クリア",
+        "collapse_long_posts", "長い投稿を折りたたむ",
+        "collapse_long_posts_sub", "長い本文やキャプションをグラデーションと「すべて表示」ボタンで省略",
+        "collapse_long_posts_lines", "折りたたむ行数のしきい値",
+        "collapse_long_posts_lines_unit", "行",
+        "long_post_show_more", "すべて表示",
+        "long_post_collapse", "折りたたむ"
                 );
             case "ko":
                 return putAll(
@@ -3227,7 +3311,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "목록이 비어 있습니다.\n채널이나 채팅을 선택하고 ⋮ 를 눌러 \"사진 및 동영상 자동 다운로드\"를 선택하세요.",
                     "autodownload_whitelist_clear_all", "전체 목록 지우기",
                     "autodownload_whitelist_removed", "화이트리스트에서 제거됨",
-                    "btn_clear", "지우기"
+                    "btn_clear", "지우기",
+        "collapse_long_posts", "긴 게시물 접기",
+        "collapse_long_posts_sub", "긴 본문과 캡션을 부드러운 그라데이션과 «더 보기» 버튼으로 접기",
+        "collapse_long_posts_lines", "접기 기준 줄 수",
+        "collapse_long_posts_lines_unit", "줄",
+        "long_post_show_more", "더 보기",
+        "long_post_collapse", "접기"
                 );
             case "id":
                 return putAll(
@@ -3438,7 +3528,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Daftar masih kosong.\nPilih saluran atau obrolan, ketuk ⋮ lalu pilih \"Unduh otomatis foto & video\".",
                     "autodownload_whitelist_clear_all", "Hapus seluruh daftar",
                     "autodownload_whitelist_removed", "Dihapus dari daftar putih",
-                    "btn_clear", "Hapus"
+                    "btn_clear", "Hapus",
+        "collapse_long_posts", "Ciutkan postingan panjang",
+        "collapse_long_posts_sub", "Sembunyikan teks dan keterangan panjang dengan gradasi dan tombol «Tampilkan semua»",
+        "collapse_long_posts_lines", "Batas baris saat diciutkan",
+        "collapse_long_posts_lines_unit", "baris",
+        "long_post_show_more", "Tampilkan semua",
+        "long_post_collapse", "Ciutkan"
                 );
             case "vi":
                 return putAll(
@@ -3649,7 +3745,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Danh sách đang trống.\nChọn kênh hoặc đoạn chat, chạm ⋮ và chọn \"Tự động tải ảnh và video\".",
                     "autodownload_whitelist_clear_all", "Xóa toàn bộ danh sách",
                     "autodownload_whitelist_removed", "Đã xóa khỏi danh sách trắng",
-                    "btn_clear", "Xóa"
+                    "btn_clear", "Xóa",
+        "collapse_long_posts", "Thu gọn bài viết dài",
+        "collapse_long_posts_sub", "Ẩn văn bản và chú thích dài bằng hiệu ứng mờ dần cùng nút «Xem thêm»",
+        "collapse_long_posts_lines", "Ngưỡng số dòng thu gọn",
+        "collapse_long_posts_lines_unit", "dòng",
+        "long_post_show_more", "Xem thêm",
+        "long_post_collapse", "Thu gọn"
                 );
             case "nl":
                 return putAll(
@@ -3860,7 +3962,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "De lijst is nog leeg.\nSelecteer een kanaal of chat, tik op ⋮ en kies \"Foto's en video's automatisch downloaden\".",
                     "autodownload_whitelist_clear_all", "Hele lijst wissen",
                     "autodownload_whitelist_removed", "Verwijderd uit witte lijst",
-                    "btn_clear", "Wissen"
+                    "btn_clear", "Wissen",
+        "collapse_long_posts", "Lange berichten inklappen",
+        "collapse_long_posts_sub", "Verberg lange tekst en bijschriften met een vloeiend verloop en de knop «Meer tonen»",
+        "collapse_long_posts_lines", "Regellimiet voor inklappen",
+        "collapse_long_posts_lines_unit", "regels",
+        "long_post_show_more", "Meer tonen",
+        "long_post_collapse", "Inklappen"
                 );
             case "sw":
                 return putAll(
@@ -4071,7 +4179,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "Orodha bado ni tupu.\nChagua kituo au gumzo, gusa ⋮ kisha chagua \"Pakua picha na video kiotomatiki\".",
                     "autodownload_whitelist_clear_all", "Futa orodha yote",
                     "autodownload_whitelist_removed", "Imeondolewa kwenye orodha",
-                    "btn_clear", "Futa"
+                    "btn_clear", "Futa",
+        "collapse_long_posts", "Kunja machapisho marefu",
+        "collapse_long_posts_sub", "Ficha maandishi na maelezo marefu kwa mteremko laini na kitufe cha «Onyesha zaidi»",
+        "collapse_long_posts_lines", "Kikomo cha mistari ya kukunja",
+        "collapse_long_posts_lines_unit", "mistari",
+        "long_post_show_more", "Onyesha zaidi",
+        "long_post_collapse", "Kunja"
                 );
             case "en":
             default:
@@ -4283,7 +4397,13 @@ public final class VortexGramLocales {
                     "autodownload_whitelist_empty_hint", "The whitelist is empty.\nSelect a channel or chat, tap ⋮ and choose \"Auto-download photos & videos\".",
                     "autodownload_whitelist_clear_all", "Clear entire list",
                     "autodownload_whitelist_removed", "Removed from whitelist",
-                    "btn_clear", "Clear"
+                    "btn_clear", "Clear",
+        "collapse_long_posts", "Collapse long posts",
+        "collapse_long_posts_sub", "Fold long text and captions behind a smooth gradient with a Show more button",
+        "collapse_long_posts_lines", "Line threshold for collapsing",
+        "collapse_long_posts_lines_unit", "lines",
+        "long_post_show_more", "Show more",
+        "long_post_collapse", "Collapse"
                 );
         }
     }

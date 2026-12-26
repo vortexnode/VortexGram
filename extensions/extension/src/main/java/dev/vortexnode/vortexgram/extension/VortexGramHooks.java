@@ -1999,6 +1999,7 @@ public final class VortexGramHooks {
 
     public static boolean onQuickSaveTouch(View cell, MotionEvent ev) {
         if (cell == null || ev == null) return false;
+        if (VortexGramLongPosts.onTouchEvent(cell, ev)) return true;
         try {
             Context ctx = cell.getContext();
             if (ctx == null || !VortexGramPrefs.isQuickSaveButtonEnabled(ctx)) return false;

@@ -22,6 +22,7 @@ import org.w3c.dom.Element
 internal const val TARGET_PACKAGE = "org.telegram.messenger.web"
 internal const val TARGET_VERSION = "13.4.6"
 private const val HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramHooks;"
+private const val LONG_POSTS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramLongPosts;"
 private const val SETTINGS_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramSettingsActivity"
 private const val ABOUT_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramAboutActivity"
 
@@ -3701,6 +3702,285 @@ val vortexGramCorePatch = bytecodePatch(
             }?.addInstructions(
                 0,
                 "invoke-static {p1}, $HOOKS_CLASS->onPasskeyError(Ljava/lang/Object;)V",
+            )
+        }
+
+        // 40. Chats: Collapse long posts (text + media captions) with gradient fade & Show more / Collapse
+        run {
+            var ccDef: com.android.tools.smali.dexlib2.iface.ClassDef? = null
+            classDefForEach { cls ->
+                if (ccDef != null) return@classDefForEach
+                val hasGetMsg = cls.methods.any { it.name == "getMessageObject" && it.parameters.isEmpty() }
+                val hasGetCap = cls.methods.any { it.name == "getCaptionLayout" && it.parameters.isEmpty() }
+                if (hasGetMsg && hasGetCap) ccDef = cls
+            }
+            val cellDef = ccDef ?: return@run
+            val msgObjType = cellDef.methods.firstOrNull {
+                it.name == "getMessageObject" && it.parameters.isEmpty()
+            }?.returnType ?: return@run
+            val capBlocksType = cellDef.methods.firstOrNull {
+                it.name == "getCaptionLayout" && it.parameters.isEmpty()
+            }?.returnType ?: return@run
+
+            val capDef = classDefByOrNull(capBlocksType) ?: return@run
+            val capBlocksField = capDef.fields.firstOrNull { it.type == "Ljava/util/ArrayList;" }?.name ?: return@run
+
+            // Find TextLayoutBlocks.getHeight()I (0-arg) and getHeight(TransitionParams)I (1-arg)
+            val capHeight0 = capDef.methods.firstOrNull { m ->
+                m.parameters.isEmpty() && m.returnType == "I" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        ref != null && ref.definingClass == capBlocksType && ref.name == capBlocksField
+                    } == true
+            }
+            val capHeight1 = capDef.methods.firstOrNull { m ->
+                m.parameters.size == 1 && m.parameters[0].type.startsWith("L") && m.returnType == "I" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        ref != null && ref.definingClass == capBlocksType && ref.name == capBlocksField
+                    } == true
+            } ?: return@run
+            val transParamsType = capHeight1.parameters[0].type
+
+            // Extract TextLayoutBlock type and padTop / padBottom / height fields structurally
+            val cap1Insns = capHeight1.implementation?.instructions?.toList().orEmpty()
+            val blockType = cap1Insns.firstNotNullOfOrNull { insn ->
+                if (insn.opcode == Opcode.CHECK_CAST) {
+                    ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type
+                } else null
+            } ?: return@run
+
+            val blockIntGetsInC = cap1Insns.mapNotNull { insn ->
+                if (insn.opcode == Opcode.IGET) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == blockType && ref.type == "I") ref.name else null
+                } else null
+            }
+            val blockPadTop = blockIntGetsInC.firstOrNull() ?: ""
+            val blockPadBottom = blockIntGetsInC.lastOrNull() ?: ""
+
+            val blockHeight = capHeight0?.implementation?.instructions?.mapNotNull { insn ->
+                if (insn.opcode == Opcode.IGET) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == blockType && ref.type == "I" &&
+                        ref.name != blockPadTop && ref.name != blockPadBottom
+                    ) ref.name else null
+                } else null
+            }?.lastOrNull() ?: ""
+
+            val blockDef = classDefByOrNull(blockType)
+            val blockLayoutField = blockDef?.fields?.firstOrNull { it.type == "Landroid/text/StaticLayout;" }?.name ?: ""
+            val blockMsgField = blockDef?.fields?.firstOrNull { it.type == msgObjType }?.name ?: ""
+
+            // Locate MessageObject.textHeight(TransitionParams)I (X5) and textLayoutBlocks field (B2)
+            val msgDef = classDefByOrNull(msgObjType) ?: return@run
+            val msgHeightMethod = msgDef.methods.firstOrNull { m ->
+                m.parameters.size == 1 && m.parameters[0].type == transParamsType && m.returnType == "I" &&
+                    m.implementation?.instructions?.any { insn ->
+                        insn.opcode == Opcode.CHECK_CAST &&
+                            ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type == blockType
+                    } == true
+            } ?: return@run
+
+            val msgBlocksField = msgHeightMethod.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                if (insn.opcode == Opcode.IGET_OBJECT) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == msgObjType && ref.type == "Ljava/util/ArrayList;") ref.name else null
+                } else null
+            } ?: return@run
+
+            // 1. Hook MessageObject.textHeight(TransitionParams)I returns
+            val mutMsg = mutableClassDefBy(msgObjType)
+            mutMsg.methods.firstOrNull {
+                it.name == msgHeightMethod.name &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == transParamsType &&
+                    it.returnType == "I"
+            }?.let { m ->
+                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
+                for (idx in retIndices) {
+                    val reg = (insns[idx] as OneRegisterInstruction).registerA
+                    m.addInstructions(
+                        idx,
+                        """
+                        invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I
+                        move-result v$reg
+                        """.trimIndent(),
+                    )
+                }
+            }
+
+            // 2. Hook TextLayoutBlocks.getHeight()I and getHeight(TransitionParams)I returns
+            val mutCap = mutableClassDefBy(capBlocksType)
+            if (capHeight0 != null) {
+                mutCap.methods.firstOrNull {
+                    it.name == capHeight0.name && it.parameters.isEmpty() && it.returnType == "I"
+                }?.let { m ->
+                    val insns = m.implementation?.instructions?.toList().orEmpty()
+                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
+                    for (idx in retIndices) {
+                        val reg = (insns[idx] as OneRegisterInstruction).registerA
+                        m.addInstructions(
+                            idx,
+                            """
+                            invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustCaptionHeight(Ljava/lang/Object;I)I
+                            move-result v$reg
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+            mutCap.methods.firstOrNull {
+                it.name == capHeight1.name &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == transParamsType &&
+                    it.returnType == "I"
+            }?.let { m ->
+                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
+                for (idx in retIndices) {
+                    val reg = (insns[idx] as OneRegisterInstruction).registerA
+                    m.addInstructions(
+                        idx,
+                        """
+                        invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustCaptionHeight(Ljava/lang/Object;I)I
+                        move-result v$reg
+                        """.trimIndent(),
+                    )
+                }
+            }
+
+            // 3. Hook ChatMessageCell.drawMessageText(Canvas)V (f1) and drawCaptionLayout (Q0)
+            val mutCell = mutableClassDefBy(cellDef)
+            val drawTextM = mutCell.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Landroid/graphics/Canvas;" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.definingClass == msgObjType && ref.name == msgHeightMethod.name &&
+                            ref.parameterTypes.size == 1 && ref.parameterTypes[0] == transParamsType
+                    } == true
+            }
+            if (drawTextM != null) {
+                val insns = drawTextM.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                for (idx in retIndices) {
+                    drawTextM.addInstructions(
+                        idx,
+                        "invoke-static/range {p0 .. p1}, $LONG_POSTS_CLASS->afterDrawMessageText(Ljava/lang/Object;Landroid/graphics/Canvas;)V",
+                    )
+                }
+                drawTextM.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p1}, $LONG_POSTS_CLASS->beforeDrawMessageText(Ljava/lang/Object;Landroid/graphics/Canvas;)V",
+                )
+            }
+
+            val drawCapM = mutCell.methods.firstOrNull { m ->
+                m.parameters.size == 5 &&
+                    m.parameters[0].type == "Landroid/graphics/Canvas;" &&
+                    m.parameters[1].type == capBlocksType &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "Z" &&
+                    m.parameters[4].type == "F" &&
+                    m.returnType == "V"
+            }
+            if (drawCapM != null) {
+                val insns = drawCapM.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                for (idx in retIndices) {
+                    drawCapM.addInstructions(
+                        idx,
+                        "invoke-static/range {p0 .. p5}, $LONG_POSTS_CLASS->afterDrawCaption(Ljava/lang/Object;Landroid/graphics/Canvas;Ljava/lang/Object;ZZF)V",
+                    )
+                }
+                drawCapM.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p5}, $LONG_POSTS_CLASS->beforeDrawCaption(Ljava/lang/Object;Landroid/graphics/Canvas;Ljava/lang/Object;ZZF)V",
+                )
+            }
+
+            // 4. Resolve ChatMessageCell.delegate + didPressQuoteExpand(cell, true) and lastScreenHeight fallback
+            var delegateField = ""
+            var delegateExpandMethod = ""
+            for (m in cellDef.methods) {
+                if (m.parameters.size != 1 || m.parameters[0].type != "Landroid/view/MotionEvent;" || m.returnType != "Z") continue
+                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val hasHashSetAdd = insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ref != null && ref.definingClass == "Ljava/util/HashSet;" && ref.name == "add"
+                }
+                if (!hasHashSetAdd) continue
+                for (i in insns.indices) {
+                    if (insns[i].opcode == Opcode.INVOKE_INTERFACE) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (ref != null && ref.parameterTypes.size == 2 &&
+                            ref.parameterTypes[0] == cellDef.type && ref.parameterTypes[1] == "Z" &&
+                            ref.returnType == "V"
+                        ) {
+                            delegateExpandMethod = ref.name
+                            val delType = ref.definingClass
+                            for (k in i - 1 downTo maxOf(0, i - 10)) {
+                                if (insns[k].opcode == Opcode.IGET_OBJECT) {
+                                    val fref = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fref != null && fref.definingClass == cellDef.type && fref.type == delType) {
+                                        delegateField = fref.name
+                                        break
+                                    }
+                                }
+                            }
+                            if (delegateField.isNotEmpty()) break
+                        }
+                    }
+                }
+                if (delegateField.isNotEmpty()) break
+            }
+
+            var lastScreenHField = ""
+            cellDef.methods.firstOrNull {
+                it.name == "onMeasure" && it.parameters.size == 2 &&
+                    it.parameters[0].type == "I" && it.parameters[1].type == "I"
+            }?.implementation?.instructions?.toList()?.let { insns ->
+                for (i in insns.indices) {
+                    val ref = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == "Landroid/graphics/Point;" && ref.name == "y") {
+                        for (k in i - 1 downTo maxOf(0, i - 6)) {
+                            if (insns[k].opcode == Opcode.IGET) {
+                                val fref = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fref != null && fref.definingClass == cellDef.type && fref.type == "I") {
+                                    lastScreenHField = fref.name
+                                    break
+                                }
+                            }
+                        }
+                        break
+                    }
+                }
+            }
+
+            val packedLpBridge = listOf(
+                msgBlocksField,
+                capBlocksField,
+                blockLayoutField,
+                blockPadTop,
+                blockPadBottom,
+                blockHeight,
+                blockMsgField,
+                delegateField,
+                delegateExpandMethod,
+                lastScreenHField,
+            ).joinToString("|")
+
+            mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$packedLpBridge"
+                invoke-static {v0}, $LONG_POSTS_CLASS->registerBridge(Ljava/lang/String;)V
+                """.trimIndent(),
             )
         }
 

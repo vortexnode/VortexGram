@@ -458,6 +458,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QUICK_SHARE)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_EXTENDED_SHARE),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -783,6 +784,38 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "extended_share_menu=" + checked);
             }
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        final View collapseLinesDiv = VortexGramOneUi.createDivider(this);
+        final LinearLayout collapseLinesRow = VortexGramOneUi.createSliderRow(
+            this,
+            VortexGramLocales.t(this, "collapse_long_posts_lines"),
+            5, 30,
+            VortexGramPrefs.getCollapseLongPostsLines(this),
+            VortexGramLocales.t(this, "collapse_long_posts_lines_unit"),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS),
+            val -> {
+                VortexGramPrefs.setCollapseLongPostsLines(this, val);
+                VortexGramLogManager.i(this, "collapse_long_posts_lines=" + val);
+            }
+        );
+        boolean collapseOn = VortexGramPrefs.isCollapseLongPostsEnabled(this);
+        collapseLinesDiv.setVisibility(collapseOn ? View.VISIBLE : View.GONE);
+        collapseLinesRow.setVisibility(collapseOn ? View.VISIBLE : View.GONE);
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "collapse_long_posts"),
+            VortexGramLocales.t(this, "collapse_long_posts_sub"),
+            collapseOn,
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS),
+            checked -> {
+                VortexGramPrefs.setCollapseLongPostsEnabled(this, checked);
+                collapseLinesDiv.setVisibility(checked ? View.VISIBLE : View.GONE);
+                collapseLinesRow.setVisibility(checked ? View.VISIBLE : View.GONE);
+                VortexGramLogManager.i(this, "collapse_long_posts=" + checked);
+            }
+        ));
+        card.addView(collapseLinesDiv);
+        card.addView(collapseLinesRow);
         card.addView(VortexGramOneUi.createDivider(this));
         int scCount = VortexGramPrefs.getSendConfirmEnabledCount(this);
         String scSub = scCount > 0
@@ -1599,6 +1632,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_photo"), "confirm photo image picture send подтверждение фото картинка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
             { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts"), "collapse long posts read more show more fold lines сворачивать длинные посты показать полностью свернуть строки" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts_lines"), "collapse long posts threshold lines count порог строк сворачивание длинные посты" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },

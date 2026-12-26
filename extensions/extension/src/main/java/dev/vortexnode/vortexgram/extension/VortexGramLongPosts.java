@@ -1,0 +1,979 @@
+package dev.vortexnode.vortexgram.extension;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.view.MotionEvent;
+import android.view.SoundEffectConstants;
+import android.view.View;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/**
+ * Native-style collapsing of long posts (both text messages and media captions)
+ * with a configurable line threshold, smooth bubble-color fade gradient,
+ * and "Show more" / "Collapse" button.
+ */
+public final class VortexGramLongPosts {
+
+    private static final int MIN_EXTRA_LINES_TO_COLLAPSE = 2;
+
+    // Bridge field/method names populated by VortexGramCorePatch from structural fingerprints
+    private static volatile String msgBlocksFieldName;
+    private static volatile String captionBlocksFieldName;
+    private static volatile String blockLayoutFieldName;
+    private static volatile String blockPadTopFieldName;
+    private static volatile String blockPadBottomFieldName;
+    private static volatile String blockHeightFieldName;
+    private static volatile String blockMsgFieldName;
+    private static volatile String cellDelegateFieldName;
+    private static volatile String delegateExpandMethodName;
+    private static volatile String cellLastScreenHeightFieldName;
+
+    // Cached reflection handles
+    private static volatile Field cachedMsgBlocksField;
+    private static volatile Field cachedMsgOwnerField;
+    private static volatile Field cachedCaptionBlocksField;
+    private static volatile Field cachedBlockLayoutField;
+    private static volatile Field cachedBlockPadTopField;
+    private static volatile Field cachedBlockPadBottomField;
+    private static volatile Field cachedBlockHeightField;
+    private static volatile Field cachedBlockMsgField;
+    private static volatile Field cachedCellDelegateField;
+    private static volatile Field cachedCellLastScreenHeightField;
+    private static volatile Method cachedDelegateExpandMethod;
+
+    private static volatile Method cachedGetMessageObject;
+    private static volatile Method cachedGetCaptionLayout;
+    private static volatile Method cachedGetTextX;
+    private static volatile Method cachedGetTextY;
+    private static volatile Method cachedGetCaptionX;
+    private static volatile Method cachedGetCaptionY;
+    private static volatile Method cachedGetBgLeft;
+    private static volatile Method cachedGetBgRight;
+
+    // Expanded message state (LRU bounded to 500 entries)
+    private static final Map<String, Boolean> expandedPosts = new LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > 500;
+        }
+    };
+
+    private static final class CellButtons {
+        final RectF textBtnRect = new RectF();
+        String textPostKey;
+        boolean textActive;
+        boolean textPressed;
+
+        final RectF captionBtnRect = new RectF();
+        String captionPostKey;
+        boolean captionActive;
+        boolean captionPressed;
+    }
+
+    private static final WeakHashMap<View, CellButtons> cellButtonsMap = new WeakHashMap<>();
+
+    // UI-thread-only active Canvas save counts for nested-safe restore
+    private static int activeTextSaveCount = -1;
+    private static int activeCaptionSaveCount = -1;
+
+    // Reusable UI-thread drawing objects
+    private static final Paint gradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint buttonBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final TextPaint buttonTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint chevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Path chevronPath = new Path();
+    private static final RectF drawRect = new RectF();
+
+    private static volatile boolean loggedActive;
+
+    static {
+        buttonTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        chevronPaint.setStyle(Paint.Style.STROKE);
+        chevronPaint.setStrokeCap(Paint.Cap.ROUND);
+        chevronPaint.setStrokeJoin(Paint.Join.ROUND);
+    }
+
+    private VortexGramLongPosts() {}
+
+    /**
+     * Called once from ApplicationLoader.onCreate with pipe-separated structural names.
+     */
+    public static void registerBridge(String packed) {
+        if (packed == null || packed.isEmpty()) return;
+        String[] parts = packed.split("\\|", -1);
+        if (parts.length < 10) return;
+        msgBlocksFieldName = nonEmpty(parts[0]);
+        captionBlocksFieldName = nonEmpty(parts[1]);
+        blockLayoutFieldName = nonEmpty(parts[2]);
+        blockPadTopFieldName = nonEmpty(parts[3]);
+        blockPadBottomFieldName = nonEmpty(parts[4]);
+        blockHeightFieldName = nonEmpty(parts[5]);
+        blockMsgFieldName = nonEmpty(parts[6]);
+        cellDelegateFieldName = nonEmpty(parts[7]);
+        delegateExpandMethodName = nonEmpty(parts[8]);
+        cellLastScreenHeightFieldName = nonEmpty(parts[9]);
+    }
+
+    private static String nonEmpty(String s) {
+        return (s != null && !s.isEmpty()) ? s : null;
+    }
+
+    private static final class BlockMetrics {
+        int totalLines;
+        int collapsedHeight;
+        int fullHeight;
+        boolean shortLastLine;
+        boolean eligible;
+    }
+
+    /**
+     * Hook for MessageObject.textHeight(TransitionParams)I (X5).
+     */
+    public static int adjustMessageTextHeight(Object msgObj, int origHeight) {
+        if (msgObj == null || origHeight <= 0) return origHeight;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return origHeight;
+            ArrayList<?> blocks = getMessageBlocks(msgObj);
+            if (blocks == null || blocks.isEmpty()) return origHeight;
+            int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            BlockMetrics m = measureBlocks(blocks, threshold, density);
+            if (!m.eligible) return origHeight;
+
+            logOnce(ctx, threshold);
+            String key = buildPostKey(msgObj, false);
+            boolean expanded = isExpanded(key);
+            int reserve = computeButtonReservePx(density, m.shortLastLine);
+            if (expanded) {
+                return origHeight + reserve;
+            }
+            int collapsed = Math.min(origHeight, m.collapsedHeight);
+            return collapsed + reserve;
+        } catch (Throwable ignored) {
+            return origHeight;
+        }
+    }
+
+    /**
+     * Hook for TextLayoutBlocks.getHeight()I (b) and getHeight(TransitionParams)I (c).
+     */
+    public static int adjustCaptionHeight(Object captionLayout, int origHeight) {
+        if (captionLayout == null || origHeight <= 0) return origHeight;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return origHeight;
+            ArrayList<?> blocks = getCaptionBlocks(captionLayout);
+            if (blocks == null || blocks.isEmpty()) return origHeight;
+            Object msgObj = getBlockMessageObject(blocks.get(0));
+            if (msgObj == null) return origHeight;
+            int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            BlockMetrics m = measureBlocks(blocks, threshold, density);
+            if (!m.eligible) return origHeight;
+
+            logOnce(ctx, threshold);
+            String key = buildPostKey(msgObj, true);
+            boolean expanded = isExpanded(key);
+            int reserve = computeButtonReservePx(density, m.shortLastLine);
+            if (expanded) {
+                return origHeight + reserve;
+            }
+            int collapsed = Math.min(origHeight, m.collapsedHeight);
+            return collapsed + reserve;
+        } catch (Throwable ignored) {
+            return origHeight;
+        }
+    }
+
+    /**
+     * Hook at entry of ChatMessageCell.drawMessageText(Canvas) (f1).
+     */
+    public static void beforeDrawMessageText(Object cellObj, Canvas canvas) {
+        activeTextSaveCount = -1;
+        if (!(cellObj instanceof View) || canvas == null) return;
+        View cell = (View) cellObj;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) {
+                clearButtonState(cell, false);
+                return;
+            }
+            Object msgObj = callGetMessageObject(cell);
+            if (msgObj == null) {
+                clearButtonState(cell, false);
+                return;
+            }
+            ArrayList<?> blocks = getMessageBlocks(msgObj);
+            if (blocks == null || blocks.isEmpty()) {
+                clearButtonState(cell, false);
+                return;
+            }
+            int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            BlockMetrics m = measureBlocks(blocks, threshold, density);
+            if (!m.eligible) {
+                clearButtonState(cell, false);
+                return;
+            }
+            String key = buildPostKey(msgObj, false);
+            if (!isExpanded(key)) {
+                int textY = callGetInt(cell, "getTextY", 0);
+                int clipBottom = textY + m.collapsedHeight + Math.round(2f * density);
+                activeTextSaveCount = canvas.save();
+                canvas.clipRect(-10000, -10000, cell.getWidth() + 10000, clipBottom);
+            }
+        } catch (Throwable ignored) {
+            activeTextSaveCount = -1;
+        }
+    }
+
+    /**
+     * Hook right before return-void of ChatMessageCell.drawMessageText(Canvas) (f1).
+     */
+    public static void afterDrawMessageText(Object cellObj, Canvas canvas) {
+        int save = activeTextSaveCount;
+        activeTextSaveCount = -1;
+        try {
+            if (save >= 0 && canvas != null) {
+                canvas.restoreToCount(save);
+            }
+            if (!(cellObj instanceof View) || canvas == null) return;
+            View cell = (View) cellObj;
+            Context ctx = cell.getContext();
+            if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return;
+            Object msgObj = callGetMessageObject(cell);
+            if (msgObj == null) return;
+            ArrayList<?> blocks = getMessageBlocks(msgObj);
+            if (blocks == null || blocks.isEmpty()) return;
+            int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            BlockMetrics m = measureBlocks(blocks, threshold, density);
+            if (!m.eligible) return;
+
+            String key = buildPostKey(msgObj, false);
+            boolean expanded = isExpanded(key);
+            int textX = callGetInt(cell, "getTextX", 0);
+            int textY = callGetInt(cell, "getTextY", 0);
+            int visibleH = expanded ? m.fullHeight : m.collapsedHeight;
+            drawFadeAndButton(cell, ctx, canvas, msgObj, key, false, expanded, textX, textY, visibleH, 1.0f);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Hook at entry of ChatMessageCell.drawCaptionLayout(Canvas, TextLayoutBlocks, boolean, boolean, float) (Q0).
+     */
+    public static void beforeDrawCaption(Object cellObj, Canvas canvas, Object captionLayout, boolean p3, boolean p4, float alpha) {
+        activeCaptionSaveCount = -1;
+        if (!(cellObj instanceof View) || canvas == null || captionLayout == null) return;
+        View cell = (View) cellObj;
+        try {
+            Object currentCaption = callGetCaptionLayout(cell);
+            if (currentCaption != captionLayout) return;
+            Context ctx = cell.getContext();
+            if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) {
+                clearButtonState(cell, true);
+                return;
+            }
+            ArrayList<?> blocks = getCaptionBlocks(captionLayout);
+            if (blocks == null || blocks.isEmpty()) {
+                clearButtonState(cell, true);
+                return;
+            }
+            Object msgObj = getBlockMessageObject(blocks.get(0));
+            if (msgObj == null) msgObj = callGetMessageObject(cell);
+            if (msgObj == null) {
+                clearButtonState(cell, true);
+                return;
+            }
+            int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            BlockMetrics m = measureBlocks(blocks, threshold, density);
+            if (!m.eligible) {
+                clearButtonState(cell, true);
+                return;
+            }
+            String key = buildPostKey(msgObj, true);
+            if (!isExpanded(key)) {
+                int capY = Math.round(callGetFloat(cell, "getCaptionY", 0f));
+                int clipBottom = capY + m.collapsedHeight + Math.round(2f * density);
+                activeCaptionSaveCount = canvas.save();
+                canvas.clipRect(-10000, -10000, cell.getWidth() + 10000, clipBottom);
+            }
+        } catch (Throwable ignored) {
+            activeCaptionSaveCount = -1;
+        }
+    }
+
+    /**
+     * Hook right before return-void of ChatMessageCell.drawCaptionLayout(Canvas, TextLayoutBlocks, boolean, boolean, float) (Q0).
+     */
+    public static void afterDrawCaption(Object cellObj, Canvas canvas, Object captionLayout, boolean p3, boolean p4, float alpha) {
+        int save = activeCaptionSaveCount;
+        activeCaptionSaveCount = -1;
+        try {
+            if (save >= 0 && canvas != null) {
+                canvas.restoreToCount(save);
+            }
+            if (!(cellObj instanceof View) || canvas == null || captionLayout == null) return;
+            View cell = (View) cellObj;
+            Object currentCaption = callGetCaptionLayout(cell);
+            if (currentCaption != captionLayout) return;
+            Context ctx = cell.getContext();
+            if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return;
+            ArrayList<?> blocks = getCaptionBlocks(captionLayout);
+            if (blocks == null || blocks.isEmpty()) return;
+            Object msgObj = getBlockMessageObject(blocks.get(0));
+            if (msgObj == null) msgObj = callGetMessageObject(cell);
+            if (msgObj == null) return;
+            int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            BlockMetrics m = measureBlocks(blocks, threshold, density);
+            if (!m.eligible) return;
+
+            String key = buildPostKey(msgObj, true);
+            boolean expanded = isExpanded(key);
+            int capX = Math.round(callGetFloat(cell, "getCaptionX", 0f));
+            int capY = Math.round(callGetFloat(cell, "getCaptionY", 0f));
+            int visibleH = expanded ? m.fullHeight : m.collapsedHeight;
+            drawFadeAndButton(cell, ctx, canvas, msgObj, key, true, expanded, capX, capY, visibleH, alpha);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void drawFadeAndButton(
+        View cell,
+        Context ctx,
+        Canvas canvas,
+        Object msgObj,
+        String postKey,
+        boolean isCaption,
+        boolean expanded,
+        int contentX,
+        int contentY,
+        int visibleHeight,
+        float alpha
+    ) {
+        float density = ctx.getResources().getDisplayMetrics().density;
+        float clampedAlpha = Math.max(0f, Math.min(1f, alpha));
+        if (clampedAlpha <= 0.01f) return;
+
+        int bgLeft = callGetInt(cell, "getBackgroundDrawableLeft", 0);
+        int bgRight = callGetInt(cell, "getBackgroundDrawableRight", cell.getWidth());
+        if (bgRight <= bgLeft + Math.round(40f * density)) {
+            bgLeft = Math.max(0, contentX - Math.round(10f * density));
+            bgRight = Math.min(cell.getWidth(), bgLeft + Math.round(240f * density));
+        }
+
+        boolean isOut = isMessageOut(msgObj);
+        boolean dark = VortexGramHooks.isTelegramThemeDark(ctx);
+
+        // 1. Smooth 3-stop vertical gradient fade over bottom ~44dp of collapsed text
+        if (!expanded) {
+            int fallbackBubble = dark
+                ? (isOut ? 0xFF2B5278 : 0xFF182533)
+                : (isOut ? 0xFFEFFFDE : 0xFFFFFFFF);
+            int bubbleColor = VortexGramHooks.getTelegramThemeColor(
+                ctx, isOut ? "chat_outBubble" : "chat_inBubble", fallbackBubble
+            );
+            int rgb = bubbleColor & 0x00FFFFFF;
+            float fadeH = Math.min(44f * density, Math.max(24f * density, visibleHeight * 0.45f));
+            float gradBottom = contentY + visibleHeight + 2f * density;
+            float gradTop = gradBottom - fadeH;
+            float padX = 4f * density;
+            float gradLeft = bgLeft + padX;
+            float gradRight = bgRight - padX;
+            if (gradRight > gradLeft) {
+                int c0 = rgb;
+                int c1 = (Math.round(188 * clampedAlpha) << 24) | rgb;
+                int c2 = (Math.round(255 * clampedAlpha) << 24) | rgb;
+                gradientPaint.setShader(new LinearGradient(
+                    0f, gradTop, 0f, gradBottom,
+                    new int[]{c0, c1, c2},
+                    new float[]{0f, 0.58f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                canvas.drawRect(gradLeft, gradTop, gradRight, gradBottom, gradientPaint);
+                gradientPaint.setShader(null);
+            }
+        }
+
+        // 2. Native Telegram-style "Show more" / "Collapse" button
+        int accentFallback = dark ? 0xFF64B5F6 : 0xFF168ACD;
+        int accentColor = VortexGramHooks.getTelegramThemeColor(
+            ctx, isOut ? "chat_messageLinkOut" : "chat_messageLinkIn", accentFallback
+        );
+        int accentRgb = accentColor & 0x00FFFFFF;
+
+        float btnTop = contentY + visibleHeight + 4f * density;
+        float btnH = 28f * density;
+        float btnBottom = btnTop + btnH;
+        float horizInset = 10f * density;
+        float btnLeft = bgLeft + horizInset;
+        float btnRight = bgRight - horizInset;
+        if (btnRight <= btnLeft + 60f * density) {
+            btnLeft = bgLeft + 6f * density;
+            btnRight = bgRight - 6f * density;
+        }
+
+        CellButtons state = getOrCreateButtons(cell);
+        boolean pressed;
+        if (isCaption) {
+            state.captionBtnRect.set(btnLeft, btnTop, btnRight, btnBottom);
+            state.captionPostKey = postKey;
+            state.captionActive = true;
+            pressed = state.captionPressed;
+        } else {
+            state.textBtnRect.set(btnLeft, btnTop, btnRight, btnBottom);
+            state.textPostKey = postKey;
+            state.textActive = true;
+            pressed = state.textPressed;
+        }
+
+        int bgAlpha = Math.round((pressed ? 58 : 30) * clampedAlpha);
+        buttonBgPaint.setColor((bgAlpha << 24) | accentRgb);
+        drawRect.set(btnLeft, btnTop, btnRight, btnBottom);
+        float radius = 8f * density;
+        canvas.drawRoundRect(drawRect, radius, radius, buttonBgPaint);
+
+        String label = VortexGramLocales.t(ctx, expanded ? "long_post_collapse" : "long_post_show_more");
+        buttonTextPaint.setTextSize(13.5f * density);
+        buttonTextPaint.setColor((Math.round(255 * clampedAlpha) << 24) | accentRgb);
+
+        float textW = buttonTextPaint.measureText(label);
+        float gap = 5f * density;
+        float chevW = 9f * density;
+        float chevH = 5f * density;
+        float totalW = textW + gap + chevW;
+        float centerX = (btnLeft + btnRight) * 0.5f;
+        float startX = centerX - totalW * 0.5f;
+        if (startX < btnLeft + 8f * density) {
+            startX = btnLeft + 8f * density;
+        }
+
+        Paint.FontMetrics fm = buttonTextPaint.getFontMetrics();
+        float centerY = (btnTop + btnBottom) * 0.5f;
+        float baseline = centerY - (fm.ascent + fm.descent) * 0.5f;
+        canvas.drawText(label, startX, baseline, buttonTextPaint);
+
+        // Crisp vector chevron (down when collapsed, up when expanded)
+        float cx = startX + textW + gap + chevW * 0.5f;
+        float halfW = chevW * 0.5f;
+        float halfH = chevH * 0.5f;
+        chevronPaint.setStrokeWidth(1.75f * density);
+        chevronPaint.setColor((Math.round(255 * clampedAlpha) << 24) | accentRgb);
+        chevronPath.reset();
+        if (expanded) {
+            chevronPath.moveTo(cx - halfW, centerY + halfH * 0.85f);
+            chevronPath.lineTo(cx, centerY - halfH * 0.85f);
+            chevronPath.lineTo(cx + halfW, centerY + halfH * 0.85f);
+        } else {
+            chevronPath.moveTo(cx - halfW, centerY - halfH * 0.85f);
+            chevronPath.lineTo(cx, centerY + halfH * 0.85f);
+            chevronPath.lineTo(cx + halfW, centerY - halfH * 0.85f);
+        }
+        canvas.drawPath(chevronPath, chevronPaint);
+    }
+
+    /**
+     * Dispatched from ChatMessageCell.onTouchEvent(MotionEvent)Z.
+     */
+    public static boolean onTouchEvent(View cell, MotionEvent ev) {
+        if (cell == null || ev == null) return false;
+        CellButtons state = cellButtonsMap.get(cell);
+        if (state == null || (!state.textActive && !state.captionActive)) return false;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return false;
+            float slop = 8f * ctx.getResources().getDisplayMetrics().density;
+            float x = ev.getX();
+            float y = ev.getY();
+            int action = ev.getActionMasked();
+
+            if (state.textActive && handleSingleButtonTouch(cell, state, false, x, y, slop, action)) {
+                return true;
+            }
+            if (state.captionActive && handleSingleButtonTouch(cell, state, true, x, y, slop, action)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean handleSingleButtonTouch(
+        View cell,
+        CellButtons state,
+        boolean isCaption,
+        float x,
+        float y,
+        float slop,
+        int action
+    ) {
+        RectF rect = isCaption ? state.captionBtnRect : state.textBtnRect;
+        boolean pressed = isCaption ? state.captionPressed : state.textPressed;
+        String key = isCaption ? state.captionPostKey : state.textPostKey;
+        if (key == null) return false;
+
+        boolean inside = x >= (rect.left - slop) && x <= (rect.right + slop)
+            && y >= (rect.top - slop) && y <= (rect.bottom + slop);
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (inside) {
+                setPressed(state, isCaption, true);
+                cell.invalidate();
+                return true;
+            }
+            return false;
+        }
+        if (!pressed) return false;
+
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!inside) {
+                setPressed(state, isCaption, false);
+                cell.invalidate();
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_CANCEL) {
+            setPressed(state, isCaption, false);
+            cell.invalidate();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP) {
+            setPressed(state, isCaption, false);
+            cell.invalidate();
+            if (inside) {
+                toggleExpanded(key);
+                cell.playSoundEffect(SoundEffectConstants.CLICK);
+                triggerCellRelayout(cell);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static void setPressed(CellButtons state, boolean isCaption, boolean pressed) {
+        if (isCaption) {
+            state.captionPressed = pressed;
+        } else {
+            state.textPressed = pressed;
+        }
+    }
+
+    private static void triggerCellRelayout(View cell) {
+        // 1. Prefer Telegram's native quote-expand delegate callback for smooth RecyclerView animation
+        try {
+            if (cellDelegateFieldName != null && delegateExpandMethodName != null) {
+                Field df = cachedCellDelegateField;
+                if (df == null) {
+                    df = findField(cell.getClass(), cellDelegateFieldName);
+                    cachedCellDelegateField = df;
+                }
+                if (df != null) {
+                    Object delegate = df.get(cell);
+                    if (delegate != null) {
+                        Method m = cachedDelegateExpandMethod;
+                        if (m == null || !m.getDeclaringClass().isAssignableFrom(delegate.getClass())) {
+                            m = findDelegateExpandMethod(delegate.getClass(), cell.getClass());
+                            cachedDelegateExpandMethod = m;
+                        }
+                        if (m != null) {
+                            m.invoke(delegate, cell, Boolean.TRUE);
+                            return;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 2. Fallback: force ChatMessageCell.onMeasure to re-run setMessageContent (w3)
+        try {
+            if (cellLastScreenHeightFieldName != null) {
+                Field hf = cachedCellLastScreenHeightField;
+                if (hf == null) {
+                    hf = findField(cell.getClass(), cellLastScreenHeightFieldName);
+                    cachedCellLastScreenHeightField = hf;
+                }
+                if (hf != null) {
+                    hf.setInt(cell, -1);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        cell.requestLayout();
+        cell.invalidate();
+    }
+
+    private static Method findDelegateExpandMethod(Class<?> delegateCls, Class<?> cellCls) {
+        for (Method m : delegateCls.getMethods()) {
+            if (!m.getName().equals(delegateExpandMethodName)) continue;
+            Class<?>[] pts = m.getParameterTypes();
+            if (pts.length == 2 && pts[0].isAssignableFrom(cellCls) && pts[1] == boolean.class) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private static int computeButtonReservePx(float density, boolean shortLastLine) {
+        // Button is 28dp tall (at +4dp..+32dp). When Telegram places time on the same line
+        // as a short last line, reserve 50dp so time sits cleanly below the button.
+        return Math.round((shortLastLine ? 50f : 36f) * density);
+    }
+
+    private static BlockMetrics measureBlocks(ArrayList<?> blocks, int threshold, float density) {
+        BlockMetrics out = new BlockMetrics();
+        int lineCount = 0;
+        int collapsedH = 0;
+        int fullH = 0;
+        boolean reachedCutoff = false;
+        StaticLayout lastLayout = null;
+
+        int size = blocks.size();
+        for (int i = 0; i < size; i++) {
+            Object block = blocks.get(i);
+            if (block == null) continue;
+            StaticLayout sl = getBlockLayout(block);
+            int padTop = getBlockInt(block, true);
+            int padBottom = getBlockInt(block, false);
+            int bh = getBlockHeight(block, sl);
+            int blockTotal = padTop + bh + padBottom;
+            fullH += blockTotal;
+
+            if (sl == null) {
+                if (!reachedCutoff) collapsedH += blockTotal;
+                continue;
+            }
+            lastLayout = sl;
+            int slLines = sl.getLineCount();
+            if (!reachedCutoff) {
+                if (lineCount + slLines <= threshold) {
+                    collapsedH += blockTotal;
+                } else {
+                    int remain = threshold - lineCount;
+                    if (remain > 0) {
+                        int cutIdx = Math.min(slLines - 1, remain - 1);
+                        collapsedH += padTop + sl.getLineBottom(cutIdx);
+                    }
+                    reachedCutoff = true;
+                }
+            }
+            lineCount += slLines;
+        }
+
+        out.totalLines = lineCount;
+        out.collapsedHeight = collapsedH;
+        out.fullHeight = fullH;
+        out.eligible = lineCount > (threshold + MIN_EXTRA_LINES_TO_COLLAPSE) && collapsedH > 0;
+        if (lastLayout != null && lastLayout.getLineCount() > 0) {
+            int lastIdx = lastLayout.getLineCount() - 1;
+            float lastW = lastLayout.getLineWidth(lastIdx);
+            float availW = lastLayout.getWidth();
+            out.shortLastLine = availW > 0f && lastW < (availW - 96f * density);
+        }
+        return out;
+    }
+
+    private static String buildPostKey(Object msgObj, boolean isCaption) {
+        long dialogId = 0L;
+        int msgId = 0;
+        try {
+            Object owner = getMessageOwner(msgObj);
+            if (owner != null) {
+                Field idF = owner.getClass().getField("id");
+                msgId = idF.getInt(owner);
+                try {
+                    Field dF = owner.getClass().getField("dialog_id");
+                    dialogId = dF.getLong(owner);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (msgId == 0) {
+            msgId = System.identityHashCode(msgObj);
+        }
+        return dialogId + ":" + msgId + (isCaption ? ":c" : ":t");
+    }
+
+    private static boolean isMessageOut(Object msgObj) {
+        try {
+            Object owner = getMessageOwner(msgObj);
+            if (owner != null) {
+                Field outF = owner.getClass().getField("out");
+                return outF.getBoolean(owner);
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static synchronized boolean isExpanded(String key) {
+        Boolean v = expandedPosts.get(key);
+        return v != null && v;
+    }
+
+    private static synchronized void toggleExpanded(String key) {
+        Boolean v = expandedPosts.get(key);
+        if (v != null && v) {
+            expandedPosts.remove(key);
+        } else {
+            expandedPosts.put(key, Boolean.TRUE);
+        }
+    }
+
+    private static CellButtons getOrCreateButtons(View cell) {
+        CellButtons b = cellButtonsMap.get(cell);
+        if (b == null) {
+            b = new CellButtons();
+            cellButtonsMap.put(cell, b);
+        }
+        return b;
+    }
+
+    private static void clearButtonState(View cell, boolean isCaption) {
+        CellButtons b = cellButtonsMap.get(cell);
+        if (b == null) return;
+        if (isCaption) {
+            b.captionActive = false;
+            b.captionPressed = false;
+            b.captionPostKey = null;
+        } else {
+            b.textActive = false;
+            b.textPressed = false;
+            b.textPostKey = null;
+        }
+    }
+
+    private static ArrayList<?> getMessageBlocks(Object msgObj) {
+        if (msgBlocksFieldName == null) return null;
+        try {
+            Field f = cachedMsgBlocksField;
+            if (f == null) {
+                f = findField(msgObj.getClass(), msgBlocksFieldName);
+                cachedMsgBlocksField = f;
+            }
+            if (f == null) return null;
+            Object val = f.get(msgObj);
+            return (val instanceof ArrayList) ? (ArrayList<?>) val : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static ArrayList<?> getCaptionBlocks(Object captionLayout) {
+        if (captionBlocksFieldName == null) return null;
+        try {
+            Field f = cachedCaptionBlocksField;
+            if (f == null) {
+                f = findField(captionLayout.getClass(), captionBlocksFieldName);
+                cachedCaptionBlocksField = f;
+            }
+            if (f == null) return null;
+            Object val = f.get(captionLayout);
+            return (val instanceof ArrayList) ? (ArrayList<?>) val : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object getMessageOwner(Object msgObj) {
+        try {
+            Field f = cachedMsgOwnerField;
+            if (f == null) {
+                Class<?> c = msgObj.getClass();
+                while (c != null && c != Object.class) {
+                    for (Field cand : c.getDeclaredFields()) {
+                        if ("org.telegram.tgnet.TLRPC$Message".equals(cand.getType().getName())) {
+                            cand.setAccessible(true);
+                            f = cand;
+                            break;
+                        }
+                    }
+                    if (f != null) break;
+                    c = c.getSuperclass();
+                }
+                cachedMsgOwnerField = f;
+            }
+            return f != null ? f.get(msgObj) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static StaticLayout getBlockLayout(Object block) {
+        if (blockLayoutFieldName == null) return null;
+        try {
+            Field f = cachedBlockLayoutField;
+            if (f == null) {
+                f = findField(block.getClass(), blockLayoutFieldName);
+                cachedBlockLayoutField = f;
+            }
+            if (f == null) return null;
+            Object val = f.get(block);
+            return (val instanceof StaticLayout) ? (StaticLayout) val : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static int getBlockInt(Object block, boolean top) {
+        String name = top ? blockPadTopFieldName : blockPadBottomFieldName;
+        if (name == null) return 0;
+        try {
+            Field f = top ? cachedBlockPadTopField : cachedBlockPadBottomField;
+            if (f == null) {
+                f = findField(block.getClass(), name);
+                if (top) cachedBlockPadTopField = f; else cachedBlockPadBottomField = f;
+            }
+            return f != null ? f.getInt(block) : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static int getBlockHeight(Object block, StaticLayout sl) {
+        if (blockHeightFieldName != null) {
+            try {
+                Field f = cachedBlockHeightField;
+                if (f == null) {
+                    f = findField(block.getClass(), blockHeightFieldName);
+                    cachedBlockHeightField = f;
+                }
+                if (f != null) {
+                    int h = f.getInt(block);
+                    if (h > 0) return h;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return sl != null ? sl.getHeight() : 0;
+    }
+
+    private static Object getBlockMessageObject(Object block) {
+        if (block == null || blockMsgFieldName == null) return null;
+        try {
+            Field f = cachedBlockMsgField;
+            if (f == null) {
+                f = findField(block.getClass(), blockMsgFieldName);
+                cachedBlockMsgField = f;
+            }
+            return f != null ? f.get(block) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object callGetMessageObject(View cell) {
+        try {
+            Method m = cachedGetMessageObject;
+            if (m == null) {
+                m = cell.getClass().getMethod("getMessageObject");
+                cachedGetMessageObject = m;
+            }
+            return m.invoke(cell);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object callGetCaptionLayout(View cell) {
+        try {
+            Method m = cachedGetCaptionLayout;
+            if (m == null) {
+                m = cell.getClass().getMethod("getCaptionLayout");
+                cachedGetCaptionLayout = m;
+            }
+            return m.invoke(cell);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static int callGetInt(View cell, String name, int fallback) {
+        try {
+            Method m = null;
+            if ("getTextX".equals(name)) {
+                m = cachedGetTextX;
+                if (m == null) { m = cell.getClass().getMethod(name); cachedGetTextX = m; }
+            } else if ("getTextY".equals(name)) {
+                m = cachedGetTextY;
+                if (m == null) { m = cell.getClass().getMethod(name); cachedGetTextY = m; }
+            } else if ("getBackgroundDrawableLeft".equals(name)) {
+                m = cachedGetBgLeft;
+                if (m == null) { m = cell.getClass().getMethod(name); cachedGetBgLeft = m; }
+            } else if ("getBackgroundDrawableRight".equals(name)) {
+                m = cachedGetBgRight;
+                if (m == null) { m = cell.getClass().getMethod(name); cachedGetBgRight = m; }
+            }
+            if (m != null) {
+                Object r = m.invoke(cell);
+                if (r instanceof Integer) return (Integer) r;
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static float callGetFloat(View cell, String name, float fallback) {
+        try {
+            Method m = null;
+            if ("getCaptionX".equals(name)) {
+                m = cachedGetCaptionX;
+                if (m == null) { m = cell.getClass().getMethod(name); cachedGetCaptionX = m; }
+            } else if ("getCaptionY".equals(name)) {
+                m = cachedGetCaptionY;
+                if (m == null) { m = cell.getClass().getMethod(name); cachedGetCaptionY = m; }
+            }
+            if (m != null) {
+                Object r = m.invoke(cell);
+                if (r instanceof Float) return (Float) r;
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static Field findField(Class<?> cls, String name) {
+        Class<?> c = cls;
+        while (c != null && c != Object.class) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
+                c = c.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static void logOnce(Context ctx, int threshold) {
+        if (!loggedActive) {
+            loggedActive = true;
+            VortexGramLogManager.i(ctx, "Long posts collapse active (threshold=" + threshold + " lines)");
+        }
+    }
+}
