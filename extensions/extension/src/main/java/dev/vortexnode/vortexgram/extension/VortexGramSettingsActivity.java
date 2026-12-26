@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.text.TextUtils;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,6 +17,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -48,6 +50,7 @@ public class VortexGramSettingsActivity extends Activity {
     private LinearLayout restartBar;
     private boolean restartNeeded = false;
     private String currentPage = PAGE_HUB;
+    private boolean openedFromSearch = false;
     private OnBackInvokedCallback backCallback;
     private boolean backCallbackRegistered = false;
 
@@ -69,7 +72,10 @@ public class VortexGramSettingsActivity extends Activity {
     private void setupPredictiveBack() {
         if (Build.VERSION.SDK_INT >= 33) {
             backCallback = () -> {
-                if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
+                if (openedFromSearch && !PAGE_HUB.equals(currentPage)) {
+                    openedFromSearch = false;
+                    showPage(PAGE_HUB, true, true);
+                } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
                     showPage(PAGE_MEDIA, true, true);
                 } else if (PAGE_CLEANUP.equals(currentPage)) {
                     showPage(PAGE_PRIVACY, true, true);
@@ -303,8 +309,23 @@ public class VortexGramSettingsActivity extends Activity {
         }
     }
 
+    private void hideKeyboard() {
+        try {
+            if (searchEt != null) searchEt.clearFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            View focus = getCurrentFocus();
+            if (focus == null) focus = searchEt;
+            if (imm != null && focus != null) {
+                imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private void navigateBack() {
-        if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
+        if (openedFromSearch && !PAGE_HUB.equals(currentPage)) {
+            openedFromSearch = false;
+            showPage(PAGE_HUB, true, true);
+        } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_PRIVACY, true, true);
@@ -319,7 +340,10 @@ public class VortexGramSettingsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
+        if (openedFromSearch && !PAGE_HUB.equals(currentPage)) {
+            openedFromSearch = false;
+            showPage(PAGE_HUB, true, true);
+        } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_PRIVACY, true, true);
@@ -333,9 +357,18 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private void showPage(String page, boolean animate, boolean reverse) {
+        showPage(page, animate, reverse, null);
+    }
+
+    private void showPage(String page, boolean animate, boolean reverse, final String highlightTitle) {
         currentPage = page;
         updatePredictiveBackState();
         boolean isHub = PAGE_HUB.equals(page);
+        if (isHub) {
+            openedFromSearch = false;
+        } else {
+            hideKeyboard();
+        }
         searchEt.setVisibility(isHub ? View.VISIBLE : View.GONE);
 
         View content;
@@ -392,6 +425,88 @@ public class VortexGramSettingsActivity extends Activity {
                 break;
         }
         replaceHostView(content, animate, reverse);
+        if (highlightTitle != null && !highlightTitle.isEmpty() && content instanceof ScrollView) {
+            scrollToAndHighlightRow((ScrollView) content, highlightTitle);
+        }
+    }
+
+    private void scrollToAndHighlightRow(final ScrollView scroll, final String targetTitle) {
+        final String needle = targetTitle.trim();
+        if (needle.isEmpty()) return;
+        scroll.postDelayed(() -> {
+            try {
+                View targetRow = findSettingRowByTitle(scroll, needle);
+                if (targetRow == null) return;
+                int top = 0;
+                View cur = targetRow;
+                while (cur != null && cur != scroll) {
+                    top += cur.getTop();
+                    Object parent = cur.getParent();
+                    cur = (parent instanceof View) ? (View) parent : null;
+                }
+                int desiredY = Math.max(0, top - Math.max(0, (scroll.getHeight() - targetRow.getHeight()) / 3));
+                scroll.smoothScrollTo(0, desiredY);
+                final Drawable origBg = targetRow.getBackground();
+                int accent = VortexGramOneUi.getAccentColor(this);
+                int tint = (accent & 0x00FFFFFF) | 0x33000000;
+                GradientDrawable hl = new GradientDrawable();
+                hl.setColor(tint);
+                hl.setCornerRadius(VortexGramOneUi.dpf(this, 14f));
+                targetRow.setBackground(hl);
+                targetRow.postDelayed(() -> {
+                    try {
+                        targetRow.setBackground(origBg);
+                    } catch (Throwable ignored) {}
+                }, 1150L);
+            } catch (Throwable ignored) {}
+        }, 120L);
+    }
+
+    private View findSettingRowByTitle(View root, String needle) {
+        if (!(root instanceof ViewGroup)) return null;
+        ViewGroup vg = (ViewGroup) root;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View child = vg.getChildAt(i);
+            if (child instanceof TextView) {
+                CharSequence cs = ((TextView) child).getText();
+                if (cs != null) {
+                    String s = cs.toString().trim();
+                    if (s.equals(needle) || s.startsWith(needle)) {
+                        // Walk up to the direct row child inside the card container
+                        View row = child;
+                        while (row.getParent() instanceof View) {
+                            View p = (View) row.getParent();
+                            if (p instanceof LinearLayout && p.getBackground() != null
+                                    && ((LinearLayout) p).getOrientation() == LinearLayout.VERTICAL
+                                    && p.getParent() instanceof LinearLayout) {
+                                return row;
+                            }
+                            row = p;
+                        }
+                        return child;
+                    }
+                }
+            } else if (child instanceof ViewGroup) {
+                View found = findSettingRowByTitle(child, needle);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private String getSearchPageLabel(String page) {
+        if (PAGE_APPEARANCE.equals(page)) return VortexGramLocales.t(this, "sec_appearance");
+        if (PAGE_CHATS.equals(page)) return VortexGramLocales.t(this, "sec_chats");
+        if (PAGE_MEDIA.equals(page)) return VortexGramLocales.t(this, "sec_media");
+        if (PAGE_AUTODL_WHITELIST.equals(page)) return VortexGramLocales.t(this, "autodownload_whitelist");
+        if (PAGE_VIDEO_QUALITY.equals(page)) return VortexGramLocales.t(this, "default_video_quality");
+        if (PAGE_PRIVACY.equals(page)) return VortexGramLocales.t(this, "sec_privacy");
+        if (PAGE_CLEANUP.equals(page)) return VortexGramLocales.t(this, "page_cleanup");
+        if (PAGE_SEND_CONFIRM.equals(page)) return VortexGramLocales.t(this, "page_send_confirm");
+        if (PAGE_MESSAGE_MENU.equals(page)) return VortexGramLocales.t(this, "page_message_menu");
+        if (PAGE_UPDATES_LOGIN.equals(page)) return VortexGramLocales.t(this, "sec_updates_login");
+        if (PAGE_LOGS.equals(page)) return VortexGramLocales.t(this, "sec_logs");
+        return null;
     }
 
     private void replaceHostView(View next, boolean animate, boolean reverse) {
@@ -1874,12 +1989,12 @@ public class VortexGramSettingsActivity extends Activity {
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_repeat_no_quote"), "repeat without author quote без автора цитата повторить" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_reply_pm"), "reply private message pm dm group ответить в личку лс группа" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_bookmarks"), "bookmarks local save message jump закладки локальные сохранить" },
-                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_bookmarks_title"), "open bookmarks list открыть закладки список" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_bookmarks_open").replace("%d", Integer.toString(VortexGramMessageMenu.getBookmarksCount(this))), "open bookmarks list manager открыть закладки список менеджер" },
             };
             for (final String[] it : extMsgItems) {
                 if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
                     if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
-                    card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));
+                    card.addView(VortexGramOneUi.createActionRow(this, it[1], getSearchPageLabel(it[0]), false, v -> { hideKeyboard(); openedFromSearch = true; showPage(it[0], true, false, it[1]); }));
                     count++;
                 }
             }
@@ -1895,7 +2010,7 @@ public class VortexGramSettingsActivity extends Activity {
             for (final String[] it : restItems) {
                 if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
                     if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
-                    card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));
+                    card.addView(VortexGramOneUi.createActionRow(this, it[1], getSearchPageLabel(it[0]), false, v -> { hideKeyboard(); openedFromSearch = true; showPage(it[0], true, false, it[1]); }));
                     count++;
                 }
             }
@@ -1903,7 +2018,7 @@ public class VortexGramSettingsActivity extends Activity {
                 for (final String[] it : items) {
             if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
                 if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
-                card.addView(VortexGramOneUi.createActionRow(this, it[1], null, false, v -> showPage(it[0], true, false)));
+                card.addView(VortexGramOneUi.createActionRow(this, it[1], getSearchPageLabel(it[0]), false, v -> { hideKeyboard(); openedFromSearch = true; showPage(it[0], true, false, it[1]); }));
                 count++;
             }
         }

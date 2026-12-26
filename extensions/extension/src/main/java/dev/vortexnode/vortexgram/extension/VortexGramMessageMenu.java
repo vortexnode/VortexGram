@@ -3158,14 +3158,14 @@ public final class VortexGramMessageMenu {
             boolean fromSettings = callerActivity instanceof VortexGramSettingsActivity;
             int stackSize = resolveFragmentStackSize(hostFragment);
             boolean removeHost = fromSettings && stackSize > 1;
-            boolean switchedTab = false;
+            int switchedTabPos = -1;
             if (fromSettings && !removeHost) {
-                switchedTab = switchMainTabsToChats(hostFragment);
+                switchedTabPos = switchMainTabsToChats(hostFragment);
             }
             boolean ok = invokePresentFragment(hostFragment, targetChat, removeHost);
             VortexGramLogManager.d(ctx, "MessageMenu.bookmark: jump dialog=" + dialogId
                 + " msgId=" + msgId + " stack=" + stackSize
-                + " removeHost=" + removeHost + " tab0=" + switchedTab + " ok=" + ok);
+                + " removeHost=" + removeHost + " chatsTab=" + switchedTabPos + " ok=" + ok);
             if (ok && fromSettings) {
                 callerActivity.finish();
             } else if (!ok) {
@@ -3192,10 +3192,32 @@ public final class VortexGramMessageMenu {
         return 0;
     }
 
-    private static boolean switchMainTabsToChats(Object rootFragment) {
-        if (rootFragment == null) return false;
+    private static int switchMainTabsToChats(Object rootFragment) {
+        if (rootFragment == null) return -1;
+        int chatsPos = 0;
         boolean switched = false;
         try {
+            // In Telegram 13.4.6 MainTabsActivity, logical tab 0 (Chats) maps to position 1 when the News tab
+            // is enabled at position 0, or position 0 otherwise. Resolve via its unique (int) -> int mapper.
+            Method tabPosMapper = null;
+            int mapperCount = 0;
+            for (Method m : rootFragment.getClass().getDeclaredMethods()) {
+                if (Modifier.isStatic(m.getModifiers())) continue;
+                Class<?>[] pts = m.getParameterTypes();
+                if (m.getReturnType() == int.class && pts.length == 1 && pts[0] == int.class) {
+                    tabPosMapper = m;
+                    mapperCount++;
+                }
+            }
+            if (mapperCount == 1 && tabPosMapper != null) {
+                tabPosMapper.setAccessible(true);
+                Object mapped = tabPosMapper.invoke(rootFragment, 0);
+                if (mapped instanceof Number) {
+                    int p = ((Number) mapped).intValue();
+                    if (p >= 0 && p <= 3) chatsPos = p;
+                }
+            }
+
             Class<?> c = rootFragment.getClass();
             while (c != null && c != Object.class) {
                 for (Field f : c.getDeclaredFields()) {
@@ -3212,9 +3234,9 @@ public final class VortexGramMessageMenu {
                         if (vp != null) {
                             getPos.setAccessible(true);
                             Object cur = getPos.invoke(vp);
-                            if (!(cur instanceof Number) || ((Number) cur).intValue() != 0) {
+                            if (!(cur instanceof Number) || ((Number) cur).intValue() != chatsPos) {
                                 setPos.setAccessible(true);
-                                setPos.invoke(vp, 0);
+                                setPos.invoke(vp, chatsPos);
                             }
                             switched = true;
                             break;
@@ -3225,7 +3247,7 @@ public final class VortexGramMessageMenu {
                 c = c.getSuperclass();
             }
             if (switched) {
-                // Also sync bottom tab bar indicator if rootFragment declares a unique (int, boolean) -> void method
+                // Sync bottom tab bar indicator if rootFragment declares a unique (int, boolean) -> void method
                 Method tabBarMethod = null;
                 int count = 0;
                 for (Method m : rootFragment.getClass().getDeclaredMethods()) {
@@ -3239,11 +3261,11 @@ public final class VortexGramMessageMenu {
                 }
                 if (count == 1 && tabBarMethod != null) {
                     tabBarMethod.setAccessible(true);
-                    tabBarMethod.invoke(rootFragment, 0, Boolean.FALSE);
+                    tabBarMethod.invoke(rootFragment, chatsPos, Boolean.FALSE);
                 }
             }
         } catch (Throwable ignored) {}
-        return switched;
+        return switched ? chatsPos : -1;
     }
 
     private static boolean isServiceMessage(Object owner) {
