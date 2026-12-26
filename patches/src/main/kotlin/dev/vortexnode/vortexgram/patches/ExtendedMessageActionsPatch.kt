@@ -352,6 +352,145 @@ val extendedMessageActionsPatch = bytecodePatch(
                     m.parameters[5].type == "J"
             }?.name
 
+            // Resolve ChatActivity.scrollToMessageId(IIZIZI)V
+            val scrollToMsgMethodName = chatMut.methods.firstOrNull { m ->
+                (m.accessFlags and 0x408) == 0 &&
+                    m.returnType == "V" &&
+                    m.parameters.size == 6 &&
+                    m.parameters[0].type == "I" &&
+                    m.parameters[1].type == "I" &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "I" &&
+                    m.parameters[4].type == "Z" &&
+                    m.parameters[5].type == "I"
+            }?.name
+
+            // Hook ChatActivity.createView(Context)View for 3-dots header menu ("Bookmarks")
+            // and its ActionBarMenuOnItemClick handler class.
+            var headerItemFieldName: String? = null
+            var addSubItemMethodName: String? = null
+            var headerCreateHooked = false
+            var headerClickHooked = false
+            var headerClickClassType: String? = null
+
+            chatMut.methods.firstOrNull { m ->
+                m.name == "createView" &&
+                    m.parameters.size == 1 &&
+                    m.parameters[0].type == "Landroid/content/Context;" &&
+                    m.returnType == "Landroid/view/View;"
+            }?.let { cvMut ->
+                val cvImpl = cvMut.implementation
+                if (cvImpl != null) {
+                    val insns = cvImpl.instructions.toList()
+                    // 1) Find headerItem field & addSubItem(IILjava/lang/String;) via msg_clear (0x7f080569)
+                    // or fallback to first invoke-virtual (IILjava/lang/String;) on a ChatActivity field
+                    for (idx in insns.indices) {
+                        val insn = insns[idx]
+                        if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
+                            val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            if (mref != null &&
+                                mref.parameterTypes.size == 3 &&
+                                mref.parameterTypes[0] == "I" &&
+                                mref.parameterTypes[1] == "I" &&
+                                mref.parameterTypes[2] == "Ljava/lang/String;" &&
+                                mref.returnType.startsWith("L")
+                            ) {
+                                // Check backwards within 20 insns for iget-object on chatActivityType
+                                val targetObjReg = (insn as FiveRegisterInstruction).registerC
+                                for (k in idx - 1 downTo maxOf(0, idx - 25)) {
+                                    val prev = insns[k]
+                                    if (prev.opcode == Opcode.IGET_OBJECT) {
+                                        val fref = (prev as? ReferenceInstruction)?.reference as? FieldReference
+                                        if (fref != null &&
+                                            fref.definingClass == chatActivityType &&
+                                            fref.type == mref.definingClass &&
+                                            (prev as TwoRegisterInstruction).registerA == targetObjReg
+                                        ) {
+                                            headerItemFieldName = fref.name
+                                            addSubItemMethodName = mref.name
+                                            break
+                                        }
+                                    }
+                                }
+                                if (headerItemFieldName != null) break
+                            }
+                        }
+                    }
+
+                    // 2) Find ActionBarMenuOnItemClick concrete subclass passed to setActionBarMenuOnItemClick
+                    for (idx in insns.indices) {
+                        val insn = insns[idx]
+                        if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
+                            val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            if (mref != null && mref.name == "setActionBarMenuOnItemClick" && mref.parameterTypes.size == 1) {
+                                val argReg = (insn as FiveRegisterInstruction).registerD
+                                for (k in idx - 1 downTo maxOf(0, idx - 8)) {
+                                    val prev = insns[k]
+                                    if (prev.opcode == Opcode.NEW_INSTANCE &&
+                                        (prev as OneRegisterInstruction).registerA == argReg
+                                    ) {
+                                        val tref = (prev as? ReferenceInstruction)?.reference as? TypeReference
+                                        if (tref != null) {
+                                            headerClickClassType = tref.type
+                                            break
+                                        }
+                                    }
+                                }
+                                if (headerClickClassType != null) break
+                            }
+                        }
+                    }
+
+                    // 3) Inject VortexGramMessageMenu.onCreateChatHeaderMenu(this) right before return-object
+                    if (headerItemFieldName != null && addSubItemMethodName != null) {
+                        for (idx in insns.indices.reversed()) {
+                            if (insns[idx].opcode == Opcode.RETURN_OBJECT) {
+                                // Check preceding iget-object for this register (v1 in 13.4.6)
+                                var thisReg = -1
+                                if (idx > 0 && insns[idx - 1].opcode == Opcode.IGET_OBJECT) {
+                                    val prev = insns[idx - 1] as TwoRegisterInstruction
+                                    val fref = (prev as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fref != null && fref.name == "fragmentView") {
+                                        thisReg = prev.registerB
+                                    }
+                                }
+                                if (thisReg in 0..15) {
+                                    cvMut.addInstructions(
+                                        idx,
+                                        "invoke-static {v$thisReg}, $MSG_MENU_CLASS->onCreateChatHeaderMenu(Ljava/lang/Object;)V",
+                                    )
+                                    headerCreateHooked = true
+                                }
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4) Hook onItemClick(I)V on ChatActivity's ActionBarMenuOnItemClick subclass
+            if (headerClickClassType != null) {
+                val hcMut = mutableClassDefBy(headerClickClassType!!)
+                hcMut.methods.firstOrNull { m ->
+                    (m.accessFlags and 0x408) == 0 &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type == "I" &&
+                        m.returnType == "V"
+                }?.let { clickMut ->
+                    clickMut.addInstructions(
+                        0,
+                        """
+                        invoke-static/range {p0 .. p1}, $MSG_MENU_CLASS->onHeaderMenuItemClick(Ljava/lang/Object;I)Z
+                        move-result v0
+                        if-eqz v0, :vg_hm_continue
+                        return-void
+                        :vg_hm_continue
+                        """.trimIndent(),
+                    )
+                    headerClickHooked = true
+                }
+            }
+
             val chatActJavaName = chatActivityType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
             val selField = selectedObjectFieldName ?: ""
             val ownField = messageOwnerFieldName ?: ""
@@ -361,7 +500,11 @@ val extendedMessageActionsPatch = bytecodePatch(
             val grpListField = menuGroupListFieldName ?: ""
             val rpMethod = replyPanelMethodName ?: ""
             val fwdMethod = forwardSelfMethodName ?: ""
-            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod"
+            val hdrField = headerItemFieldName ?: ""
+            val hdrAddMethod = addSubItemMethodName ?: ""
+            val scrMethod = scrollToMsgMethodName ?: ""
+            val hdrHooks = (if (headerCreateHooked) 1 else 0) + (if (headerClickHooked) 1 else 0)
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod|$hdrField|$hdrAddMethod|$scrMethod|$hdrHooks"
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(

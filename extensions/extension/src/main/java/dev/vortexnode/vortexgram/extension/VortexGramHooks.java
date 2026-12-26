@@ -3903,6 +3903,26 @@ public final class VortexGramHooks {
         }
     }
 
+    /**
+     * Checks whether any message (or its source chat/channel) has the noforwards restriction.
+     * If unrestricted, returns -1 so callers can use native forwardMessages.
+     * If restricted, sends a local copy via SendMessagesHelper and returns the count sent (>= 0).
+     */
+    public static int trySendLocalCopyForNoForwards(Context ctx, int account, ArrayList<Object> messages, long targetDialogId) {
+        if (ctx == null || messages == null || messages.isEmpty() || targetDialogId == 0L) return -1;
+        try {
+            Object helper = getSendMessagesHelperInstance(account);
+            if (helper == null) return -1;
+            if (!isAnyMessageNoForwards(helper, messages)) {
+                return -1;
+            }
+            return performNoForwardsQuickSave(ctx, helper, messages, targetDialogId);
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "trySendLocalCopyForNoForwards error: " + t.getMessage());
+            return -1;
+        }
+    }
+
     private static int performNoForwardsQuickSave(Context ctx, Object sendHelper, ArrayList<Object> messages, long myUid) {
         int saved = 0;
         sQuickSaveBypassPeer = myUid;

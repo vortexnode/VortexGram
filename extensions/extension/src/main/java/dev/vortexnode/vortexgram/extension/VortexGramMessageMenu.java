@@ -2,6 +2,9 @@ package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.view.Window;
+import android.view.WindowManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
@@ -80,6 +83,7 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_REPEAT = 9004;
     public static final int OPTION_REPLY_PM = 9005;
     public static final int OPTION_BOOKMARK = 9006;
+    public static final int OPTION_HEADER_BOOKMARKS = 9090;
 
     // Positive non-resource sentinel IDs intercepted in ActionBarMenuSubItem.setTextAndIcon
     private static final int ICON_CUSTOM_COPY_PART = 0x7001;
@@ -102,6 +106,10 @@ public final class VortexGramMessageMenu {
     private static volatile String sChatActivityClassName;
     private static volatile String sReplyPanelMethodName;
     private static volatile String sForwardSelfMethodName;
+    private static volatile String sHeaderItemFieldName;
+    private static volatile String sAddSubItemMethodName;
+    private static volatile String sScrollToMsgMethodName;
+    private static volatile int sHeaderMenuHooks;
 
     private static volatile Method sFileProviderGetUriMethod;
     private static volatile boolean sFileProviderResolved;
@@ -133,6 +141,12 @@ public final class VortexGramMessageMenu {
         if (parts.length >= 8 && !parts[7].isEmpty()) sChatActivityClassName = parts[7];
         if (parts.length >= 9 && !parts[8].isEmpty()) sReplyPanelMethodName = parts[8];
         if (parts.length >= 10 && !parts[9].isEmpty()) sForwardSelfMethodName = parts[9];
+        if (parts.length >= 11 && !parts[10].isEmpty()) sHeaderItemFieldName = parts[10];
+        if (parts.length >= 12 && !parts[11].isEmpty()) sAddSubItemMethodName = parts[11];
+        if (parts.length >= 13 && !parts[12].isEmpty()) sScrollToMsgMethodName = parts[12];
+        if (parts.length >= 14 && !parts[13].isEmpty()) {
+            try { sHeaderMenuHooks = Integer.parseInt(parts[13]); } catch (Throwable ignored) {}
+        }
     }
 
     public static String getBridgeStatus() {
@@ -142,11 +156,15 @@ public final class VortexGramMessageMenu {
         String own = sMessageOwnerField != null ? sMessageOwnerField : "null";
         String rp = sReplyPanelMethodName != null ? sReplyPanelMethodName : "null";
         String fwd = sForwardSelfMethodName != null ? sForwardSelfMethodName : "null";
+        String hm = (sHeaderItemFieldName != null ? sHeaderItemFieldName : "null")
+            + "/" + (sAddSubItemMethodName != null ? sAddSubItemMethodName : "null")
+            + "/" + (sScrollToMsgMethodName != null ? sScrollToMsgMethodName : "null")
+            + ":" + sHeaderMenuHooks + "/2";
         int hooks = (sCreateMenuHooked ? 1 : 0) + (sProcessOptionHooked ? 1 : 0);
         int ic = sCustomIconHookCount;
         boolean ok = sSelectedObjectField != null && sMessageOwnerField != null && hooks == 2;
         return (ok ? "ok" : "warn") + "(" + sel + "/" + grp + "/" + gl + "/" + own
-            + ",hooks=" + hooks + "/2,ic=" + ic + ",rp=" + rp + ",fwd=" + fwd + ")";
+            + ",hooks=" + hooks + "/2,ic=" + ic + ",rp=" + rp + ",fwd=" + fwd + ",hm=" + hm + ")";
     }
 
     /**
@@ -189,42 +207,29 @@ public final class VortexGramMessageMenu {
                 strokePaint.setStrokeWidth(1.65f);
 
                 if (which == ICON_CUSTOM_COPY_PHOTO) {
-                    // Graceful 3-in-1 Telegram-style icon:
-                    // 1) Offset back sheet (Copy)
-                    Path backSheet = new Path();
-                    backSheet.moveTo(4.8f, 17.2f);
-                    backSheet.quadTo(3.2f, 17.2f, 3.2f, 15.5f);
-                    backSheet.lineTo(3.2f, 5.4f);
-                    backSheet.quadTo(3.2f, 3.6f, 5.0f, 3.6f);
-                    backSheet.lineTo(8.5f, 3.6f);
-                    canvas.drawPath(backSheet, strokePaint);
+                    // Native fusion of Telegram msg_copy (back rounded L-corner) + msg_gallery (front photo frame with mountains, no arrow)
+                    strokePaint.setStrokeWidth(1.72f);
 
-                    // 2) Front clipboard clasp on top
-                    RectF clasp = new RectF(11.1f, 2.3f, 16.5f, 5.3f);
-                    canvas.drawRoundRect(clasp, 1.35f, 1.35f, strokePaint);
+                    // 1) Back rounded L-corner from msg_copy
+                    Path backCorner = new Path();
+                    backCorner.moveTo(3.4f, 15.8f);
+                    backCorner.lineTo(3.4f, 6.2f);
+                    backCorner.quadTo(3.4f, 3.4f, 6.2f, 3.4f);
+                    backCorner.lineTo(15.2f, 3.4f);
+                    canvas.drawPath(backCorner, strokePaint);
 
-                    // 3) Front clipboard frame (open at clasp)
-                    Path board = new Path();
-                    board.moveTo(16.5f, 4.1f);
-                    board.lineTo(18.6f, 4.1f);
-                    board.quadTo(20.6f, 4.1f, 20.6f, 6.1f);
-                    board.lineTo(20.6f, 19.2f);
-                    board.quadTo(20.6f, 21.2f, 18.6f, 21.2f);
-                    board.lineTo(9.0f, 21.2f);
-                    board.quadTo(7.0f, 21.2f, 7.0f, 19.2f);
-                    board.lineTo(7.0f, 6.1f);
-                    board.quadTo(7.0f, 4.1f, 9.0f, 4.1f);
-                    board.lineTo(11.1f, 4.1f);
-                    canvas.drawPath(board, strokePaint);
+                    // 2) Front rounded square photo frame from msg_gallery
+                    RectF frame = new RectF(6.8f, 6.8f, 20.6f, 20.6f);
+                    canvas.drawRoundRect(frame, 2.8f, 2.8f, strokePaint);
 
-                    // 4) Smooth curved landscape hills + sun dot inside clipboard (Photo)
-                    Path hills = new Path();
-                    hills.moveTo(7.7f, 18.4f);
-                    hills.quadTo(10.5f, 13.0f, 12.6f, 15.6f);
-                    hills.quadTo(13.6f, 16.8f, 14.7f, 15.2f);
-                    hills.quadTo(16.1f, 13.3f, 19.9f, 18.4f);
-                    canvas.drawPath(hills, strokePaint);
-                    canvas.drawCircle(16.6f, 9.8f, 1.25f, fillPaint);
+                    // 3) Crisp two-peak mountains inside frame (matching msg_gallery geometry)
+                    Path mountains = new Path();
+                    mountains.moveTo(7.3f, 17.8f);
+                    mountains.lineTo(10.7f, 13.7f);
+                    mountains.lineTo(12.7f, 15.7f);
+                    mountains.lineTo(15.6f, 12.2f);
+                    mountains.lineTo(20.1f, 17.8f);
+                    canvas.drawPath(mountains, strokePaint);
                 } else if (which == ICON_CUSTOM_COPY_PART) {
                     // Text lines + I-beam text selection cursor
                     canvas.drawLine(3.6f, 6.6f, 13.6f, 6.6f, strokePaint);
@@ -2470,7 +2475,7 @@ public final class VortexGramMessageMenu {
     // ==================== 4. Repeat Message / Album ====================
 
     private static void handleRepeatAction(Object chatActivity, Context ctx, Object msgObj, Object owner) {
-        if (chatActivity == null || msgObj == null || sForwardSelfMethodName == null) return;
+        if (chatActivity == null || msgObj == null) return;
         try {
             ArrayList<Object> list = new ArrayList<>();
             List<Object> groupMsgs = getSelectedGroupMessages(chatActivity);
@@ -2485,6 +2490,24 @@ public final class VortexGramMessageMenu {
             if (dialogId != 0L) {
                 VortexGramHooks.suppressSendConfirmForPeer(dialogId, 4500L);
             }
+
+            // Protected (noforwards) chats/channels reject server-side forwardMessages with CHAT_FORWARDS_RESTRICTED.
+            // Fall back to sending a clean local copy via SendMessagesHelper.
+            int account = resolveAccount(chatActivity);
+            int localCopyResult = VortexGramHooks.trySendLocalCopyForNoForwards(ctx, account, list, dialogId);
+            if (localCopyResult >= 0) {
+                if (localCopyResult > 0) {
+                    VortexGramLogManager.recordMsgMenuRepeat();
+                    VortexGramLogManager.d(ctx, "MessageMenu.repeat: sent via local copy (noforwards) count="
+                        + localCopyResult + " dialog=" + dialogId);
+                } else {
+                    VortexGramLogManager.d(ctx, "MessageMenu.repeat: noforwards media not downloaded yet dialog=" + dialogId);
+                    showToast(ctx, VortexGramLocales.t(ctx, "quick_save_download_first"));
+                }
+                return;
+            }
+
+            if (sForwardSelfMethodName == null) return;
             if (!noQuote) {
                 VortexGramHooks.setForceQuoteOverride(4500L);
             }
@@ -2508,6 +2531,9 @@ public final class VortexGramMessageMenu {
 
     private static long resolveReplyPmTargetUserId(Object chatActivity, Object owner) {
         try {
+            if (owner == null) return 0L;
+            // Never show Reply in PM on own outgoing messages
+            if (getBoolField(owner, "out", false)) return 0L;
             Object currentChat = resolveCurrentChat(chatActivity);
             if (currentChat == null) return 0L;
             if (getBoolField(currentChat, "broadcast", false)) return 0L;
@@ -2532,7 +2558,7 @@ public final class VortexGramMessageMenu {
             args.putLong("user_id", targetUserId);
             Class<?> chatCls = Class.forName(sChatActivityClassName, false, chatActivity.getClass().getClassLoader());
             final Object pmChat = chatCls.getConstructor(Bundle.class).newInstance(args);
-            if (!invokePresentFragment(chatActivity, pmChat)) {
+            if (!invokePresentFragment(chatActivity, pmChat, false)) {
                 VortexGramLogManager.w(ctx, "MessageMenu.replyPm: presentFragment failed");
                 return;
             }
@@ -2557,7 +2583,79 @@ public final class VortexGramMessageMenu {
         }
     }
 
-    // ==================== 6. Local Bookmarks ====================
+    // ==================== 6. Local Bookmarks & In-Chat 3-Dots Menu ====================
+
+    /**
+     * Hooked right before return-object in ChatActivity.createView(Context)View.
+     * Injects the "Bookmarks" item into the chat/channel/group 3-dots overflow menu.
+     */
+    public static void onCreateChatHeaderMenu(Object chatActivity) {
+        if (chatActivity == null || sHeaderItemFieldName == null || sAddSubItemMethodName == null) return;
+        Context ctx = resolveContext(chatActivity);
+        if (ctx == null || !VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx)) return;
+        try {
+            Object headerItem = getObjField(chatActivity, sHeaderItemFieldName);
+            if (headerItem == null) return;
+            Method addSub = findMethodByNameAndParams(
+                headerItem.getClass(), sAddSubItemMethodName, int.class, int.class, String.class);
+            if (addSub == null) return;
+            addSub.setAccessible(true);
+            int iconRes = resolveDrawableId(ctx, "msg_saved", 0x7f08066c);
+            String label = VortexGramLocales.t(ctx, "msg_menu_bookmarks_menu");
+            addSub.invoke(headerItem, OPTION_HEADER_BOOKMARKS, iconRes, label);
+            VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog="
+                + resolveDialogId(chatActivity, null));
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "MessageMenu.bookmark: header inject error: " + t.getMessage());
+        }
+    }
+
+    /**
+     * Hooked at index 0 of ChatActivity's ActionBarMenuOnItemClick.onItemClick(I)V.
+     */
+    public static boolean onHeaderMenuItemClick(Object menuClickListener, int itemId) {
+        if (itemId != OPTION_HEADER_BOOKMARKS || menuClickListener == null) return false;
+        try {
+            Object chatActivity = extractChatActivityFromListener(menuClickListener);
+            if (chatActivity == null) return true;
+            Activity activity = resolveActivity(chatActivity);
+            if (activity == null || activity.isFinishing()) return true;
+            long dialogId = resolveDialogId(chatActivity, null);
+            Object currentChat = resolveCurrentChat(chatActivity);
+            Object currentUser = resolveCurrentUser(chatActivity);
+            String chatTitle = formatChatOrUserDisplay(currentChat, currentUser);
+            boolean isGroupOrChannel = currentChat != null;
+            VortexGramLogManager.d(activity, "MessageMenu.bookmark: opened chat sheet dialog=" + dialogId
+                + " groupOrChannel=" + isGroupOrChannel);
+            showBookmarksDialog(activity, chatActivity, dialogId, chatTitle, isGroupOrChannel, null);
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.e(ctx, "MessageMenu.bookmark: header click failed", t);
+            }
+        }
+        return true;
+    }
+
+    private static Object extractChatActivityFromListener(Object listener) {
+        if (listener == null) return null;
+        String chatClsName = sChatActivityClassName;
+        Class<?> c = listener.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
+                if (chatClsName != null && chatClsName.equals(f.getType().getName())) {
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(listener);
+                        if (v != null) return v;
+                    } catch (Throwable ignored) {}
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
 
     private static final class BookmarkEntry {
         long dialogId;
@@ -2644,8 +2742,17 @@ public final class VortexGramMessageMenu {
         if (changed) saveBookmarks(ctx, list);
     }
 
-    private static synchronized void clearAllBookmarks(Context ctx) {
-        saveBookmarks(ctx, new ArrayList<>());
+    private static synchronized void clearBookmarksForDialog(Context ctx, long filterDialogId) {
+        if (filterDialogId == 0L) {
+            saveBookmarks(ctx, new ArrayList<>());
+            return;
+        }
+        List<BookmarkEntry> list = loadBookmarks(ctx);
+        List<BookmarkEntry> kept = new ArrayList<>();
+        for (BookmarkEntry e : list) {
+            if (e.dialogId != filterDialogId) kept.add(e);
+        }
+        saveBookmarks(ctx, kept);
     }
 
     private static List<BookmarkEntry> loadBookmarks(Context ctx) {
@@ -2696,6 +2803,15 @@ public final class VortexGramMessageMenu {
     }
 
     public static void showBookmarksDialog(final Activity activity, final long filterDialogId, final Runnable onChanged) {
+        showBookmarksDialog(activity, null, filterDialogId, null, false, onChanged);
+    }
+
+    public static void showBookmarksDialog(final Activity activity,
+                                           final Object currentChatActivity,
+                                           final long filterDialogId,
+                                           final String chatTitle,
+                                           final boolean isGroupOrChannel,
+                                           final Runnable onChanged) {
         if (activity == null || activity.isFinishing()) return;
         final List<BookmarkEntry> all = loadBookmarks(activity);
         final List<BookmarkEntry> shown = new ArrayList<>();
@@ -2705,144 +2821,299 @@ public final class VortexGramMessageMenu {
 
         final boolean dark = isDarkTheme(activity);
         final boolean amoled = dark && VortexGramPrefs.isAmoledBlack(activity);
-        final int bgColor = amoled ? 0xFF000000 : (dark ? 0xFF1E242B : 0xFFFFFFFF);
-        final int textColor = dark ? 0xFFF1F5F9 : 0xFF111827;
-        final int subColor = dark ? 0xFF94A3B8 : 0xFF64748B;
-        final int cardBg = amoled ? 0xFF121519 : (dark ? 0xFF262E38 : 0xFFF3F4F6);
+        final int popupBg = amoled ? 0xFF0A0D12 : (dark ? 0xFF1C232D : 0xFFFFFFFF);
+        final int popupBorder = amoled ? 0xFF1F2937 : (dark ? 0xFF2D3748 : 0xFFE2E8F0);
+        final int cardBg = amoled ? 0xFF141922 : (dark ? 0xFF252E3B : 0xFFF4F6FA);
+        final int cardBorder = amoled ? 0xFF1E2633 : (dark ? 0xFF334155 : 0xFFE2E8F0);
+        final int textPrimary = dark ? 0xFFF1F5F9 : 0xFF0F172A;
+        final int textSecondary = dark ? 0xFF94A3B8 : 0xFF64748B;
         final int accent = 0xFF3B82F6;
+        final int accentSoft = dark ? 0x263B82F6 : 0x1A3B82F6;
         final int danger = 0xFFEF4444;
+        final int dangerSoft = dark ? 0x24EF4444 : 0x18EF4444;
+
+        final Dialog dialog = new Dialog(activity);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 14));
-        root.setBackground(roundRect(bgColor, dp(activity, 18)));
+        root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 14));
+        GradientDrawable rootBg = new GradientDrawable();
+        rootBg.setColor(popupBg);
+        rootBg.setCornerRadius(dp(activity, 20));
+        rootBg.setStroke(Math.max(1, dp(activity, 1)), popupBorder);
+        root.setBackground(rootBg);
+
+        // Header row: icon badge + title/subtitle + count pill
+        LinearLayout headerRow = new LinearLayout(activity);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout iconBox = new FrameLayout(activity);
+        iconBox.setBackground(roundRect(accentSoft, dp(activity, 11)));
+        int iconBoxSize = dp(activity, 36);
+        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(iconBoxSize, iconBoxSize);
+        ibLp.rightMargin = dp(activity, 12);
+        Drawable bmIcon = resolveCustomIcon(root, ICON_CUSTOM_BOOKMARK_ADD);
+        if (bmIcon != null) {
+            bmIcon.setTint(accent);
+            ImageView iv = new ImageView(activity);
+            iv.setImageDrawable(bmIcon);
+            int iconInner = dp(activity, 20);
+            FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(iconInner, iconInner, Gravity.CENTER);
+            iconBox.addView(iv, ivLp);
+        }
+        headerRow.addView(iconBox, ibLp);
+
+        LinearLayout titleCol = new LinearLayout(activity);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView titleTv = new TextView(activity);
-        titleTv.setText(VortexGramLocales.t(activity, "msg_menu_bookmarks_title") + " (" + shown.size() + ")");
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        String headerTitle = (filterDialogId != 0L && chatTitle != null && !chatTitle.trim().isEmpty())
+            ? VortexGramLocales.t(activity, "msg_menu_bookmarks_menu")
+            : VortexGramLocales.t(activity, "msg_menu_bookmarks_title");
+        titleTv.setText(headerTitle);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTv.setTextColor(textColor);
-        root.addView(titleTv);
+        titleTv.setTextColor(textPrimary);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleCol.addView(titleTv);
 
-        final AlertDialog[] holder = new AlertDialog[1];
+        TextView subTv = new TextView(activity);
+        String subText = (filterDialogId != 0L && chatTitle != null && !chatTitle.trim().isEmpty())
+            ? chatTitle
+            : VortexGramLocales.t(activity, "msg_menu_bookmarks_hint");
+        subTv.setText(subText);
+        subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        subTv.setTextColor(textSecondary);
+        subTv.setSingleLine(true);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleCol.addView(subTv);
+        headerRow.addView(titleCol);
+
+        if (!shown.isEmpty()) {
+            TextView badgeTv = new TextView(activity);
+            badgeTv.setText(String.valueOf(shown.size()));
+            badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            badgeTv.setTypeface(Typeface.DEFAULT_BOLD);
+            badgeTv.setTextColor(accent);
+            badgeTv.setBackground(roundRect(accentSoft, dp(activity, 10)));
+            badgeTv.setPadding(dp(activity, 9), dp(activity, 3), dp(activity, 9), dp(activity, 3));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.leftMargin = dp(activity, 8);
+            headerRow.addView(badgeTv, bLp);
+        }
+
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.bottomMargin = dp(activity, 12);
+        root.addView(headerRow, hdrLp);
 
         if (shown.isEmpty()) {
+            LinearLayout emptyCard = new LinearLayout(activity);
+            emptyCard.setOrientation(LinearLayout.VERTICAL);
+            emptyCard.setGravity(Gravity.CENTER);
+            emptyCard.setPadding(dp(activity, 20), dp(activity, 28), dp(activity, 20), dp(activity, 28));
+            GradientDrawable ecBg = new GradientDrawable();
+            ecBg.setColor(cardBg);
+            ecBg.setCornerRadius(dp(activity, 14));
+            ecBg.setStroke(Math.max(1, dp(activity, 1)), cardBorder);
+            emptyCard.setBackground(ecBg);
+
+            Drawable emptyIcon = resolveCustomIcon(root, ICON_CUSTOM_BOOKMARK_ADD);
+            if (emptyIcon != null) {
+                emptyIcon.setTint(textSecondary);
+                emptyIcon.setAlpha(140);
+                ImageView eiv = new ImageView(activity);
+                eiv.setImageDrawable(emptyIcon);
+                LinearLayout.LayoutParams eivLp = new LinearLayout.LayoutParams(dp(activity, 38), dp(activity, 38));
+                eivLp.bottomMargin = dp(activity, 10);
+                emptyCard.addView(eiv, eivLp);
+            }
+
+            String emptyKey;
+            if (filterDialogId != 0L) {
+                emptyKey = isGroupOrChannel ? "msg_menu_bookmarks_chat_empty" : "msg_menu_bookmarks_dm_empty";
+            } else {
+                emptyKey = "msg_menu_bookmarks_empty";
+            }
             TextView emptyTv = new TextView(activity);
-            emptyTv.setText(VortexGramLocales.t(activity, "msg_menu_bookmarks_empty"));
-            emptyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            emptyTv.setTextColor(subColor);
-            emptyTv.setPadding(0, dp(activity, 18), 0, dp(activity, 18));
-            root.addView(emptyTv);
+            emptyTv.setText(VortexGramLocales.t(activity, emptyKey));
+            emptyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            emptyTv.setTextColor(textSecondary);
+            emptyTv.setGravity(Gravity.CENTER);
+            emptyTv.setLineSpacing(dp(activity, 2), 1.0f);
+            emptyCard.addView(emptyTv);
+
+            root.addView(emptyCard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         } else {
-            ScrollView scroll = new ScrollView(activity);
+            final ScrollView scroll = new ScrollView(activity);
+            scroll.setVerticalScrollBarEnabled(true);
+            scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+
             LinearLayout listBox = new LinearLayout(activity);
             listBox.setOrientation(LinearLayout.VERTICAL);
             SimpleDateFormat sdf = new SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault());
+            final boolean singleChatMode = filterDialogId != 0L;
 
             for (int i = 0; i < shown.size(); i++) {
                 final BookmarkEntry e = shown.get(i);
                 LinearLayout row = new LinearLayout(activity);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setBackground(roundRect(cardBg, dp(activity, 12)));
-                row.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 10), dp(activity, 10));
+                GradientDrawable rowBg = new GradientDrawable();
+                rowBg.setColor(cardBg);
+                rowBg.setCornerRadius(dp(activity, 14));
+                rowBg.setStroke(Math.max(1, dp(activity, 1)), cardBorder);
+                row.setBackground(rowBg);
+                row.setPadding(dp(activity, 14), dp(activity, 11), dp(activity, 10), dp(activity, 11));
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.topMargin = dp(activity, 8);
+                if (i > 0) rlp.topMargin = dp(activity, 8);
                 row.setLayoutParams(rlp);
 
                 LinearLayout info = new LinearLayout(activity);
                 info.setOrientation(LinearLayout.VERTICAL);
                 info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                TextView head = new TextView(activity);
-                head.setText(e.chatTitle);
-                head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-                head.setTypeface(Typeface.DEFAULT_BOLD);
-                head.setTextColor(textColor);
-                head.setSingleLine(true);
-                head.setEllipsize(TextUtils.TruncateAt.END);
-                info.addView(head);
+                if (!singleChatMode) {
+                    TextView headTv = new TextView(activity);
+                    headTv.setText(e.chatTitle);
+                    headTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                    headTv.setTypeface(Typeface.DEFAULT_BOLD);
+                    headTv.setTextColor(textPrimary);
+                    headTv.setSingleLine(true);
+                    headTv.setEllipsize(TextUtils.TruncateAt.END);
+                    info.addView(headTv);
+                }
 
-                TextView prev = new TextView(activity);
-                prev.setText(e.preview);
-                prev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                prev.setTextColor(subColor);
-                prev.setMaxLines(2);
-                prev.setEllipsize(TextUtils.TruncateAt.END);
-                prev.setPadding(0, dp(activity, 2), 0, dp(activity, 2));
-                info.addView(prev);
+                TextView prevTv = new TextView(activity);
+                prevTv.setText(e.preview);
+                prevTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, singleChatMode ? 14.5f : 13f);
+                prevTv.setTextColor(singleChatMode ? textPrimary : textSecondary);
+                prevTv.setMaxLines(singleChatMode ? 3 : 2);
+                prevTv.setEllipsize(TextUtils.TruncateAt.END);
+                prevTv.setPadding(0, singleChatMode ? 0 : dp(activity, 2), 0, dp(activity, 3));
+                info.addView(prevTv);
 
-                TextView meta = new TextView(activity);
-                meta.setText("#" + e.msgId + " · " + (e.savedAt > 0 ? sdf.format(new Date(e.savedAt)) : ""));
-                meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-                meta.setTextColor(accent);
-                info.addView(meta);
+                TextView metaTv = new TextView(activity);
+                metaTv.setText("#" + e.msgId + "  ·  " + (e.savedAt > 0 ? sdf.format(new Date(e.savedAt)) : ""));
+                metaTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                metaTv.setTextColor(accent);
+                info.addView(metaTv);
 
                 info.setOnClickListener(v -> {
-                    if (holder[0] != null) holder[0].dismiss();
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    dialog.dismiss();
+                    if (currentChatActivity != null && e.dialogId == filterDialogId
+                            && scrollChatToMessage(currentChatActivity, activity, e.msgId)) {
+                        return;
+                    }
                     openChatAtMessage(activity, e.dialogId, e.msgId);
                 });
                 row.addView(info);
 
                 TextView delBtn = new TextView(activity);
-                delBtn.setText("×");
-                delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+                delBtn.setText("\u00D7");
+                delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
                 delBtn.setTypeface(Typeface.DEFAULT_BOLD);
                 delBtn.setTextColor(danger);
                 delBtn.setGravity(Gravity.CENTER);
-                delBtn.setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 6), dp(activity, 4));
+                delBtn.setBackground(roundRect(dangerSoft, dp(activity, 10)));
+                int delSize = dp(activity, 32);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(delSize, delSize);
+                dlp.leftMargin = dp(activity, 10);
                 delBtn.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     removeBookmarkAt(activity, e.dialogId, e.msgId);
                     if (onChanged != null) onChanged.run();
-                    if (holder[0] != null) holder[0].dismiss();
-                    showBookmarksDialog(activity, filterDialogId, onChanged);
+                    dialog.dismiss();
+                    showBookmarksDialog(activity, currentChatActivity, filterDialogId, chatTitle, isGroupOrChannel, onChanged);
                 });
-                row.addView(delBtn);
+                row.addView(delBtn, dlp);
 
                 listBox.addView(row);
             }
-            scroll.addView(listBox);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 340));
-            slp.topMargin = dp(activity, 8);
-            root.addView(scroll, slp);
+            scroll.addView(listBox, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            final int maxH = Math.min(dp(activity, 420),
+                (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.56f));
+            root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            scroll.post(() -> {
+                if (scroll.getHeight() > maxH) {
+                    ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+                    lp.height = maxH;
+                    scroll.setLayoutParams(lp);
+                }
+            });
         }
 
+        // Footer buttons (matching Photo Copy / Edit-before-forward sheet style)
         LinearLayout footer = new LinearLayout(activity);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        flp.topMargin = dp(activity, 12);
+        flp.topMargin = dp(activity, 14);
 
         if (!shown.isEmpty()) {
-            TextView clearBtn = makeDialogButton(activity, VortexGramLocales.t(activity, "msg_menu_bookmarks_clear"), danger, false);
+            String clearKey = filterDialogId != 0L ? "msg_menu_bookmarks_clear_chat" : "msg_menu_bookmarks_clear";
+            TextView clearBtn = makeDialogButton(activity, VortexGramLocales.t(activity, clearKey), danger, false);
+            clearBtn.setBackground(roundRect(dangerSoft, dp(activity, 12)));
             clearBtn.setOnClickListener(v -> {
-                clearAllBookmarks(activity);
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                clearBookmarksForDialog(activity, filterDialogId);
                 if (onChanged != null) onChanged.run();
-                if (holder[0] != null) holder[0].dismiss();
+                dialog.dismiss();
                 showToast(activity, VortexGramLocales.t(activity, "msg_menu_bookmarks_cleared"));
             });
             footer.addView(clearBtn);
         }
 
+        View spacer = new View(activity);
+        footer.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
         TextView closeBtn = makeDialogButton(activity, VortexGramLocales.t(activity, "btn_close"), accent, true);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.leftMargin = dp(activity, 8);
+        closeBtn.setBackground(roundRect(accent, dp(activity, 12)));
         closeBtn.setOnClickListener(v -> {
-            if (holder[0] != null) holder[0].dismiss();
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            dialog.dismiss();
         });
-        footer.addView(closeBtn, clp);
+        footer.addView(closeBtn);
         root.addView(footer, flp);
 
-        AlertDialog dlg = new AlertDialog.Builder(activity).setView(root).create();
-        if (dlg.getWindow() != null) {
-            dlg.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        dialog.setContentView(root);
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawableResource(android.R.color.transparent);
+            int width = (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.92f);
+            win.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+            win.setGravity(Gravity.CENTER);
         }
-        holder[0] = dlg;
-        dlg.show();
+        dialog.show();
+    }
+
+    private static boolean scrollChatToMessage(Object chatActivity, Context ctx, int msgId) {
+        if (chatActivity == null || msgId <= 0 || sScrollToMsgMethodName == null) return false;
+        try {
+            Method m = findMethodByNameAndParams(
+                chatActivity.getClass(), sScrollToMsgMethodName,
+                int.class, int.class, boolean.class, int.class, boolean.class, int.class);
+            if (m == null) return false;
+            m.setAccessible(true);
+            m.invoke(chatActivity, msgId, 0, false, 0, true, 0);
+            VortexGramLogManager.d(ctx, "MessageMenu.bookmark: scrolled in-chat msgId=" + msgId);
+            return true;
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "MessageMenu.bookmark: scrollChatToMessage error: " + t.getMessage());
+            return false;
+        }
     }
 
     private static void openChatAtMessage(Activity callerActivity, long dialogId, int msgId) {
@@ -2870,9 +3141,13 @@ public final class VortexGramMessageMenu {
             args.putInt("message_id", msgId);
             Class<?> chatCls = Class.forName(chatClsName, false, hostFragment.getClass().getClassLoader());
             Object targetChat = chatCls.getConstructor(Bundle.class).newInstance(args);
-            boolean ok = invokePresentFragment(hostFragment, targetChat);
-            VortexGramLogManager.d(ctx, "MessageMenu.bookmark: jump dialog=" + dialogId + " msgId=" + msgId + " ok=" + ok);
-            if (ok && callerActivity instanceof VortexGramSettingsActivity) {
+            // When jumping from VortexGramSettingsActivity, replace the underlying Telegram SettingsActivity
+            // in the back stack (removeLast=true) so pressing Back returns to the main chat list.
+            boolean removeHost = callerActivity instanceof VortexGramSettingsActivity;
+            boolean ok = invokePresentFragment(hostFragment, targetChat, removeHost);
+            VortexGramLogManager.d(ctx, "MessageMenu.bookmark: jump dialog=" + dialogId
+                + " msgId=" + msgId + " removeHost=" + removeHost + " ok=" + ok);
+            if (ok && removeHost) {
                 callerActivity.finish();
             } else if (!ok) {
                 showToast(ctx, VortexGramLocales.t(ctx, "msg_menu_bookmarks_open_err"));
@@ -2915,9 +3190,26 @@ public final class VortexGramMessageMenu {
         return 0L;
     }
 
+    private static int resolveAccount(Object chatActivity) {
+        if (chatActivity != null) {
+            try {
+                Method m = chatActivity.getClass().getMethod("getCurrentAccount");
+                Object r = m.invoke(chatActivity);
+                if (r instanceof Number) return ((Number) r).intValue();
+            } catch (Throwable ignored) {}
+        }
+        try {
+            ClassLoader cl = chatActivity != null ? chatActivity.getClass().getClassLoader() : VortexGramMessageMenu.class.getClassLoader();
+            Class<?> uc = Class.forName("org.telegram.messenger.UserConfig", false, cl);
+            Field sel = uc.getField("selectedAccount");
+            return sel.getInt(null);
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
     private static long resolveClientUserId(Object chatActivity) {
         try {
-            int acc = getIntField(chatActivity, "currentAccount", 0);
+            int acc = resolveAccount(chatActivity);
             Class<?> uc = Class.forName("org.telegram.messenger.UserConfig", false, chatActivity.getClass().getClassLoader());
             Method getInst = uc.getDeclaredMethod("getInstance", int.class);
             getInst.setAccessible(true);
@@ -2927,16 +3219,46 @@ public final class VortexGramMessageMenu {
                     Method getUid = uc.getDeclaredMethod("getClientUserId");
                     getUid.setAccessible(true);
                     Object r = getUid.invoke(inst);
-                    if (r instanceof Number) return ((Number) r).longValue();
+                    if (r instanceof Number && ((Number) r).longValue() > 0L) {
+                        return ((Number) r).longValue();
+                    }
                 } catch (Throwable ignored) {}
-                return getLongField(inst, "clientUserId", 0L);
+                long cid = getLongField(inst, "clientUserId", 0L);
+                if (cid > 0L) return cid;
+                for (Field f : inst.getClass().getDeclaredFields()) {
+                    if (f.getType().getName().endsWith("TLRPC$User")) {
+                        f.setAccessible(true);
+                        Object u = f.get(inst);
+                        if (u != null) {
+                            long uid = getLongField(u, "id", 0L);
+                            if (uid > 0L) return uid;
+                        }
+                    }
+                }
             }
         } catch (Throwable ignored) {}
         return 0L;
     }
 
-    private static boolean invokePresentFragment(Object hostFragment, Object targetFragment) {
+    private static boolean invokePresentFragment(Object hostFragment, Object targetFragment, boolean removeLast) {
         Class<?> c = hostFragment.getClass();
+        if (removeLast) {
+            while (c != null && c != Object.class) {
+                for (Method m : c.getDeclaredMethods()) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if ("presentFragment".equals(m.getName()) && pts.length == 2
+                            && pts[0].isInstance(targetFragment) && pts[1] == boolean.class) {
+                        try {
+                            m.setAccessible(true);
+                            Object res = m.invoke(hostFragment, targetFragment, Boolean.TRUE);
+                            return !(res instanceof Boolean) || (Boolean) res;
+                        } catch (Throwable ignored) {}
+                    }
+                }
+                c = c.getSuperclass();
+            }
+        }
+        c = hostFragment.getClass();
         while (c != null && c != Object.class) {
             for (Method m : c.getDeclaredMethods()) {
                 if ("presentFragment".equals(m.getName()) && m.getParameterTypes().length == 1
