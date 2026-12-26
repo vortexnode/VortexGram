@@ -10,7 +10,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -135,6 +134,7 @@ public final class VortexGramLongPosts {
         int textOriginY;
         int textCollapsedH;
         int textFullH;
+        int textAccentColor;
 
         final RectF captionBtnRect = new RectF();
         String captionPostKey;
@@ -146,6 +146,7 @@ public final class VortexGramLongPosts {
         int captionOriginY;
         int captionCollapsedH;
         int captionFullH;
+        int captionAccentColor;
     }
 
     private static final WeakHashMap<View, CellButtons> cellButtonsMap = new WeakHashMap<>();
@@ -164,40 +165,17 @@ public final class VortexGramLongPosts {
         return a != null && !a.expanding && a.animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES;
     }
 
-    private static boolean isParticlesExpanding(String key) {
-        AnimState a = activeAnims.get(key);
-        return a != null && a.expanding && a.animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES;
-    }
-
-    private static void syncThanosCollapseClip(View cell, View thanosView, int originY, int collapsedH, int fullH, float progress, float density) {
-        if (thanosView == null || cell == null) return;
-        try {
-            if (!thanosView.isAttachedToWindow() || !cell.isAttachedToWindow()) return;
-            float p = Math.max(0f, Math.min(1f, progress));
-            cell.getLocationInWindow(tmpCellLoc);
-            thanosView.getLocationInWindow(tmpOverlayLoc);
-            int cellTopInOverlay = tmpCellLoc[1] - tmpOverlayLoc[1];
-            int curVisH = Math.round(collapsedH + (fullH - collapsedH) * p);
-            int safeTop = Math.max(0, cellTopInOverlay + originY + collapsedH);
-            int safeBottom = Math.min(thanosView.getHeight(), cellTopInOverlay + originY + curVisH + Math.round(6f * density));
-            if (safeBottom <= safeTop) {
-                thanosClipRect.set(0, 0, 0, 0);
-            } else {
-                thanosClipRect.set(0, safeTop, thanosView.getWidth(), safeBottom);
-            }
-            thanosView.setClipBounds(thanosClipRect);
-            float overlayAlpha = p >= 0.40f ? 1f : (p / 0.40f);
-            thanosView.setAlpha(overlayAlpha);
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void clearThanosOverlayVisual(View thanosView) {
+    private static void updateThanosAlpha(View thanosView, boolean expanding, float progress) {
         if (thanosView == null) return;
         try {
-            thanosView.setAlpha(0f);
-            thanosClipRect.set(0, 0, 0, 0);
-            thanosView.setClipBounds(thanosClipRect);
+            float p = Math.max(0f, Math.min(1f, progress));
+            float alpha;
+            if (expanding) {
+                alpha = p <= 0.45f ? 1f : Math.max(0f, (1f - p) / 0.55f);
+            } else {
+                alpha = p >= 0.35f ? 1f : Math.max(0f, p / 0.35f);
+            }
+            thanosView.setAlpha(alpha);
         } catch (Throwable ignored) {
         }
     }
@@ -301,9 +279,6 @@ public final class VortexGramLongPosts {
         if (prev != null) {
             startProgress = prev.progress;
             detachAnimListener(prev);
-            if (prev.thanosView != null && prev.thanosView != thanosView) {
-                clearThanosOverlayVisual(prev.thanosView);
-            }
             if (prev.animator != null) {
                 try {
                     prev.animator.cancel();
@@ -319,15 +294,15 @@ public final class VortexGramLongPosts {
         final int desiredTop = parentRv != null
             ? Math.max(parentRv.getPaddingTop() + Math.round(12f * density), Math.round(76f * density))
             : Math.round(76f * density);
-        // Anchor the top whenever the text start itself is already visible on screen (even if a photo/video
-        // above the text is partially scrolled off top), so posts consistently collapse upward unless the
-        // text start is truly scrolled off-screen above.
-        final int textTopInRv = anchorTop + originY;
-        final boolean pinTop = nowExpanded || textTopInRv >= desiredTop;
+        // Always collapse UPWARD as long as the collapsed preview of this post is still on screen.
+        // Only slide the post smoothly down into view when the user scrolled completely past its
+        // collapsed preview (multi-screen tall post), so the post never vanishes off-screen above.
+        final int collapsedBottomInRv = anchorTop + originY + collapsedH;
+        final boolean pinTop = nowExpanded || collapsedBottomInRv >= desiredTop + Math.round(48f * density);
 
-        // For collapsing a tall post whose text start is off-screen above, precompute the final bottom
-        // position so both the collapsing post and the post below glide along ONE continuous
-        // ease-in-out curve from start to finish (zero midpoint kink, zero end jerk).
+        // For collapsing a multi-screen tall post whose collapsed preview is off-screen above,
+        // precompute the final bottom position so both the collapsing post and the post below
+        // glide along ONE continuous ease-in-out curve from start to finish (zero midpoint kink/jerk).
         final int startCellH = Math.max(0, anchorBottom - anchorTop);
         final int collapsedCellH = Math.max(0, startCellH - deltaPx);
         final int targetBottom = (anchorBottom - collapsedCellH > desiredTop)
@@ -337,7 +312,7 @@ public final class VortexGramLongPosts {
         float deltaDp = Math.max(0f, deltaPx / Math.max(1f, density));
         long durationMs;
         if (animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
-            durationMs = nowExpanded ? 420L : 520L;
+            durationMs = nowExpanded ? 390L : 460L;
         } else {
             // Distance-adaptive duration so short and very tall posts both glide smoothly without jerks
             durationMs = Math.max(340L, Math.min(500L, Math.round(290f + deltaDp * 0.20f)));
@@ -350,8 +325,8 @@ public final class VortexGramLongPosts {
         state.attachedCell = cell;
         state.thanosView = thanosView;
 
-        if (thanosView != null && !nowExpanded) {
-            syncThanosCollapseClip(cell, thanosView, originY, collapsedH, fullH, startProgress, density);
+        if (thanosView != null) {
+            thanosView.setAlpha(1f);
         }
 
         if (parentRv != null) {
@@ -376,9 +351,6 @@ public final class VortexGramLongPosts {
                         int dy = curTop - wantedTop;
                         if (dy != 0) {
                             parentRv.scrollBy(0, dy);
-                        }
-                        if (state.thanosView != null && !state.expanding) {
-                            syncThanosCollapseClip(cell, state.thanosView, originY, collapsedH, fullH, state.progress, density);
                         }
                     } catch (Throwable ignored) {
                     }
@@ -414,11 +386,9 @@ public final class VortexGramLongPosts {
             if (step != state.lastAppliedStep) {
                 state.lastAppliedStep = step;
                 forceInPlaceRemeasure(cell);
-            } else if (state.expanding && state.animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
-                cell.invalidate();
             }
-            if (state.thanosView != null && !state.expanding) {
-                syncThanosCollapseClip(cell, state.thanosView, originY, collapsedH, fullH, p, density);
+            if (state.thanosView != null) {
+                updateThanosAlpha(state.thanosView, state.expanding, p);
             }
         });
         va.addListener(new AnimatorListenerAdapter() {
@@ -428,9 +398,9 @@ public final class VortexGramLongPosts {
                     state.progress = targetProgress;
                     activeAnims.remove(key);
                     forceInPlaceRemeasure(cell);
-                }
-                if (state.thanosView != null) {
-                    clearThanosOverlayVisual(state.thanosView);
+                    if (state.thanosView != null) {
+                        state.thanosView.setAlpha(0f);
+                    }
                 }
                 detachAnimListener(state);
             }
@@ -439,9 +409,6 @@ public final class VortexGramLongPosts {
             public void onAnimationCancel(Animator animation) {
                 if (activeAnims.get(key) == state) {
                     activeAnims.remove(key);
-                }
-                if (state.thanosView != null) {
-                    clearThanosOverlayVisual(state.thanosView);
                 }
                 detachAnimListener(state);
             }
@@ -462,10 +429,6 @@ public final class VortexGramLongPosts {
     private static final Paint chevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Path chevronPath = new Path();
     private static final RectF drawRect = new RectF();
-    private static final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Rect thanosClipRect = new Rect();
-    private static final int[] tmpCellLoc = new int[2];
-    private static final int[] tmpOverlayLoc = new int[2];
 
     private static volatile boolean loggedActive;
 
@@ -906,40 +869,6 @@ public final class VortexGramLongPosts {
         );
         int accentRgb = accentColor & 0x00FFFFFF;
 
-        // 1b. Particles mode expand: moving Telegram Spoiler-style sparkle wave riding the reveal edge
-        if (isParticlesExpanding(postKey) && progress > 0.005f && progress < 0.995f && btnRight > btnLeft) {
-            float edgeY = contentY + visibleHeight;
-            float bandH = Math.min(54f * density, Math.max(24f * density, visibleHeight * 0.40f));
-            float env = progress < 0.14f
-                ? (progress / 0.14f)
-                : (progress > 0.72f ? ((1f - progress) / 0.28f) : 1f);
-            if (env > 0.01f) {
-                float spanW = btnRight - btnLeft;
-                int sparkleAltRgb = dark ? 0xFFFFFF : accentRgb;
-                particlePaint.setStyle(Paint.Style.FILL);
-                for (int i = 0; i < 64; i++) {
-                    int h1 = (i * 1103515245 + 12345) & 0x7FFFFFFF;
-                    int h2 = (h1 * 1103515245 + 12345) & 0x7FFFFFFF;
-                    int h3 = (h2 * 1103515245 + 12345) & 0x7FFFFFFF;
-                    float rx = (h1 % 1000) / 1000f;
-                    float ry = (h2 % 1000) / 1000f;
-                    float phase = ((h3 % 628) / 100f);
-                    float drift = ((h3 >> 10) % 100) / 100f;
-                    float px = btnLeft + rx * spanW;
-                    float py = edgeY - ry * bandH - drift * progress * 12f * density;
-                    if (py < contentY) continue;
-                    float tw = 0.45f + 0.55f * (float) Math.sin(phase + progress * 11.5f);
-                    float edgeFade = 1f - ry * 0.72f;
-                    int pAlpha = Math.round(env * tw * edgeFade * clampedAlpha * ((i % 3 == 0) ? 210f : 145f));
-                    if (pAlpha <= 4) continue;
-                    int rgb = (i % 4 == 0) ? sparkleAltRgb : accentRgb;
-                    particlePaint.setColor((pAlpha << 24) | rgb);
-                    float rad = (1.0f + ((h2 >> 12) % 13) * 0.10f) * density;
-                    canvas.drawCircle(px, py, rad, particlePaint);
-                }
-            }
-        }
-
         CellButtons state = getOrCreateButtons(cell);
         boolean pressed;
         if (isCaption) {
@@ -951,6 +880,7 @@ public final class VortexGramLongPosts {
             state.captionOriginY = contentY;
             state.captionCollapsedH = metrics.collapsedHeight;
             state.captionFullH = metrics.fullHeight;
+            state.captionAccentColor = accentColor;
             pressed = state.captionPressed;
         } else {
             state.textBtnRect.set(btnLeft, btnTop, btnRight, btnBottom);
@@ -961,6 +891,7 @@ public final class VortexGramLongPosts {
             state.textOriginY = contentY;
             state.textCollapsedH = metrics.collapsedHeight;
             state.textFullH = metrics.fullHeight;
+            state.textAccentColor = accentColor;
             pressed = state.textPressed;
         }
 
@@ -1139,30 +1070,31 @@ public final class VortexGramLongPosts {
                 int fullH = isCaption ? state.captionFullH : state.textFullH;
                 Context ctx = cell.getContext();
                 cell.playSoundEffect(SoundEffectConstants.CLICK);
-                if (!nowExpanded && ctx != null && VortexGramPrefs.getCollapseLongPostsAnim(ctx) == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
+                if (ctx != null && VortexGramPrefs.getCollapseLongPostsAnim(ctx) == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
                     final boolean[] started = new boolean[]{false};
                     final View[] thanosHolder = new View[1];
-                    Runnable launchCollapse = () -> {
+                    Runnable launchToggle = () -> {
                         if (started[0]) return;
                         started[0] = true;
                         toggleExpanded(key);
-                        startSmoothToggleAnimation(cell, key, false, originY, collapsedH, fullH, 55L, thanosHolder[0]);
-                        // Immediately clip hidden text on the exact frame ThanosEffect takes over
-                        cell.invalidate();
+                        startSmoothToggleAnimation(cell, key, nowExpanded, originY, collapsedH, fullH, nowExpanded ? 0L : 35L, thanosHolder[0]);
+                        if (!nowExpanded) {
+                            cell.invalidate();
+                        }
                     };
                     Runnable onThanosFirstFrame = () -> {
                         if (Looper.myLooper() == Looper.getMainLooper()) {
-                            launchCollapse.run();
+                            launchToggle.run();
                         } else {
-                            cell.post(launchCollapse);
+                            cell.post(launchToggle);
                         }
                     };
-                    View launchedView = fireNativeThanosForCollapse(cell, state, isCaption, onThanosFirstFrame);
+                    View launchedView = fireNativeThanosForToggle(cell, state, isCaption, nowExpanded, onThanosFirstFrame);
                     thanosHolder[0] = launchedView;
                     if (launchedView != null) {
-                        cell.postDelayed(launchCollapse, 100L);
+                        cell.postDelayed(launchToggle, 100L);
                     } else {
-                        launchCollapse.run();
+                        launchToggle.run();
                     }
                 } else {
                     toggleExpanded(key);
@@ -1235,7 +1167,7 @@ public final class VortexGramLongPosts {
         }
     }
 
-    private static View fireNativeThanosForCollapse(View cell, CellButtons state, boolean isCaption, Runnable onStart) {
+    private static View fireNativeThanosForToggle(View cell, CellButtons state, boolean isCaption, boolean nowExpanded, Runnable onStart) {
         try {
             Context ctx = cell.getContext();
             if (ctx == null || !ensureThanosReady(ctx)) return null;
@@ -1255,70 +1187,102 @@ public final class VortexGramLongPosts {
             int collapsedH = isCaption ? state.captionCollapsedH : state.textCollapsedH;
             int fullH = isCaption ? state.captionFullH : state.textFullH;
             RectF btnRect = isCaption ? state.captionBtnRect : state.textBtnRect;
+            int accentColor = isCaption ? state.captionAccentColor : state.textAccentColor;
 
-            // Shatter the actual visible disappearing text lines into Telegram GPU dust
-            ArrayList<?> blocks = null;
-            if (isCaption) {
-                Object capLayout = callGetCaptionLayout(cell);
-                if (capLayout != null) blocks = getCaptionBlocks(capLayout);
-            } else {
-                Object msgObj = callGetMessageObject(cell);
-                if (msgObj != null) blocks = getMessageBlocks(msgObj);
-            }
-            if (blocks == null || blocks.isEmpty() || fullH <= collapsedH) return null;
-
+            Bitmap bmp;
             float sliceLeft = btnRect.left;
+            float sliceTop;
             int sliceW = Math.round(btnRect.right - btnRect.left);
-            int rawTop = originY + collapsedH;
-            int rawBottom = originY + fullH;
-            int visTop = Math.max(rawTop, -cell.getTop());
-            int visBottom = Math.min(rawBottom, parentRv.getHeight() - cell.getTop());
-            int maxH = Math.round(240f * density);
-            if (visBottom - visTop > maxH) {
-                visTop = visBottom - maxH;
-            }
-            float sliceTop = visTop;
-            int sliceH = visBottom - visTop;
-            if (sliceW < 16 || sliceH < 16) return null;
+            int sliceH;
 
-            Bitmap bmp = Bitmap.createBitmap(sliceW, sliceH, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(bmp);
-            c.save();
-            c.translate(-sliceLeft, -sliceTop);
-            int yCursor = originY;
-            for (int i = 0; i < blocks.size(); i++) {
-                Object block = blocks.get(i);
-                if (block == null) continue;
-                StaticLayout sl = getBlockLayout(block);
-                int padTop = getBlockInt(block, true);
-                int padBottom = getBlockInt(block, false);
-                int bh = getBlockHeight(block, sl);
-                if (sl != null) {
-                    int bTop = yCursor + padTop;
-                    int bBot = bTop + bh;
-                    if (bBot > visTop && bTop < visBottom) {
-                        c.save();
-                        c.translate(originX, bTop);
-                        sl.draw(c);
-                        c.restore();
-                    }
+            if (!nowExpanded) {
+                // COLLAPSING: shatter the actual visible disappearing text lines into Telegram GPU dust
+                ArrayList<?> blocks = null;
+                if (isCaption) {
+                    Object capLayout = callGetCaptionLayout(cell);
+                    if (capLayout != null) blocks = getCaptionBlocks(capLayout);
+                } else {
+                    Object msgObj = callGetMessageObject(cell);
+                    if (msgObj != null) blocks = getMessageBlocks(msgObj);
                 }
-                yCursor += padTop + bh + padBottom;
-            }
-            c.restore();
+                if (blocks == null || blocks.isEmpty() || fullH <= collapsedH) return null;
 
-            // Soft top/bottom alpha feather so dissolving ink blends cleanly inside the closing bubble
-            Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-            float topStop = Math.min(0.22f, (20f * density) / sliceH);
-            float botStop = Math.max(topStop + 0.15f, 1f - Math.min(0.35f, (36f * density) / sliceH));
-            maskPaint.setShader(new LinearGradient(
-                0f, 0f, 0f, sliceH,
-                new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000},
-                new float[]{0f, topStop, botStop, 1f},
-                Shader.TileMode.CLAMP
-            ));
-            c.drawRect(0f, 0f, sliceW, sliceH, maskPaint);
+                int rawTop = originY + collapsedH;
+                int rawBottom = originY + fullH;
+                int visTop = Math.max(rawTop, -cell.getTop());
+                int visBottom = Math.min(rawBottom, parentRv.getHeight() - cell.getTop());
+                int maxH = Math.round(240f * density);
+                if (visBottom - visTop > maxH) {
+                    visTop = visBottom - maxH;
+                }
+                sliceTop = visTop;
+                sliceH = visBottom - visTop;
+                if (sliceW < 16 || sliceH < 16) return null;
+
+                bmp = Bitmap.createBitmap(sliceW, sliceH, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(bmp);
+                c.save();
+                c.translate(-sliceLeft, -sliceTop);
+                int yCursor = originY;
+                for (int i = 0; i < blocks.size(); i++) {
+                    Object block = blocks.get(i);
+                    if (block == null) continue;
+                    StaticLayout sl = getBlockLayout(block);
+                    int padTop = getBlockInt(block, true);
+                    int padBottom = getBlockInt(block, false);
+                    int bh = getBlockHeight(block, sl);
+                    if (sl != null) {
+                        int bTop = yCursor + padTop;
+                        int bBot = bTop + bh;
+                        if (bBot > visTop && bTop < visBottom) {
+                            c.save();
+                            c.translate(originX, bTop);
+                            sl.draw(c);
+                            c.restore();
+                        }
+                    }
+                    yCursor += padTop + bh + padBottom;
+                }
+                c.restore();
+
+                Paint maskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                maskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                float topStop = Math.min(0.22f, (20f * density) / sliceH);
+                float botStop = Math.max(topStop + 0.15f, 1f - Math.min(0.35f, (36f * density) / sliceH));
+                maskPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, sliceH,
+                    new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000},
+                    new float[]{0f, topStop, botStop, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0f, 0f, sliceW, sliceH, maskPaint);
+            } else {
+                // EXPANDING: dissolve only the accent-colored button shimmer into GPU dust
+                // (zero opaque white bubble background so newly revealed text is 100% crisp)
+                sliceTop = btnRect.top;
+                sliceH = Math.round(btnRect.bottom - btnRect.top);
+                if (sliceW < 16 || sliceH < 12) return null;
+
+                bmp = Bitmap.createBitmap(sliceW, sliceH, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(bmp);
+                c.save();
+                c.translate(-sliceLeft, -sliceTop);
+                int accentRgb = accentColor & 0x00FFFFFF;
+                Paint bPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bPaint.setColor((135 << 24) | accentRgb);
+                c.drawRoundRect(btnRect, 8f * density, 8f * density, bPaint);
+                c.restore();
+
+                Paint edgeMask = new Paint(Paint.ANTI_ALIAS_FLAG);
+                edgeMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+                edgeMask.setShader(new LinearGradient(
+                    0f, 0f, sliceW, 0f,
+                    new int[]{0x00000000, 0xFF000000, 0xFF000000, 0x00000000},
+                    new float[]{0f, 0.08f, 0.92f, 1f},
+                    Shader.TileMode.CLAMP
+                ));
+                c.drawRect(0f, 0f, sliceW, sliceH, edgeMask);
+            }
 
             int[] cellLoc = new int[2];
             int[] containerLoc = new int[2];
@@ -1335,7 +1299,6 @@ public final class VortexGramLongPosts {
             if (thanosView != null && thanosView.getParent() == container) {
                 thanosView.setTranslationY(0f);
                 thanosView.setAlpha(1f);
-                thanosView.setClipBounds(null);
             }
             if (thanosView == null || thanosView.getParent() != container) {
                 final View[] holder = new View[1];
@@ -1382,7 +1345,7 @@ public final class VortexGramLongPosts {
             }
             if (!loggedThanosOnce) {
                 loggedThanosOnce = true;
-                VortexGramLogManager.i(ctx, "LongPosts native ThanosEffect active (" + sliceW + "x" + sliceH + ", collapse)");
+                VortexGramLogManager.i(ctx, "LongPosts native ThanosEffect active (" + sliceW + "x" + sliceH + ", expand=" + nowExpanded + ")");
             }
             return thanosView;
         } catch (Throwable t) {
