@@ -1906,6 +1906,31 @@ public final class VortexGramHooks {
         return false;
     }
 
+    private static boolean isGroupedMessageCell(View cell) {
+        if (cell == null) return false;
+        try {
+            ensureQuickSaveReflection(cell);
+            if (qsGetGroupMethod != null) {
+                return qsGetGroupMethod.invoke(cell) != null;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean isOutgoingCell(View cell) {
+        if (cell == null) return false;
+        try {
+            ensureQuickSaveReflection(cell);
+            if (qsGetMessageObjMethod == null) return false;
+            Object msgObj = qsGetMessageObjMethod.invoke(cell);
+            Object owner = extractMessageOwner(msgObj);
+            if (owner != null) {
+                return owner.getClass().getField("out").getBoolean(owner);
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     public static void drawQuickSaveButton(View cell, Canvas canvas) {
         if (cell == null || canvas == null) return;
         try {
@@ -1930,15 +1955,29 @@ public final class VortexGramHooks {
             float bottom = shareY - gap;
             float top = bottom - size;
             if (top < 1f * density) {
-                float sideLeft = shareX + nativeShareSize + gap;
-                if (sideLeft + size <= cell.getWidth() - (2f * density)) {
-                    left = sideLeft;
-                    right = left + size;
-                    top = shareY + (nativeShareSize - size) * 0.5f;
-                    bottom = top + size;
+                boolean isOut = isOutgoingCell(cell);
+                if (isOut) {
+                    float sideLeft = shareX - gap - size;
+                    if (sideLeft >= 2f * density) {
+                        left = sideLeft;
+                        right = left + size;
+                        top = shareY + (nativeShareSize - size) * 0.5f;
+                        bottom = top + size;
+                    } else {
+                        quickSaveRects.remove(cell);
+                        return;
+                    }
                 } else {
-                    quickSaveRects.remove(cell);
-                    return;
+                    float sideLeft = shareX + nativeShareSize + gap;
+                    if (sideLeft + size <= cell.getWidth() - (2f * density)) {
+                        left = sideLeft;
+                        right = left + size;
+                        top = shareY + (nativeShareSize - size) * 0.5f;
+                        bottom = top + size;
+                    } else {
+                        quickSaveRects.remove(cell);
+                        return;
+                    }
                 }
             }
 
@@ -3307,6 +3346,7 @@ public final class VortexGramHooks {
                 sQuickShareByteField = f;
             }
             if (f.getByte(cell) != 0) return;
+            if (isGroupedMessageCell(cell)) return;
 
             Field ownerF = sQuickShareMsgOwnerField;
             if (ownerF == null || ownerF.getDeclaringClass() != msgObj.getClass()) {
@@ -3351,6 +3391,7 @@ public final class VortexGramHooks {
                 sQuickShareByteField = f;
             }
             if (f.getByte(cell) != 0) return;
+            if (isGroupedMessageCell(cell)) return;
 
             ensureQuickSaveReflection(cell);
             if (qsGetMessageObjMethod == null) return;
@@ -3537,6 +3578,127 @@ public final class VortexGramHooks {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * Sends messages with an on-the-fly edited text/caption from Extended Share Menu.
+     * Returns true if fully handled (original forwardMessages should be skipped),
+     * or false if media files are not cached locally (caller falls back to forwardMessages
+     * with forced hideCaption=true and sends the edited text right after).
+     */
+    public static boolean sendEditedMessages(
+        Object sendHelper,
+        ArrayList<?> messages,
+        long peer,
+        String editedText,
+        boolean includeCaption
+    ) {
+        if (sendHelper == null || messages == null || messages.isEmpty()) return false;
+        String finalText = (includeCaption && editedText != null) ? editedText : "";
+        try {
+            Method getAccInst = sendHelper.getClass().getMethod("getAccountInstance");
+            Object accInst = getAccInst.invoke(sendHelper);
+            Method getFileLoader = sendHelper.getClass().getMethod("getFileLoader");
+            Object fileLoader = getFileLoader.invoke(sendHelper);
+
+            if (qsFileLoaderGetPathMethod == null && fileLoader != null) {
+                for (Method m : fileLoader.getClass().getDeclaredMethods()) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                        && pts.length == 1
+                        && pts[0].getName().endsWith("TLRPC$Message")
+                        && m.getReturnType() == java.io.File.class) {
+                        m.setAccessible(true);
+                        qsFileLoaderGetPathMethod = m;
+                        break;
+                    }
+                }
+            }
+
+            ArrayList<Object> mediaOwners = new ArrayList<>();
+            ArrayList<Boolean> mediaIsPhoto = new ArrayList<>();
+            ArrayList<String> mediaMimes = new ArrayList<>();
+            ArrayList<java.io.File> mediaFiles = new ArrayList<>();
+            boolean hasAnyRealMedia = false;
+
+            for (Object msgObj : messages) {
+                Object owner = extractMessageOwner(msgObj);
+                if (owner == null) continue;
+                Object media = null;
+                try { media = owner.getClass().getField("media").get(owner); } catch (Throwable ignored) {}
+                if (media != null) {
+                    String mName = media.getClass().getSimpleName();
+                    if (!mName.contains("Empty") && !mName.contains("WebPage")) {
+                        hasAnyRealMedia = true;
+                        boolean isPhoto = mName.contains("Photo");
+                        String mime = null;
+                        try {
+                            Object doc = media.getClass().getField("document").get(media);
+                            if (doc != null) {
+                                mime = (String) doc.getClass().getField("mime_type").get(doc);
+                            }
+                        } catch (Throwable ignored) {}
+                        java.io.File localFile = null;
+                        if (qsFileLoaderGetPathMethod != null) {
+                            localFile = (java.io.File) qsFileLoaderGetPathMethod.invoke(null, owner);
+                        }
+                        if (localFile == null || !localFile.exists() || localFile.length() <= 0L) {
+                            // Media is not cached locally: let native forwardMessages carry the media
+                            // with hideCaption=true, and follow up with our edited text.
+                            if (!finalText.isEmpty()) {
+                                final Object shFinal = sendHelper;
+                                final String txtFinal = finalText;
+                                final long peerFinal = peer;
+                                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                                    () -> sendTextChunked(shFinal, txtFinal, null, peerFinal),
+                                    250L
+                                );
+                            }
+                            return false;
+                        }
+                        mediaOwners.add(owner);
+                        mediaIsPhoto.add(isPhoto);
+                        mediaMimes.add(mime);
+                        mediaFiles.add(localFile);
+                    }
+                }
+            }
+
+            if (!hasAnyRealMedia) {
+                if (!finalText.isEmpty()) {
+                    sendTextChunked(sendHelper, finalText, null, peer);
+                }
+                return true;
+            }
+
+            if (accInst == null) return false;
+            boolean splitLongCaption = finalText.length() > 1024;
+            boolean captionAttached = false;
+            for (int i = 0; i < mediaFiles.size(); i++) {
+                String path = mediaFiles.get(i).getAbsolutePath();
+                String cap = (!captionAttached && !splitLongCaption && !finalText.isEmpty()) ? finalText : null;
+                boolean sent = false;
+                if (mediaIsPhoto.get(i)) {
+                    sent = invokePrepareSendingPhoto(sendHelper.getClass(), accInst, path, peer, cap, null);
+                }
+                if (!sent) {
+                    sent = invokePrepareSendingDocuments(sendHelper.getClass(), accInst, path, cap, mediaMimes.get(i), peer);
+                }
+                if (sent && cap != null) {
+                    captionAttached = true;
+                }
+            }
+            if (!finalText.isEmpty() && (!captionAttached || splitLongCaption)) {
+                sendTextChunked(sendHelper, finalText, null, peer);
+            }
+            return true;
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.w(ctx, "sendEditedMessages error: " + t.getMessage());
+            }
+            return false;
+        }
+    }
+
     private static int performNoForwardsQuickSave(Context ctx, Object sendHelper, ArrayList<Object> messages, long myUid) {
         int saved = 0;
         sQuickSaveBypassPeer = myUid;

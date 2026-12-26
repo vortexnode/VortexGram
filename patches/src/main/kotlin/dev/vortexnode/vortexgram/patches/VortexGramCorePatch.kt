@@ -3604,6 +3604,12 @@ val vortexGramCorePatch = bytecodePatch(
                         }?.addInstructions(
                             0,
                             """
+                            invoke-static/range {p0 .. p3}, $SHARE_MENU_CLASS->trySendEditedActive(Ljava/lang/Object;Ljava/util/ArrayList;J)Z
+                            move-result v0
+                            if-eqz v0, :vgram_fwd_continue
+                            const/4 v0, 0x1
+                            return v0
+                            :vgram_fwd_continue
                             move/from16 v0, p4
                             invoke-static {v0}, $SHARE_MENU_CLASS->overrideActiveDropAuthor(Z)Z
                             move-result v0
