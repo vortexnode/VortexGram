@@ -20,7 +20,7 @@ private const val MSG_MENU_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexG
 @Suppress("unused")
 val extendedMessageActionsPatch = bytecodePatch(
     name = "Extended Message Actions",
-    description = "Adds extended message context menu actions (Copy part of text, Copy photo to clipboard, Message details with video cover saver and optional JSON dump), Quick Save and Quick Share buttons on posts, and Extended Share Menu with folder tabs and on-the-fly editing. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
+    description = "Adds extended message context menu actions (Copy part of text, Copy photo to clipboard, Message details, Repeat, Reply in PM, Local Bookmarks), Quick Save and Quick Share buttons on posts, and Extended Share Menu with folder tabs and on-the-fly editing. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -319,13 +319,49 @@ val extendedMessageActionsPatch = bytecodePatch(
                 }
             }
 
+            // Resolve ChatActivity.showFieldPanelForReply(MessageObject)V (1-arg wrapper calling 12-arg showFieldPanel)
+            var replyPanelMethodName: String? = null
+            if (messageObjectType != null) {
+                replyPanelMethodName = chatMut.methods.firstOrNull { m ->
+                    (m.accessFlags and 0x408) == 0 &&
+                        m.returnType == "V" &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type == messageObjectType &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null &&
+                                ref.definingClass == chatActivityType &&
+                                ref.parameterTypes.size == 12 &&
+                                ref.parameterTypes[0] == "Z" &&
+                                ref.parameterTypes[1] == messageObjectType &&
+                                ref.returnType == "V"
+                        } == true
+                }?.name
+            }
+
+            // Resolve ChatActivity.forwardMessages(ArrayList, Z, Z, Z, I, J)V (handles currentDialogId + forum topicId natively)
+            val forwardSelfMethodName = chatMut.methods.firstOrNull { m ->
+                (m.accessFlags and 0x408) == 0 &&
+                    m.returnType == "V" &&
+                    m.parameters.size == 6 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[1].type == "Z" &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "Z" &&
+                    m.parameters[4].type == "I" &&
+                    m.parameters[5].type == "J"
+            }?.name
+
+            val chatActJavaName = chatActivityType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
             val selField = selectedObjectFieldName ?: ""
             val ownField = messageOwnerFieldName ?: ""
             val cmFlag = if (createMenuHooked) 1 else 0
             val poFlag = if (processOptionHooked) 1 else 0
             val grpField = selectedObjectGroupFieldName ?: ""
             val grpListField = menuGroupListFieldName ?: ""
-            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount"
+            val rpMethod = replyPanelMethodName ?: ""
+            val fwdMethod = forwardSelfMethodName ?: ""
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod"
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(

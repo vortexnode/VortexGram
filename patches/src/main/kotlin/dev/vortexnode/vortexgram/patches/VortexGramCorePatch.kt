@@ -1021,6 +1021,80 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
+        // 15b. Chat Ergonomics: Disable pull-to-archive gesture at top of chat list (DialogsRecyclerView.onTouchEvent)
+        var dialogsRvType: String? = null
+        classDefForEach { cls ->
+            if (dialogsRvType != null) return@classDefForEach
+            val hasTouch = cls.methods.any { m ->
+                m.name == "onTouchEvent" &&
+                    m.parameters.size == 1 &&
+                    m.parameters[0].type == "Landroid/view/MotionEvent;" &&
+                    m.returnType == "Z"
+            }
+            if (!hasTouch) return@classDefForEach
+            val hasArchiveHidden = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "archiveHidden"
+                } == true
+            }
+            if (hasArchiveHidden) {
+                dialogsRvType = cls.type
+            }
+        }
+        if (dialogsRvType != null) {
+            val touchM = mutableClassDefBy(dialogsRvType!!).methods.firstOrNull {
+                it.name == "onTouchEvent" &&
+                    it.parameters.size == 1 &&
+                    it.parameters[0].type == "Landroid/view/MotionEvent;" &&
+                    it.returnType == "Z"
+            }
+            val tInsns = touchM?.implementation?.instructions?.toList()
+            if (touchM != null && tInsns != null) {
+                // Find: const/4 vX, 0x2 ; if-ne vY, vX, ... ; invoke-virtual {vZ}, <DialogsActivity>-><hasHiddenArchive>()Z ; move-result vR
+                var insertIdx = -1
+                var reg = -1
+                for (idx in 2 until tInsns.size - 1) {
+                    val insn = tInsns[idx]
+                    if (insn.opcode == Opcode.INVOKE_VIRTUAL && tInsns[idx + 1].opcode == Opcode.MOVE_RESULT) {
+                        val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        if (mref != null &&
+                            mref.parameterTypes.isEmpty() &&
+                            mref.returnType == "Z" &&
+                            !mref.definingClass.startsWith("Landroid/") &&
+                            !mref.definingClass.startsWith("Landroidx/")
+                        ) {
+                            // Verify preceding const/4 0x2 + if-ne within 4 instructions
+                            val hasStage2Check = (maxOf(0, idx - 4) until idx).any { j ->
+                                tInsns[j].opcode == Opcode.CONST_4 &&
+                                    (tInsns[j] as? NarrowLiteralInstruction)?.narrowLiteral == 2
+                            }
+                            if (hasStage2Check) {
+                                val r = (tInsns[idx + 1] as OneRegisterInstruction).registerA
+                                if (r in 0..15) {
+                                    reg = r
+                                    insertIdx = idx + 2
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+                if (insertIdx > 0 && reg in 0..15) {
+                    touchM.addInstructions(
+                        insertIdx,
+                        """
+                        if-eqz v$reg, :vg_skip_pull_arch
+                        invoke-static {}, $HOOKS_CLASS->shouldDisablePullToArchive()Z
+                        move-result v$reg
+                        xor-int/lit8 v$reg, v$reg, 0x1
+                        :vg_skip_pull_arch
+                        nop
+                        """.trimIndent(),
+                    )
+                }
+            }
+        }
+
         // 16. Chat Ergonomics: Disable auto-jump to next channel (ChatPullingDownDrawable.getNextUnreadDialog: static (JIIZ[I)TLRPC$Dialog;)
         var nextChannelType: String? = null
         var nextChannelMethodName: String? = null
@@ -1122,6 +1196,37 @@ val vortexGramCorePatch = bytecodePatch(
                                 }
                             }
                         }
+                        // Also locate forum-topic pull check right after megagroup (iget-boolean isTopicMode -> if-eqz -> iget-object TLRPC$User)
+                        var topicInsertIdx = -1
+                        var topicReg = -1
+                        for (i in (megagroupIdx + 1) until minOf(insns.size - 3, megagroupIdx + 14)) {
+                            if (insns[i].opcode == Opcode.IGET_BOOLEAN && insns[i + 1].opcode == Opcode.IF_EQZ) {
+                                val nextRef = (insns[i + 2] as? ReferenceInstruction)?.reference
+                                if (nextRef is FieldReference && nextRef.type == "Lorg/telegram/tgnet/TLRPC${'$'}User;") {
+                                    val r = (insns[i] as TwoRegisterInstruction).registerA
+                                    if (r in 0..15) {
+                                        topicReg = r
+                                        topicInsertIdx = i + 1
+                                        break
+                                    }
+                                }
+                            }
+                        }
+
+                        // Insert higher index first so earlier index stays valid
+                        if (topicInsertIdx > 0 && topicReg in 0..15) {
+                            scrollMethod.addInstructions(
+                                topicInsertIdx,
+                                """
+                                if-eqz v$topicReg, :vg_skip_topic_pull
+                                invoke-static {}, $HOOKS_CLASS->shouldDisableNextTopic()Z
+                                move-result v$topicReg
+                                xor-int/lit8 v$topicReg, v$topicReg, 0x1
+                                :vg_skip_topic_pull
+                                nop
+                                """.trimIndent(),
+                            )
+                        }
                         if (insertIdx > 0 && reg in 0..15) {
                             scrollMethod.addInstructions(
                                 insertIdx,
@@ -1138,6 +1243,31 @@ val vortexGramCorePatch = bytecodePatch(
                     }
                 }
             }
+
+            // 16b. Also guard ChatPullingDownDrawable.updateNextTopic()V directly for forum topics
+            mutableClassDefBy(nextChannelType!!).methods.firstOrNull { m ->
+                (m.accessFlags and 0x408) == 0 &&
+                    m.parameters.isEmpty() &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is FieldReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_forumTopic;"
+                    } == true &&
+                    m.implementation?.instructions?.none { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference && ref.name == nextChannelMethodName
+                    } == true
+            }?.addInstructions(
+                0,
+                """
+                invoke-static {}, $HOOKS_CLASS->shouldDisableNextTopic()Z
+                move-result v0
+                if-eqz v0, :vg_allow_next_topic
+                return-void
+                :vg_allow_next_topic
+                nop
+                """.trimIndent(),
+            )
         }
 
         // 17. Privacy: Forward without author (TLRPC$TL_messages_forwardMessages.serializeToStream -> drop_author = true)

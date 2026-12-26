@@ -63,6 +63,11 @@ public final class VortexGramLogManager {
     private static final AtomicInteger msgMenuDetails = new AtomicInteger(0);
     private static final AtomicInteger msgMenuCoverSave = new AtomicInteger(0);
     private static final AtomicInteger msgMenuJson = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuRepeat = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuReplyPm = new AtomicInteger(0);
+    private static final AtomicInteger msgMenuBookmark = new AtomicInteger(0);
+    private static volatile boolean loggedDisablePullToArchive = false;
+    private static volatile boolean loggedDisableNextTopic = false;
     private static final AtomicInteger fgTransitions = new AtomicInteger(0);
     private static final AtomicInteger bgTransitions = new AtomicInteger(0);
     private static volatile long lastUpsellBurstMs = 0L;
@@ -522,6 +527,8 @@ public final class VortexGramLogManager {
             + " | amoled=" + VortexGramPrefs.isAmoledBlack(ctx)
             + " | disable_chat_swipe=" + VortexGramPrefs.isDisableChatSwipe(ctx)
             + " | disable_next_channel=" + VortexGramPrefs.isDisableNextChannel(ctx)
+            + " | disable_pull_to_archive=" + VortexGramPrefs.isDisablePullToArchive(ctx)
+            + " | disable_next_topic=" + VortexGramPrefs.isDisableNextTopic(ctx)
             + " | forward_no_author=" + VortexGramPrefs.isForwardNoAuthor(ctx)
             + " | rear_camera_video_notes=" + VortexGramPrefs.isRearCameraVideoNotes(ctx)
             + " | original_filename=" + VortexGramPrefs.isOriginalFilename(ctx)
@@ -559,11 +566,14 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isConfirmSendVoice(ctx) + "/"
             + VortexGramPrefs.isConfirmSendVideoNote(ctx) + "/"
             + VortexGramPrefs.isConfirmSendPhoto(ctx)
-            + " | msg_menu(part/photo/det/json)="
+            + " | msg_menu(part/photo/det/json/rep/rpm/bm)="
             + VortexGramPrefs.isMsgMenuCopyPartEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuCopyPhotoEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuDetailsEnabled(ctx) + "/"
-            + VortexGramPrefs.isMsgMenuDetailsJsonEnabled(ctx)
+            + VortexGramPrefs.isMsgMenuDetailsJsonEnabled(ctx) + "/"
+            + VortexGramPrefs.isMsgMenuRepeatEnabled(ctx) + "/"
+            + VortexGramPrefs.isMsgMenuReplyPmEnabled(ctx) + "/"
+            + VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 
@@ -708,10 +718,11 @@ public final class VortexGramLogManager {
             + " | health(W/E/A)=" + warningCount.get() + "/" + errorCount.get() + "/" + anomalyCount.get()
             + " | blocked(ads/analytics/updates/upsells/stories)="
             + adsBlocked.get() + "/" + analyticsBlocked.get() + "/" + updatesBlocked.get() + "/" + upsellsBlocked.get() + "/" + storiesHidden.get()
-            + " | msgMenu(open/inj/part/photo/det/cov/json)="
+            + " | msgMenu(open/inj/part/photo/det/cov/json/rep/rpm/bm)="
             + msgMenuOpened.get() + "/" + msgMenuInjected.get() + "/"
             + msgMenuCopyPart.get() + "/" + msgMenuCopyPhoto.get() + "/"
-            + msgMenuDetails.get() + "/" + msgMenuCoverSave.get() + "/" + msgMenuJson.get();
+            + msgMenuDetails.get() + "/" + msgMenuCoverSave.get() + "/" + msgMenuJson.get() + "/"
+            + msgMenuRepeat.get() + "/" + msgMenuReplyPm.get() + "/" + msgMenuBookmark.get();
     }
 
     private static void installCrashHandler(final Context app) {
@@ -1039,5 +1050,31 @@ public final class VortexGramLogManager {
 
     public static void recordMsgMenuJson() {
         msgMenuJson.incrementAndGet();
+    }
+
+    public static void recordMsgMenuRepeat() {
+        msgMenuRepeat.incrementAndGet();
+    }
+
+    public static void recordMsgMenuReplyPm() {
+        msgMenuReplyPm.incrementAndGet();
+    }
+
+    public static void recordMsgMenuBookmark() {
+        msgMenuBookmark.incrementAndGet();
+    }
+
+    public static void recordDisablePullToArchiveActive(Context ctx) {
+        if (!loggedDisablePullToArchive) {
+            loggedDisablePullToArchive = true;
+            i(ctx, "Disable pull-to-archive hook active");
+        }
+    }
+
+    public static void recordDisableNextTopicActive(Context ctx) {
+        if (!loggedDisableNextTopic) {
+            loggedDisableNextTopic = true;
+            i(ctx, "Disable auto-jump to next topic hook active");
+        }
     }
 }

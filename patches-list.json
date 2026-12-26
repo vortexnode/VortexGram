@@ -9,7 +9,7 @@
     },
     {
       "name": "Extended Message Actions",
-      "description": "Adds extended message context menu actions (Copy part of text, Copy photo to clipboard, Message details with video cover saver and optional JSON dump), Quick Save and Quick Share buttons on posts, and Extended Share Menu with folder tabs and on-the-fly editing. Enabled by default when patching; individual toggles start OFF in VortexGram Settings."
+      "description": "Adds extended message context menu actions (Copy part of text, Copy photo to clipboard, Message details, Repeat, Reply in PM, Local Bookmarks), Quick Save and Quick Share buttons on posts, and Extended Share Menu with folder tabs and on-the-fly editing. Enabled by default when patching; individual toggles start OFF in VortexGram Settings."
     },
     {
       "name": "Local Telegram Premium",

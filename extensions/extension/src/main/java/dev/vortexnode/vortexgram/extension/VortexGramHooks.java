@@ -622,6 +622,28 @@ public final class VortexGramHooks {
         return false;
     }
 
+    public static boolean shouldDisablePullToArchive() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isDisablePullToArchive(ctx)) {
+                VortexGramLogManager.recordDisablePullToArchiveActive(ctx);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    public static boolean shouldDisableNextTopic() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isDisableNextTopic(ctx)) {
+                VortexGramLogManager.recordDisableNextTopicActive(ctx);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     public static void markLocalPremiumPatched() {
         localPremiumPatched = true;
     }
@@ -937,8 +959,35 @@ public final class VortexGramHooks {
     }
 
 
+    private static volatile long sForceQuoteOverrideUntilMs = 0L;
+
+    public static void setForceQuoteOverride(long durationMs) {
+        sForceQuoteOverrideUntilMs = android.os.SystemClock.uptimeMillis() + Math.max(0L, durationMs);
+    }
+
+    public static void suppressSendConfirmForPeer(long peer, long durationMs) {
+        sQuickSaveBypassPeer = peer;
+        sQuickSaveBypassUntilMs = android.os.SystemClock.uptimeMillis() + Math.max(0L, durationMs);
+    }
+
+    public static Object getLastTelegramFragment() {
+        try {
+            if (qsLaunchGetFragMethod == null) {
+                Class<?> la = Class.forName("org.telegram.ui.LaunchActivity");
+                qsLaunchGetFragMethod = la.getDeclaredMethod("getLastFragment");
+                qsLaunchGetFragMethod.setAccessible(true);
+            }
+            return qsLaunchGetFragMethod.invoke(null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     public static boolean isForwardNoAuthor() {
         try {
+            if (sForceQuoteOverrideUntilMs > android.os.SystemClock.uptimeMillis()) {
+                return false;
+            }
             Context ctx = VortexGramPrefs.getAppContext();
             boolean enabled = ctx != null && VortexGramPrefs.isForwardNoAuthor(ctx);
             if (enabled) VortexGramLogManager.recordForwardNoAuthorActive(ctx);

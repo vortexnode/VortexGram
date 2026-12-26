@@ -26,6 +26,8 @@ public final class VortexGramPrefs {
     public static final String KEY_AMOLED_BLACK = "vg_amoled_black";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
+    public static final String KEY_DISABLE_PULL_TO_ARCHIVE = "vg_disable_pull_to_archive";
+    public static final String KEY_DISABLE_NEXT_TOPIC = "vg_disable_next_topic";
     public static final String KEY_LOCAL_PREMIUM = "vg_local_premium";
     public static final String KEY_FORWARD_NO_AUTHOR = "vg_forward_no_author";
     public static final String KEY_REAR_CAMERA_VIDEO_NOTES = "vg_rear_camera_video_notes";
@@ -86,6 +88,10 @@ public final class VortexGramPrefs {
     public static final String KEY_MSG_MENU_COPY_PHOTO = "vg_msg_menu_copy_photo";
     public static final String KEY_MSG_MENU_DETAILS = "vg_msg_menu_details";
     public static final String KEY_MSG_MENU_DETAILS_JSON = "vg_msg_menu_details_json";
+    public static final String KEY_MSG_MENU_REPEAT = "vg_msg_menu_repeat";
+    public static final String KEY_MSG_MENU_REPEAT_NO_QUOTE = "vg_msg_menu_repeat_no_quote";
+    public static final String KEY_MSG_MENU_REPLY_PM = "vg_msg_menu_reply_pm";
+    public static final String KEY_MSG_MENU_BOOKMARKS = "vg_msg_menu_bookmarks";
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
@@ -121,6 +127,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_EXTENDED_SHARE = "feat_extended_share_036";
     public static final String FEATURE_COLLAPSE_LONG_POSTS = "feat_collapse_long_posts_042";
     public static final String FEATURE_MESSAGE_MENU_STAGE1 = "feat_msg_menu_stage1_058";
+    public static final String FEATURE_MESSAGE_MENU_STAGE2 = "feat_msg_menu_stage2_059";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -156,7 +163,8 @@ public final class VortexGramPrefs {
         FEATURE_QUICK_SHARE,
         FEATURE_EXTENDED_SHARE,
         FEATURE_COLLAPSE_LONG_POSTS,
-        FEATURE_MESSAGE_MENU_STAGE1
+        FEATURE_MESSAGE_MENU_STAGE1,
+        FEATURE_MESSAGE_MENU_STAGE2
     };
 
     private static volatile Context appContext;
@@ -346,6 +354,22 @@ public final class VortexGramPrefs {
     }
     public static void setDisableNextChannel(Context ctx, boolean v) {
         prefs(ctx).edit().putBoolean(KEY_DISABLE_NEXT_CHANNEL, v).apply();
+    }
+
+    public static boolean isDisablePullToArchive(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_DISABLE_PULL_TO_ARCHIVE, false);
+    }
+
+    public static void setDisablePullToArchive(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_DISABLE_PULL_TO_ARCHIVE, v).apply();
+    }
+
+    public static boolean isDisableNextTopic(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_DISABLE_NEXT_TOPIC, false);
+    }
+
+    public static void setDisableNextTopic(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_DISABLE_NEXT_TOPIC, v).apply();
     }
 
     public static boolean isLocalPremium(Context ctx) {
@@ -852,6 +876,46 @@ public final class VortexGramPrefs {
     public static void setMsgMenuDetailsJsonEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_MSG_MENU_DETAILS_JSON, enabled).apply();
+    }
+
+    public static boolean isMsgMenuRepeatEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_REPEAT, false);
+    }
+
+    public static void setMsgMenuRepeatEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_REPEAT, enabled).apply();
+    }
+
+    public static boolean isMsgMenuRepeatNoQuoteEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p == null || p.getBoolean(KEY_MSG_MENU_REPEAT_NO_QUOTE, true);
+    }
+
+    public static void setMsgMenuRepeatNoQuoteEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_REPEAT_NO_QUOTE, enabled).apply();
+    }
+
+    public static boolean isMsgMenuReplyPmEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_REPLY_PM, false);
+    }
+
+    public static void setMsgMenuReplyPmEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_REPLY_PM, enabled).apply();
+    }
+
+    public static boolean isMsgMenuBookmarksEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_BOOKMARKS, false);
+    }
+
+    public static void setMsgMenuBookmarksEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_BOOKMARKS, enabled).apply();
     }
 
     public static int getMsgMenuEnabledCount(Context ctx) {
