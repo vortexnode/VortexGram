@@ -23,6 +23,8 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -37,16 +39,21 @@ import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Extended Message Context Menu (Stage 1: Copy part of text, Copy photo to clipboard,
- * Message details with Save video cover & redacted JSON viewer).
+ * Extended Message Context Menu (Stage 1: Copy part of text with album caption support,
+ * Copy photo to clipboard with multi-photo album picker, and sectioned Message details
+ * with DC locations, chat/link/activity/flags metadata, Save video cover, and redacted JSON).
  * Invoked from ChatActivity.createMenu and ChatActivity.processSelectedOption.
  */
 public final class VortexGramMessageMenu {
@@ -56,6 +63,8 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_DETAILS = 9003;
 
     private static volatile String sSelectedObjectField;
+    private static volatile String sSelectedGroupField;
+    private static volatile String sGroupListField;
     private static volatile String sMessageOwnerField;
     private static volatile boolean sCreateMenuHooked;
     private static volatile boolean sProcessOptionHooked;
@@ -64,6 +73,9 @@ public final class VortexGramMessageMenu {
     private static volatile boolean sFileProviderResolved;
     private static volatile Method sFileLoaderGetPathMsgMethod;
     private static volatile Method sFileLoaderGetPathAttachMethod;
+    private static volatile Method sGetCurrentChatMethod;
+    private static volatile Method sGetCurrentUserMethod;
+    private static volatile boolean sChatGettersResolved;
 
     private VortexGramMessageMenu() {}
 
@@ -74,14 +86,18 @@ public final class VortexGramMessageMenu {
         if (parts.length >= 2 && !parts[1].isEmpty()) sMessageOwnerField = parts[1];
         if (parts.length >= 3) sCreateMenuHooked = "1".equals(parts[2]);
         if (parts.length >= 4) sProcessOptionHooked = "1".equals(parts[3]);
+        if (parts.length >= 5 && !parts[4].isEmpty()) sSelectedGroupField = parts[4];
+        if (parts.length >= 6 && !parts[5].isEmpty()) sGroupListField = parts[5];
     }
 
     public static String getBridgeStatus() {
         String sel = sSelectedObjectField != null ? sSelectedObjectField : "null";
+        String grp = sSelectedGroupField != null ? sSelectedGroupField : "null";
+        String gl = sGroupListField != null ? sGroupListField : "null";
         String own = sMessageOwnerField != null ? sMessageOwnerField : "null";
         int hooks = (sCreateMenuHooked ? 1 : 0) + (sProcessOptionHooked ? 1 : 0);
         boolean ok = sSelectedObjectField != null && sMessageOwnerField != null && hooks == 2;
-        return (ok ? "ok" : "warn") + "(" + sel + "/" + own + ",hooks=" + hooks + "/2)";
+        return (ok ? "ok" : "warn") + "(" + sel + "/" + grp + "/" + gl + "/" + own + ",hooks=" + hooks + "/2)";
     }
 
     /**
@@ -114,9 +130,12 @@ public final class VortexGramMessageMenu {
             }
 
             int msgId = getIntField(owner, "id", 0);
-            String text = extractMessageText(owner);
+            List<Object> groupMsgs = getSelectedGroupMessages(chatActivity);
+            int albumSize = groupMsgs.size();
+            String text = extractMessageText(chatActivity, owner);
             boolean hasText = text != null && !text.trim().isEmpty();
-            boolean isCopyablePhoto = isCopyablePhotoMessage(owner);
+            List<Object> albumPhotos = collectAlbumPhotoOwners(chatActivity, owner);
+            boolean hasCopyablePhoto = !albumPhotos.isEmpty();
             boolean isVideo = isVideoOrGifMessage(owner);
 
             VortexGramLogManager.recordMsgMenuOpened();
@@ -136,12 +155,12 @@ public final class VortexGramMessageMenu {
             }
 
             if (wantCopyPhoto) {
-                if (isCopyablePhoto) {
+                if (hasCopyablePhoto) {
                     items.add(VortexGramLocales.t(ctx, "msg_menu_copy_photo"));
                     options.add(OPTION_COPY_PHOTO);
                     icons.add(resolveDrawableId(ctx, "msg_gallery", 0x7f0805b4));
                     injectedCount++;
-                    diag.append("copyPhoto ");
+                    diag.append("copyPhoto(").append(albumPhotos.size()).append(") ");
                 } else {
                     diag.append("copyPhoto:skip(notPhoto) ");
                 }
@@ -159,7 +178,8 @@ public final class VortexGramMessageMenu {
                 VortexGramLogManager.recordMsgMenuInjected(injectedCount);
             }
             VortexGramLogManager.d(ctx, "MessageMenu: opened msgId=" + msgId
-                + " hasText=" + hasText + " isPhoto=" + isCopyablePhoto + " isVideo=" + isVideo
+                + " album=" + albumSize + " photos=" + albumPhotos.size()
+                + " hasText=" + hasText + " isPhoto=" + hasCopyablePhoto + " isVideo=" + isVideo
                 + " injected=" + injectedCount + " [" + diag.toString().trim() + "]");
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "MessageMenu: onCreateMenu failed", t);
@@ -191,12 +211,12 @@ public final class VortexGramMessageMenu {
 
             if (option == OPTION_COPY_PART) {
                 if (activity != null) {
-                    showCopyPartDialog(activity, owner);
+                    showCopyPartDialog(chatActivity, activity, owner);
                 }
                 return true;
             }
             if (option == OPTION_COPY_PHOTO) {
-                copyPhotoToClipboard(chatActivity, ctx, owner);
+                handleCopyPhotoAction(chatActivity, activity, ctx, owner);
                 return true;
             }
             if (option == OPTION_DETAILS) {
@@ -213,8 +233,8 @@ public final class VortexGramMessageMenu {
 
     // ==================== 1. Copy Part of Text ====================
 
-    private static void showCopyPartDialog(final Activity activity, Object owner) {
-        final String text = extractMessageText(owner);
+    private static void showCopyPartDialog(Object chatActivity, final Activity activity, Object owner) {
+        final String text = extractMessageText(chatActivity, owner);
         if (text == null || text.trim().isEmpty()) {
             showToast(activity, VortexGramLocales.t(activity, "msg_menu_no_text"));
             return;
@@ -315,9 +335,208 @@ public final class VortexGramMessageMenu {
         dialog.show();
     }
 
-    // ==================== 2. Copy Photo to Clipboard ====================
+    // ==================== 2. Copy Photo to Clipboard (+ Album Picker) ====================
 
-    private static void copyPhotoToClipboard(Object chatActivity, Context ctx, Object owner) {
+    private static void handleCopyPhotoAction(Object chatActivity, Activity activity, Context ctx, Object selectedOwner) {
+        List<Object> albumPhotos = collectAlbumPhotoOwners(chatActivity, selectedOwner);
+        if (albumPhotos.isEmpty()) {
+            showToast(ctx, VortexGramLocales.t(ctx, "msg_menu_copy_photo_failed"));
+            return;
+        }
+        if (albumPhotos.size() == 1 || activity == null) {
+            copySinglePhotoToClipboard(chatActivity, ctx, albumPhotos.get(0));
+            return;
+        }
+        int selectedMsgId = getIntField(selectedOwner, "id", 0);
+        showAlbumPhotoPickerDialog(chatActivity, activity, albumPhotos, selectedMsgId);
+    }
+
+    private static void showAlbumPhotoPickerDialog(final Object chatActivity, final Activity activity,
+                                                   final List<Object> photos, final int selectedMsgId) {
+        VortexGramLogManager.d(activity, "MessageMenu.copyPhoto: album picker count=" + photos.size()
+            + " selectedMsgId=" + selectedMsgId);
+
+        final boolean dark = isDarkTheme(activity);
+        final boolean amoled = dark && VortexGramPrefs.isAmoledBlack(activity);
+        final int bgColor = amoled ? 0xFF000000 : (dark ? 0xFF1E242B : 0xFFFFFFFF);
+        final int textColor = dark ? 0xFFF1F5F9 : 0xFF111827;
+        final int subColor = dark ? 0xFF94A3B8 : 0xFF64748B;
+        final int tileBg = amoled ? 0xFF121519 : (dark ? 0xFF262E38 : 0xFFE5E7EB);
+        final int accent = 0xFF3B82F6;
+
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 12));
+        root.setBackground(roundRect(bgColor, dp(activity, 18)));
+
+        TextView titleTv = new TextView(activity);
+        titleTv.setText(VortexGramLocales.t(activity, "msg_menu_pick_photo_title"));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextColor(textColor);
+        root.addView(titleTv);
+
+        TextView hintTv = new TextView(activity);
+        hintTv.setText(VortexGramLocales.t(activity, "msg_menu_pick_photo_hint"));
+        hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        hintTv.setTextColor(subColor);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.topMargin = dp(activity, 3);
+        hintLp.bottomMargin = dp(activity, 12);
+        root.addView(hintTv, hintLp);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+        builder.setView(root);
+        final AlertDialog dialog = builder.create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout grid = new LinearLayout(activity);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(grid, new ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int gap = dp(activity, 8);
+        int tileHeight = dp(activity, 124);
+        final List<Bitmap> bitmapsToRecycle = new ArrayList<>();
+
+        for (int i = 0; i < photos.size(); i += 2) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rowLp.topMargin = gap;
+
+            for (int col = 0; col < 2; col++) {
+                int idx = i + col;
+                LinearLayout.LayoutParams cellLp = new LinearLayout.LayoutParams(0, tileHeight, 1f);
+                if (col == 1) cellLp.leftMargin = gap;
+
+                if (idx >= photos.size()) {
+                    View spacer = new View(activity);
+                    row.addView(spacer, cellLp);
+                    continue;
+                }
+
+                final Object photoOwner = photos.get(idx);
+                final int photoMsgId = getIntField(photoOwner, "id", 0);
+                final boolean isSelected = (photoMsgId != 0 && photoMsgId == selectedMsgId);
+                final int displayIdx = idx + 1;
+
+                FrameLayout tile = new FrameLayout(activity);
+                GradientDrawable tileDrawable = roundRect(tileBg, dp(activity, 12));
+                if (isSelected) {
+                    tileDrawable.setStroke(dp(activity, 2.5f), accent);
+                }
+                tile.setBackground(tileDrawable);
+                tile.setClipToOutline(true);
+                int strokePad = isSelected ? dp(activity, 2.5f) : 0;
+                tile.setPadding(strokePad, strokePad, strokePad, strokePad);
+
+                File f = resolveMessageMediaFile(chatActivity, photoOwner);
+                Bitmap thumb = (f != null && f.exists() && f.length() > 0) ? decodeThumbnail(f, 320) : null;
+                if (thumb != null) {
+                    bitmapsToRecycle.add(thumb);
+                    ImageView iv = new ImageView(activity);
+                    iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    iv.setImageBitmap(thumb);
+                    tile.addView(iv, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                } else {
+                    TextView emptyTv = new TextView(activity);
+                    emptyTv.setText("#" + displayIdx);
+                    emptyTv.setTextColor(subColor);
+                    emptyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+                    emptyTv.setGravity(Gravity.CENTER);
+                    tile.addView(emptyTv, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+
+                TextView badge = new TextView(activity);
+                badge.setText("#" + displayIdx);
+                badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                badge.setTypeface(Typeface.DEFAULT_BOLD);
+                badge.setTextColor(0xFFFFFFFF);
+                badge.setPadding(dp(activity, 7), dp(activity, 2), dp(activity, 7), dp(activity, 2));
+                badge.setBackground(roundRect(isSelected ? accent : 0xAA000000, dp(activity, 8)));
+                FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.START);
+                bLp.leftMargin = dp(activity, 6);
+                bLp.bottomMargin = dp(activity, 6);
+                tile.addView(badge, bLp);
+
+                tile.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    copySinglePhotoToClipboard(chatActivity, activity, photoOwner);
+                    dialog.dismiss();
+                });
+
+                row.addView(tile, cellLp);
+            }
+            grid.addView(row, rowLp);
+        }
+
+        int maxH = Math.min(dp(activity, 420),
+            (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.55f));
+        root.addView(scroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.post(() -> {
+            if (scroll.getHeight() > maxH) {
+                ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+                lp.height = maxH;
+                scroll.setLayoutParams(lp);
+            }
+        });
+
+        LinearLayout btnRow = new LinearLayout(activity);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams btnRowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnRowLp.topMargin = dp(activity, 12);
+        root.addView(btnRow, btnRowLp);
+
+        TextView closeBtn = makeDialogButton(activity, VortexGramLocales.t(activity, "msg_menu_close"), subColor, false);
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        btnRow.addView(closeBtn);
+
+        dialog.setOnDismissListener(d -> {
+            for (Bitmap b : bitmapsToRecycle) {
+                try {
+                    if (b != null && !b.isRecycled()) b.recycle();
+                } catch (Throwable ignored) {}
+            }
+            bitmapsToRecycle.clear();
+        });
+        dialog.show();
+    }
+
+    private static Bitmap decodeThumbnail(File file, int reqSizePx) {
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+            int w = opts.outWidth;
+            int h = opts.outHeight;
+            if (w <= 0 || h <= 0) return null;
+            int sample = 1;
+            while ((w / sample) > reqSizePx * 2 || (h / sample) > reqSizePx * 2) {
+                sample *= 2;
+            }
+            BitmapFactory.Options decOpts = new BitmapFactory.Options();
+            decOpts.inSampleSize = sample;
+            decOpts.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeFile(file.getAbsolutePath(), decOpts);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void copySinglePhotoToClipboard(Object chatActivity, Context ctx, Object owner) {
         VortexGramLogManager.recordMsgMenuCopyPhoto();
         File srcFile = resolveMessageMediaFile(chatActivity, owner);
         if (srcFile == null || !srcFile.exists() || srcFile.length() == 0) {
@@ -356,7 +575,6 @@ public final class VortexGramMessageMenu {
             String authority = ctx.getPackageName() + ".provider";
             Uri uri = getFileProviderUri(ctx, authority, targetFile);
             if (uri == null) {
-                // Fallback: try original file directly with FileProvider
                 uri = getFileProviderUri(ctx, authority, srcFile);
             }
             if (uri == null) {
@@ -384,10 +602,25 @@ public final class VortexGramMessageMenu {
 
     // ==================== 3. Message Details (+ Save Video Cover + JSON) ====================
 
+    private static final class DetailSection {
+        final String title;
+        final List<String[]> rows = new ArrayList<>();
+
+        DetailSection(String title) {
+            this.title = title;
+        }
+
+        void add(String label, String value) {
+            if (!TextUtils.isEmpty(label) && !TextUtils.isEmpty(value)) {
+                rows.add(new String[]{label, value});
+            }
+        }
+    }
+
     private static void showDetailsDialog(final Object chatActivity, final Activity activity, final Object owner) {
         VortexGramLogManager.recordMsgMenuDetails();
-        final List<String[]> rows = new ArrayList<>();
         final SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+        final List<DetailSection> sections = new ArrayList<>();
 
         int msgId = getIntField(owner, "id", 0);
         int dateSec = getIntField(owner, "date", 0);
@@ -396,32 +629,58 @@ public final class VortexGramMessageMenu {
         int views = getIntField(owner, "views", 0);
         int forwards = getIntField(owner, "forwards", 0);
 
-        rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_id"), String.valueOf(msgId)});
+        Object currentChat = resolveCurrentChat(chatActivity);
+        Object currentUser = resolveCurrentUser(chatActivity);
+        Object peerObj = getObjField(owner, "peer_id");
+        String peerStr = formatPeer(peerObj);
+        String fromStr = formatPeer(getObjField(owner, "from_id"));
+        long channelId = peerObj != null ? getLongField(peerObj, "channel_id", 0L) : 0L;
+
+        // Section 1: General
+        DetailSection secGeneral = new DetailSection(VortexGramLocales.t(activity, "msg_det_sec_general"));
+        secGeneral.add(VortexGramLocales.t(activity, "msg_det_id"), String.valueOf(msgId));
+        String directLink = buildDirectMessageLink(currentChat, channelId, msgId);
+        if (directLink != null) {
+            secGeneral.add(VortexGramLocales.t(activity, "msg_det_link"), directLink);
+        }
         if (dateSec > 0) {
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_date"), sdf.format(new Date(dateSec * 1000L))});
+            secGeneral.add(VortexGramLocales.t(activity, "msg_det_date"), sdf.format(new Date(dateSec * 1000L)));
         }
         if (editDateSec > 0) {
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_edit_date"), sdf.format(new Date(editDateSec * 1000L))});
+            secGeneral.add(VortexGramLocales.t(activity, "msg_det_edit_date"), sdf.format(new Date(editDateSec * 1000L)));
         }
-
-        String peerStr = formatPeer(getObjField(owner, "peer_id"));
-        if (peerStr != null) {
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_chat_id"), peerStr});
-        }
-        String fromStr = formatPeer(getObjField(owner, "from_id"));
-        if (fromStr != null) {
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_sender_id"), fromStr});
+        Object replyTo = getObjField(owner, "reply_to");
+        if (replyTo != null) {
+            int replyMsgId = getIntField(replyTo, "reply_to_msg_id", 0);
+            int replyTopId = getIntField(replyTo, "reply_to_top_id", 0);
+            if (replyMsgId > 0) {
+                String rVal = "#" + replyMsgId + (replyTopId > 0 && replyTopId != replyMsgId ? " (topic #" + replyTopId + ")" : "");
+                secGeneral.add(VortexGramLocales.t(activity, "msg_det_reply_to"), rVal);
+            }
         }
         if (groupedId != 0L) {
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_group_id"), String.valueOf(groupedId)});
+            int albumCount = getSelectedGroupMessages(chatActivity).size();
+            String grpVal = (albumCount > 1 ? albumCount + " | " : "") + groupedId;
+            secGeneral.add(VortexGramLocales.t(activity, "msg_det_group_id"), grpVal);
         }
-        if (views > 0) {
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_views"), String.valueOf(views)});
-        }
-        if (forwards > 0) {
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_forwards"), String.valueOf(forwards)});
-        }
+        if (!secGeneral.rows.isEmpty()) sections.add(secGeneral);
 
+        // Section 2: Chat & Author
+        DetailSection secChat = new DetailSection(VortexGramLocales.t(activity, "msg_det_sec_chat"));
+        String chatDisplay = formatChatOrUserDisplay(currentChat, currentUser);
+        if (chatDisplay != null) {
+            secChat.add(VortexGramLocales.t(activity, "msg_det_chat"), chatDisplay);
+        }
+        if (peerStr != null) {
+            secChat.add(VortexGramLocales.t(activity, "msg_det_chat_id"), peerStr);
+        }
+        if (fromStr != null) {
+            secChat.add(VortexGramLocales.t(activity, "msg_det_sender_id"), fromStr);
+        }
+        String postAuthor = getStringField(owner, "post_author");
+        if (!TextUtils.isEmpty(postAuthor)) {
+            secChat.add(VortexGramLocales.t(activity, "msg_det_post_author"), postAuthor);
+        }
         Object fwdFrom = getObjField(owner, "fwd_from");
         if (fwdFrom != null) {
             StringBuilder fb = new StringBuilder();
@@ -437,31 +696,71 @@ public final class VortexGramMessageMenu {
             if (fwdPost > 0) fb.append(" #").append(fwdPost);
             if (fwdDate > 0) fb.append("\n").append(sdf.format(new Date(fwdDate * 1000L)));
             if (fb.length() > 0) {
-                rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_fwd"), fb.toString()});
+                secChat.add(VortexGramLocales.t(activity, "msg_det_fwd"), fb.toString());
             }
         }
+        if (!secChat.rows.isEmpty()) sections.add(secChat);
 
+        // Section 3: Activity & Text
+        DetailSection secActivity = new DetailSection(VortexGramLocales.t(activity, "msg_det_sec_activity"));
+        if (views > 0) {
+            secActivity.add(VortexGramLocales.t(activity, "msg_det_views"), formatGroupedInt(views));
+        }
+        if (forwards > 0) {
+            secActivity.add(VortexGramLocales.t(activity, "msg_det_forwards"), formatGroupedInt(forwards));
+        }
+        Object repliesObj = getObjField(owner, "replies");
+        if (repliesObj != null) {
+            int repliesCount = getIntField(repliesObj, "replies", 0);
+            if (repliesCount > 0) {
+                secActivity.add(VortexGramLocales.t(activity, "msg_det_comments"), formatGroupedInt(repliesCount));
+            }
+        }
+        int totalReactions = countTotalReactions(owner);
+        if (totalReactions > 0) {
+            secActivity.add(VortexGramLocales.t(activity, "msg_det_reactions"), formatGroupedInt(totalReactions));
+        }
+        String text = extractMessageText(chatActivity, owner);
+        if (text != null && !text.trim().isEmpty()) {
+            String trimmed = text.trim();
+            int charCount = trimmed.length();
+            int wordCount = trimmed.split("\\s+").length;
+            int entityCount = countEntities(chatActivity, owner);
+            String lang = Locale.getDefault().getLanguage();
+            String stats;
+            if ("ru".equals(lang) || "uk".equals(lang)) {
+                stats = charCount + " симв. | " + wordCount + " слов"
+                    + (entityCount > 0 ? " | " + entityCount + " сущн." : "");
+            } else {
+                stats = charCount + " chars | " + wordCount + " words"
+                    + (entityCount > 0 ? " | " + entityCount + " entities" : "");
+            }
+            secActivity.add(VortexGramLocales.t(activity, "msg_det_text_stats"), stats);
+        }
+        if (!secActivity.rows.isEmpty()) sections.add(secActivity);
+
+        // Section 4: Media & File
         Object media = getObjField(owner, "media");
         String mediaTypeLog = "none";
         int dcIdLog = 0;
         boolean hasVideoCover = false;
-
         if (media != null && !media.getClass().getSimpleName().contains("Empty")) {
+            DetailSection secMedia = new DetailSection(VortexGramLocales.t(activity, "msg_det_sec_media"));
             mediaTypeLog = media.getClass().getSimpleName().replace("TL_messageMedia", "");
-            rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_media"), mediaTypeLog});
+            secMedia.add(VortexGramLocales.t(activity, "msg_det_media"), mediaTypeLog);
 
             Object photo = getObjField(media, "photo");
             if (photo != null) {
                 long pid = getLongField(photo, "id", 0L);
                 int dc = getIntField(photo, "dc_id", 0);
                 dcIdLog = dc;
-                if (pid != 0L) rows.add(new String[]{"Photo ID", String.valueOf(pid)});
-                if (dc > 0) rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_dc"), "DC" + dc});
+                if (dc > 0) secMedia.add(VortexGramLocales.t(activity, "msg_det_dc"), formatDc(dc));
+                if (pid != 0L) secMedia.add("Photo ID", String.valueOf(pid));
                 int[] wh = extractLargestPhotoSize(photo);
                 if (wh != null) {
-                    rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_res"), wh[0] + " x " + wh[1]});
+                    secMedia.add(VortexGramLocales.t(activity, "msg_det_res"), wh[0] + " x " + wh[1]);
                     if (wh[2] > 0) {
-                        rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_size"), formatBytes(wh[2])});
+                        secMedia.add(VortexGramLocales.t(activity, "msg_det_size"), formatBytes(wh[2]));
                     }
                 }
             }
@@ -473,12 +772,12 @@ public final class VortexGramMessageMenu {
                 dcIdLog = dc;
                 long size = getLongField(doc, "size", 0L);
                 String mime = getStringField(doc, "mime_type");
-                if (did != 0L) rows.add(new String[]{"Document ID", String.valueOf(did)});
-                if (dc > 0) rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_dc"), "DC" + dc});
-                if (!TextUtils.isEmpty(mime)) rows.add(new String[]{"MIME", mime});
-                if (size > 0L) rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_size"), formatBytes(size)});
+                if (dc > 0) secMedia.add(VortexGramLocales.t(activity, "msg_det_dc"), formatDc(dc));
+                if (did != 0L) secMedia.add("Document ID", String.valueOf(did));
+                if (!TextUtils.isEmpty(mime)) secMedia.add("MIME", mime);
+                if (size > 0L) secMedia.add(VortexGramLocales.t(activity, "msg_det_size"), formatBytes(size));
 
-                extractDocumentAttributes(activity, doc, rows);
+                extractDocumentAttributes(activity, doc, secMedia.rows);
                 if (isVideoOrGifMessage(owner)) {
                     hasVideoCover = (getObjField(media, "video_cover") != null)
                         || hasUsableThumb(doc)
@@ -488,10 +787,19 @@ public final class VortexGramMessageMenu {
 
             File localFile = resolveMessageMediaFile(chatActivity, owner);
             if (localFile != null && localFile.exists()) {
-                rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_path"), localFile.getAbsolutePath()});
+                secMedia.add(VortexGramLocales.t(activity, "msg_det_path"), localFile.getAbsolutePath());
+            } else if (photo != null || doc != null) {
+                secMedia.add(VortexGramLocales.t(activity, "msg_det_path"), VortexGramLocales.t(activity, "msg_det_not_cached"));
             }
+            if (!secMedia.rows.isEmpty()) sections.add(secMedia);
         }
 
+        // Section 5: Technical
+        DetailSection secTech = new DetailSection(VortexGramLocales.t(activity, "msg_det_sec_tech"));
+        String flagsStr = collectActiveFlags(owner);
+        if (!TextUtils.isEmpty(flagsStr)) {
+            secTech.add(VortexGramLocales.t(activity, "msg_det_flags"), flagsStr);
+        }
         Object restrObj = getObjField(owner, "restriction_reason");
         if (restrObj instanceof List && !((List<?>) restrObj).isEmpty()) {
             StringBuilder rb = new StringBuilder();
@@ -503,13 +811,16 @@ public final class VortexGramMessageMenu {
                 if (!TextUtils.isEmpty(rText)) rb.append(rText);
             }
             if (rb.length() > 0) {
-                rows.add(new String[]{VortexGramLocales.t(activity, "msg_det_restriction"), rb.toString()});
+                secTech.add(VortexGramLocales.t(activity, "msg_det_restriction"), rb.toString());
             }
         }
+        if (!secTech.rows.isEmpty()) sections.add(secTech);
 
+        int totalRows = 0;
+        for (DetailSection s : sections) totalRows += s.rows.size();
         VortexGramLogManager.d(activity, "MessageMenu.details: opened msgId=" + msgId
-            + " media=" + mediaTypeLog + " dc=" + dcIdLog + " rows=" + rows.size()
-            + " hasCover=" + hasVideoCover);
+            + " media=" + mediaTypeLog + " dc=" + dcIdLog + " sections=" + sections.size()
+            + " rows=" + totalRows + " hasCover=" + hasVideoCover);
 
         final boolean dark = isDarkTheme(activity);
         final boolean amoled = dark && VortexGramPrefs.isAmoledBlack(activity);
@@ -522,7 +833,7 @@ public final class VortexGramMessageMenu {
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 14));
+        root.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 12));
         root.setBackground(roundRect(bgColor, dp(activity, 18)));
 
         TextView titleTv = new TextView(activity);
@@ -539,55 +850,80 @@ public final class VortexGramMessageMenu {
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintLp.topMargin = dp(activity, 3);
-        hintLp.bottomMargin = dp(activity, 10);
+        hintLp.bottomMargin = dp(activity, 8);
         root.addView(hintTv, hintLp);
 
         ScrollView scroll = new ScrollView(activity);
-        scroll.setBackground(roundRect(cardBg, dp(activity, 12)));
-        LinearLayout listBox = new LinearLayout(activity);
-        listBox.setOrientation(LinearLayout.VERTICAL);
-        listBox.setPadding(dp(activity, 12), dp(activity, 6), dp(activity, 12), dp(activity, 6));
-        scroll.addView(listBox, new ViewGroup.LayoutParams(
+        LinearLayout sectionsContainer = new LinearLayout(activity);
+        sectionsContainer.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(sectionsContainer, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final StringBuilder fullCopy = new StringBuilder();
-        for (int i = 0; i < rows.size(); i++) {
-            final String label = rows.get(i)[0];
-            final String value = rows.get(i)[1];
-            if (fullCopy.length() > 0) fullCopy.append("\n");
-            fullCopy.append(label).append(": ").append(value);
+        for (int sIdx = 0; sIdx < sections.size(); sIdx++) {
+            DetailSection sec = sections.get(sIdx);
+            if (fullCopy.length() > 0) fullCopy.append("\n\n");
+            fullCopy.append("[").append(sec.title).append("]");
 
-            LinearLayout row = new LinearLayout(activity);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(activity, 4), dp(activity, 7), dp(activity, 4), dp(activity, 7));
-            row.setOnClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                copyPlainText(activity, value);
-                showToast(activity, label + ": " + VortexGramLocales.t(activity, "msg_menu_copied"));
-            });
-
-            TextView kTv = new TextView(activity);
-            kTv.setText(label);
-            kTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            kTv.setTextColor(subColor);
-            row.addView(kTv);
-
-            TextView vTv = new TextView(activity);
-            vTv.setText(value);
-            vTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-            vTv.setTextColor(textColor);
-            row.addView(vTv);
-
-            listBox.addView(row);
-            if (i < rows.size() - 1) {
-                View div = new View(activity);
-                div.setBackgroundColor(divColor);
-                listBox.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            TextView secHeader = new TextView(activity);
+            secHeader.setText(sec.title.toUpperCase(Locale.getDefault()));
+            secHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            secHeader.setTypeface(Typeface.DEFAULT_BOLD);
+            secHeader.setTextColor(accent);
+            if (Build.VERSION.SDK_INT >= 21) {
+                secHeader.setLetterSpacing(0.06f);
             }
+            LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            shLp.topMargin = sIdx == 0 ? dp(activity, 2) : dp(activity, 12);
+            shLp.bottomMargin = dp(activity, 5);
+            shLp.leftMargin = dp(activity, 4);
+            sectionsContainer.addView(secHeader, shLp);
+
+            LinearLayout card = new LinearLayout(activity);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(roundRect(cardBg, dp(activity, 12)));
+            card.setPadding(dp(activity, 12), dp(activity, 4), dp(activity, 12), dp(activity, 4));
+
+            for (int i = 0; i < sec.rows.size(); i++) {
+                final String label = sec.rows.get(i)[0];
+                final String value = sec.rows.get(i)[1];
+                fullCopy.append("\n").append(label).append(": ").append(value);
+
+                LinearLayout row = new LinearLayout(activity);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(dp(activity, 2), dp(activity, 7), dp(activity, 2), dp(activity, 7));
+                row.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    copyPlainText(activity, value);
+                    showToast(activity, label + ": " + VortexGramLocales.t(activity, "msg_menu_copied"));
+                });
+
+                TextView kTv = new TextView(activity);
+                kTv.setText(label);
+                kTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                kTv.setTextColor(subColor);
+                row.addView(kTv);
+
+                TextView vTv = new TextView(activity);
+                vTv.setText(value);
+                vTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.8f);
+                vTv.setTextColor(textColor);
+                row.addView(vTv);
+
+                card.addView(row);
+                if (i < sec.rows.size() - 1) {
+                    View div = new View(activity);
+                    div.setBackgroundColor(divColor);
+                    card.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                }
+            }
+            sectionsContainer.addView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        int maxH = Math.min(dp(activity, 370),
-            (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.50f));
+        int maxH = Math.min(dp(activity, 500),
+            (int) (activity.getResources().getDisplayMetrics().heightPixels * 0.60f));
         root.addView(scroll, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.post(() -> {
@@ -642,7 +978,7 @@ public final class VortexGramMessageMenu {
         btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams btnRowLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnRowLp.topMargin = dp(activity, 12);
+        btnRowLp.topMargin = dp(activity, 10);
         root.addView(btnRow, btnRowLp);
 
         TextView copyAllBtn = makeDialogButton(activity, VortexGramLocales.t(activity, "msg_menu_copy_all"), accent, false);
@@ -664,6 +1000,131 @@ public final class VortexGramMessageMenu {
         dialog.show();
     }
 
+    private static String formatDc(int dc) {
+        switch (dc) {
+            case 1: return "DC 1 (Miami, US)";
+            case 2: return "DC 2 (Amsterdam, NL)";
+            case 3: return "DC 3 (Miami, US)";
+            case 4: return "DC 4 (Amsterdam, NL)";
+            case 5: return "DC 5 (Singapore, SG)";
+            default: return "DC " + dc;
+        }
+    }
+
+    private static String formatGroupedInt(int value) {
+        try {
+            DecimalFormatSymbols syms = new DecimalFormatSymbols(Locale.US);
+            syms.setGroupingSeparator(' ');
+            DecimalFormat df = new DecimalFormat("#,###", syms);
+            return df.format(value);
+        } catch (Throwable ignored) {
+            return String.valueOf(value);
+        }
+    }
+
+    private static String buildDirectMessageLink(Object currentChat, long channelId, int msgId) {
+        if (msgId <= 0) return null;
+        if (currentChat != null) {
+            String username = getStringField(currentChat, "username");
+            if (!TextUtils.isEmpty(username)) {
+                return "https://t.me/" + username + "/" + msgId;
+            }
+            Object usernamesObj = getObjField(currentChat, "usernames");
+            if (usernamesObj instanceof List) {
+                for (Object u : (List<?>) usernamesObj) {
+                    if (u == null) continue;
+                    if (getBoolField(u, "active", true)) {
+                        String un = getStringField(u, "username");
+                        if (!TextUtils.isEmpty(un)) {
+                            return "https://t.me/" + un + "/" + msgId;
+                        }
+                    }
+                }
+            }
+        }
+        if (channelId > 0L) {
+            return "https://t.me/c/" + channelId + "/" + msgId;
+        }
+        return null;
+    }
+
+    private static String formatChatOrUserDisplay(Object chat, Object user) {
+        if (chat != null) {
+            String title = getStringField(chat, "title");
+            String un = getStringField(chat, "username");
+            if (!TextUtils.isEmpty(title)) {
+                return !TextUtils.isEmpty(un) ? title + " (@" + un + ")" : title;
+            }
+        }
+        if (user != null) {
+            String fn = getStringField(user, "first_name");
+            String ln = getStringField(user, "last_name");
+            String un = getStringField(user, "username");
+            StringBuilder sb = new StringBuilder();
+            if (!TextUtils.isEmpty(fn)) sb.append(fn);
+            if (!TextUtils.isEmpty(ln)) {
+                if (sb.length() > 0) sb.append(" ");
+                sb.append(ln);
+            }
+            if (!TextUtils.isEmpty(un)) {
+                if (sb.length() > 0) sb.append(" ");
+                sb.append("(@").append(un).append(")");
+            }
+            if (sb.length() > 0) return sb.toString();
+        }
+        return null;
+    }
+
+    private static int countTotalReactions(Object owner) {
+        Object reactions = getObjField(owner, "reactions");
+        if (reactions == null) return 0;
+        Object results = getObjField(reactions, "results");
+        if (!(results instanceof List)) return 0;
+        int sum = 0;
+        for (Object r : (List<?>) results) {
+            if (r != null) {
+                sum += getIntField(r, "count", 0);
+            }
+        }
+        return sum;
+    }
+
+    private static int countEntities(Object chatActivity, Object owner) {
+        Object ents = getObjField(owner, "entities");
+        if (ents instanceof List && !((List<?>) ents).isEmpty()) {
+            return ((List<?>) ents).size();
+        }
+        String ownText = getStringField(owner, "message");
+        if (ownText == null || ownText.trim().isEmpty()) {
+            for (Object item : getSelectedGroupMessages(chatActivity)) {
+                Object itemOwner = extractMessageOwner(item);
+                if (itemOwner == null) continue;
+                String t = getStringField(itemOwner, "message");
+                if (t != null && !t.trim().isEmpty()) {
+                    Object gEnts = getObjField(itemOwner, "entities");
+                    if (gEnts instanceof List) return ((List<?>) gEnts).size();
+                    break;
+                }
+            }
+        }
+        return 0;
+    }
+
+    private static String collectActiveFlags(Object owner) {
+        String[] flagNames = new String[]{
+            "post", "out", "silent", "pinned", "noforwards",
+            "media_unread", "from_scheduled", "edit_hide", "invert_media", "legacy"
+        };
+        StringBuilder sb = new StringBuilder();
+        for (String name : flagNames) {
+            if (getBoolField(owner, name, false)) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(name);
+            }
+        }
+        return sb.toString();
+    }
+
     private static void saveVideoCover(Object chatActivity, Activity activity, Object owner) {
         VortexGramLogManager.recordMsgMenuCoverSave();
         try {
@@ -676,7 +1137,6 @@ public final class VortexGramMessageMenu {
             File coverFile = null;
             String sourceKind = "none";
 
-            // 1. Try custom video_cover (TLRPC$Photo)
             Object videoCover = getObjField(media, "video_cover");
             if (videoCover != null && fileLoader != null) {
                 Object bestSize = findLargestPhotoSizeObject(videoCover);
@@ -689,7 +1149,6 @@ public final class VortexGramMessageMenu {
                 }
             }
 
-            // 2. Try document.thumbs
             Object doc = getObjField(media, "document");
             if (coverFile == null && doc != null && fileLoader != null) {
                 Object bestThumb = findLargestThumbObject(doc);
@@ -702,7 +1161,6 @@ public final class VortexGramMessageMenu {
                 }
             }
 
-            // 3. Fallback: extract frame from local downloaded video file
             Bitmap extractedBmp = null;
             if (coverFile == null) {
                 File videoFile = resolveMessageMediaFile(chatActivity, owner);
@@ -964,7 +1422,7 @@ public final class VortexGramMessageMenu {
         return sb.toString();
     }
 
-    // ==================== Reflection & Media Helpers ====================
+    // ==================== Reflection, Album & Media Helpers ====================
 
     private static Object getSelectedMessageObject(Object chatActivity) {
         String fieldName = sSelectedObjectField;
@@ -976,6 +1434,115 @@ public final class VortexGramMessageMenu {
                 return f.get(chatActivity);
             }
         } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static List<Object> getSelectedGroupMessages(Object chatActivity) {
+        List<Object> result = new ArrayList<>();
+        if (chatActivity == null || sSelectedGroupField == null) return result;
+        try {
+            Field gf = findField(chatActivity.getClass(), sSelectedGroupField);
+            if (gf == null) return result;
+            gf.setAccessible(true);
+            Object group = gf.get(chatActivity);
+            if (group == null) return result;
+
+            Object listObj = null;
+            if (sGroupListField != null) {
+                Field lf = findField(group.getClass(), sGroupListField);
+                if (lf != null) {
+                    lf.setAccessible(true);
+                    listObj = lf.get(group);
+                }
+            }
+            if (!(listObj instanceof List)) {
+                for (Field f : group.getClass().getDeclaredFields()) {
+                    if (ArrayList.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        Object v = f.get(group);
+                        if (v instanceof List && !((List<?>) v).isEmpty()) {
+                            Object first = ((List<?>) v).get(0);
+                            if (extractMessageOwner(first) != null) {
+                                sGroupListField = f.getName();
+                                listObj = v;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (listObj instanceof List) {
+                for (Object item : (List<?>) listObj) {
+                    if (item != null) result.add(item);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return result;
+    }
+
+    private static List<Object> collectAlbumPhotoOwners(Object chatActivity, Object selectedOwner) {
+        List<Object> photos = new ArrayList<>();
+        Set<Integer> seenIds = new HashSet<>();
+        List<Object> group = getSelectedGroupMessages(chatActivity);
+        if (group.size() > 1) {
+            for (Object item : group) {
+                Object itemOwner = extractMessageOwner(item);
+                if (itemOwner != null && isCopyablePhotoMessage(itemOwner)) {
+                    int id = getIntField(itemOwner, "id", 0);
+                    if (id == 0 || seenIds.add(id)) {
+                        photos.add(itemOwner);
+                    }
+                }
+            }
+        }
+        if (photos.isEmpty() && selectedOwner != null && isCopyablePhotoMessage(selectedOwner)) {
+            photos.add(selectedOwner);
+        }
+        return photos;
+    }
+
+    private static void resolveChatGetters(Object chatActivity) {
+        if (sChatGettersResolved || chatActivity == null) return;
+        sChatGettersResolved = true;
+        try {
+            Class<?> c = chatActivity.getClass();
+            while (c != null && c != Object.class) {
+                for (Method m : c.getDeclaredMethods()) {
+                    if (m.getParameterTypes().length != 0) continue;
+                    String retName = m.getReturnType().getName();
+                    if (sGetCurrentChatMethod == null && retName.endsWith("TLRPC$Chat")) {
+                        m.setAccessible(true);
+                        sGetCurrentChatMethod = m;
+                    } else if (sGetCurrentUserMethod == null && retName.endsWith("TLRPC$User")) {
+                        m.setAccessible(true);
+                        sGetCurrentUserMethod = m;
+                    }
+                }
+                if (sGetCurrentChatMethod != null && sGetCurrentUserMethod != null) break;
+                c = c.getSuperclass();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static Object resolveCurrentChat(Object chatActivity) {
+        if (chatActivity == null) return null;
+        resolveChatGetters(chatActivity);
+        if (sGetCurrentChatMethod != null) {
+            try {
+                return sGetCurrentChatMethod.invoke(chatActivity);
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private static Object resolveCurrentUser(Object chatActivity) {
+        if (chatActivity == null) return null;
+        resolveChatGetters(chatActivity);
+        if (sGetCurrentUserMethod != null) {
+            try {
+                return sGetCurrentUserMethod.invoke(chatActivity);
+            } catch (Throwable ignored) {}
+        }
         return null;
     }
 
@@ -992,7 +1559,6 @@ public final class VortexGramMessageMenu {
                 }
             } catch (Throwable ignored) {}
         }
-        // Fallback structural scan
         Class<?> c = msgObj.getClass();
         while (c != null && c != Object.class) {
             for (Field f : c.getDeclaredFields()) {
@@ -1012,8 +1578,21 @@ public final class VortexGramMessageMenu {
         return null;
     }
 
-    private static String extractMessageText(Object owner) {
-        return getStringField(owner, "message");
+    private static String extractMessageText(Object chatActivity, Object owner) {
+        String ownText = getStringField(owner, "message");
+        if (ownText != null && !ownText.trim().isEmpty()) {
+            return ownText;
+        }
+        List<Object> group = getSelectedGroupMessages(chatActivity);
+        for (Object item : group) {
+            Object itemOwner = extractMessageOwner(item);
+            if (itemOwner == null) continue;
+            String t = getStringField(itemOwner, "message");
+            if (t != null && !t.trim().isEmpty()) {
+                return t;
+            }
+        }
+        return ownText;
     }
 
     private static boolean isCopyablePhotoMessage(Object owner) {
@@ -1380,6 +1959,11 @@ public final class VortexGramMessageMenu {
     private static String getStringField(Object obj, String name) {
         Object v = getObjField(obj, name);
         return v instanceof String ? (String) v : null;
+    }
+
+    private static boolean getBoolField(Object obj, String name, boolean def) {
+        Object v = getObjField(obj, name);
+        return v instanceof Boolean ? (Boolean) v : def;
     }
 
     private static int getIntField(Object obj, String name, int def) {

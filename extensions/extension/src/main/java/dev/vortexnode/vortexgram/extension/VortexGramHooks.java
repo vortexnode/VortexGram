@@ -3098,6 +3098,12 @@ public final class VortexGramHooks {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null || !VortexGramPrefs.isAnySendConfirmEnabled(ctx)) return false;
 
+            long selfUid = resolveClientUserIdFromSendHelper(helper);
+            if (selfUid > 0L && hasMatchingLongField(params, selfUid)) {
+                VortexGramLogManager.d(ctx, "SendConfirm: skip(savedMessages)");
+                return false;
+            }
+
             Object doc = readParamField(params, docFieldName, true);
             if (doc == null && mediaFieldName != null && !mediaFieldName.isEmpty()) {
                 Object media = readParamField(params, mediaFieldName, false);
@@ -3544,6 +3550,44 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    private static volatile Method sSendConfirmGetUserCfgMethod;
+
+    private static long resolveClientUserIdFromSendHelper(Object sendHelper) {
+        if (sendHelper == null) return 0L;
+        try {
+            Method getUserCfg = sSendConfirmGetUserCfgMethod;
+            if (getUserCfg == null) {
+                getUserCfg = sendHelper.getClass().getMethod("getUserConfig");
+                sSendConfirmGetUserCfgMethod = getUserCfg;
+            }
+            Object userCfg = getUserCfg.invoke(sendHelper);
+            if (userCfg == null) return 0L;
+            if (qsUserCfgGetIdMethod == null && qsUserConfigGetIdName != null) {
+                try {
+                    qsUserCfgGetIdMethod = userCfg.getClass().getDeclaredMethod(qsUserConfigGetIdName);
+                    qsUserCfgGetIdMethod.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (qsUserCfgGetIdMethod != null) {
+                Object res = qsUserCfgGetIdMethod.invoke(userCfg);
+                if (res instanceof Long && ((Long) res) > 0L) return (Long) res;
+            }
+            // Fallback: scan TLRPC$User field on UserConfig and read its id
+            for (Field f : userCfg.getClass().getDeclaredFields()) {
+                if (f.getType().getName().endsWith("TLRPC$User")) {
+                    f.setAccessible(true);
+                    Object u = f.get(userCfg);
+                    if (u != null) {
+                        Field idF = u.getClass().getField("id");
+                        long uid = idF.getLong(u);
+                        if (uid > 0L) return uid;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return 0L;
     }
 
     private static boolean hasMatchingLongField(Object obj, long target) {

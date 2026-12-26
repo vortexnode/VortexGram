@@ -553,6 +553,12 @@ public final class VortexGramLogManager {
             + " | ext_share_menu=" + VortexGramPrefs.isExtendedShareMenuEnabled(ctx)
             + " | collapse_long_posts=" + VortexGramPrefs.isCollapseLongPostsEnabled(ctx)
             + "(" + VortexGramPrefs.getCollapseLongPostsLines(ctx) + ")"
+            + " | send_confirm(st/gif/v/vn/ph)="
+            + VortexGramPrefs.isConfirmSendSticker(ctx) + "/"
+            + VortexGramPrefs.isConfirmSendGif(ctx) + "/"
+            + VortexGramPrefs.isConfirmSendVoice(ctx) + "/"
+            + VortexGramPrefs.isConfirmSendVideoNote(ctx) + "/"
+            + VortexGramPrefs.isConfirmSendPhoto(ctx)
             + " | msg_menu(part/photo/det/json)="
             + VortexGramPrefs.isMsgMenuCopyPartEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuCopyPhotoEnabled(ctx) + "/"

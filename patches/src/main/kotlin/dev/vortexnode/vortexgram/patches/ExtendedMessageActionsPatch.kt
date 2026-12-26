@@ -44,6 +44,8 @@ val extendedMessageActionsPatch = bytecodePatch(
         var createMenuName: String? = null
         var processOptionName: String? = null
         var selectedObjectFieldName: String? = null
+        var selectedObjectGroupFieldName: String? = null
+        var selectedObjectGroupType: String? = null
         var messageObjectType: String? = null
 
         classDefForEach { cls ->
@@ -86,6 +88,30 @@ val extendedMessageActionsPatch = bytecodePatch(
             if (fieldRef != null) {
                 selectedObjectFieldName = fieldRef.name
                 messageObjectType = fieldRef.type
+                // Resolve selectedObjectGroup (GroupedMessages) right after iput-object selectedObject in createMenu
+                val cmInsns = cm.implementation?.instructions?.toList()
+                if (cmInsns != null) {
+                    for (idx in cmInsns.indices) {
+                        val insn = cmInsns[idx]
+                        if (insn.opcode == Opcode.IPUT_OBJECT) {
+                            val r1 = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            if (r1 != null && r1.definingClass == cls.type && r1.name == selectedObjectFieldName) {
+                                for (k in idx + 1 until minOf(idx + 5, cmInsns.size)) {
+                                    val insn2 = cmInsns[k]
+                                    if (insn2.opcode == Opcode.IPUT_OBJECT) {
+                                        val r2 = (insn2 as? ReferenceInstruction)?.reference as? FieldReference
+                                        if (r2 != null && r2.definingClass == cls.type && r2.name != selectedObjectFieldName && r2.type != messageObjectType) {
+                                            selectedObjectGroupFieldName = r2.name
+                                            selectedObjectGroupType = r2.type
+                                            break
+                                        }
+                                    }
+                                }
+                                if (selectedObjectGroupFieldName != null) break
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -96,6 +122,13 @@ val extendedMessageActionsPatch = bytecodePatch(
                 val msgObjDef = classDefByOrNull(messageObjectType!!)
                 messageOwnerFieldName = msgObjDef?.fields?.firstOrNull {
                     it.type == "Lorg/telegram/tgnet/TLRPC\$Message;"
+                }?.name
+            }
+            var menuGroupListFieldName: String? = null
+            if (selectedObjectGroupType != null) {
+                val grpDef = classDefByOrNull(selectedObjectGroupType!!)
+                menuGroupListFieldName = grpDef?.fields?.firstOrNull {
+                    it.type == "Ljava/util/ArrayList;"
                 }?.name
             }
 
@@ -218,7 +251,9 @@ val extendedMessageActionsPatch = bytecodePatch(
             val ownField = messageOwnerFieldName ?: ""
             val cmFlag = if (createMenuHooked) 1 else 0
             val poFlag = if (processOptionHooked) 1 else 0
-            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag"
+            val grpField = selectedObjectGroupFieldName ?: ""
+            val grpListField = menuGroupListFieldName ?: ""
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField"
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
