@@ -11,7 +11,10 @@ import android.os.Build;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewParent;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
@@ -261,10 +264,9 @@ public final class VortexGramShareMenu {
 
             final Palette pal = new Palette(ctx);
 
-            final LinearLayout barRoot = new LinearLayout(ctx);
+            final LinearLayout barRoot = new TouchPassLinearLayout(ctx, gridView);
             barRoot.setOrientation(LinearLayout.VERTICAL);
             barRoot.setBackgroundColor(pal.bg);
-            barRoot.setClickable(true);
 
             // Row 1: Compact action bar ([Author] [Caption] ... [⋮])
             final int row1Height = dp(ctx, 38);
@@ -355,7 +357,7 @@ public final class VortexGramShareMenu {
                 allTab.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        applyFolderFilter(ctx, state, listAdapter, -1, tabViews, pal);
+                        applyFolderFilter(ctx, state, listAdapter, gridView, -1, tabViews, pal);
                     }
                 });
                 LinearLayout.LayoutParams lpTab = new LinearLayout.LayoutParams(
@@ -373,7 +375,7 @@ public final class VortexGramShareMenu {
                     tab.setOnClickListener(new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
-                            applyFolderFilter(ctx, state, listAdapter, filterIdx, tabViews, pal);
+                            applyFolderFilter(ctx, state, listAdapter, gridView, filterIdx, tabViews, pal);
                         }
                     });
                     LinearLayout.LayoutParams lpF = new LinearLayout.LayoutParams(
@@ -462,6 +464,16 @@ public final class VortexGramShareMenu {
     public static int adjustTopSpacerHeight(int baseHeightPx) {
         int extra = sActiveExtraHeaderHeight;
         return extra > 0 ? baseHeightPx + extra : baseHeightPx;
+    }
+
+    /**
+     * Called from ShareAlert ContainerView.onMeasure after contentSize is calculated,
+     * so small folders (few rows) reserve our expanded header height and never clip
+     * bottom rows behind the Copy Link bar.
+     */
+    public static int adjustContentSize(int contentSizePx) {
+        int extra = sActiveExtraHeaderHeight;
+        return extra > 0 ? contentSizePx + extra : contentSizePx;
     }
 
     /**
@@ -708,6 +720,7 @@ public final class VortexGramShareMenu {
         Context ctx,
         ShareState state,
         Object listAdapter,
+        View gridView,
         int filterIndex,
         ArrayList<TextView> tabViews,
         Palette pal
@@ -747,6 +760,17 @@ public final class VortexGramShareMenu {
 
             if (mNotifyDataSetChanged != null) {
                 mNotifyDataSetChanged.invoke(listAdapter);
+            }
+            if (gridView != null) {
+                try {
+                    Method scrollToPos = gridView.getClass().getMethod("scrollToPosition", int.class);
+                    scrollToPos.invoke(gridView, 0);
+                } catch (Throwable ignored) {}
+                gridView.requestLayout();
+                ViewParent parent = gridView.getParent();
+                if (parent instanceof View) {
+                    ((View) parent).requestLayout();
+                }
             }
             VortexGramLogManager.d(ctx, "ExtendedShareMenu: folderIndex=" + filterIndex + ", visible=" + adapterList.size());
         } catch (Throwable t) {
@@ -1149,5 +1173,80 @@ public final class VortexGramShareMenu {
 
     private static int dp(Context ctx, float dp) {
         return Math.round(dp * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * Header bar container that preserves normal taps on chips/tabs and horizontal
+     * scrolling of folder tabs, while handing off any vertical swipe directly to
+     * ShareAlert's gridView so dragging the sheet up/down feels identical to stock Telegram.
+     */
+    private static final class TouchPassLinearLayout extends LinearLayout {
+        private final View targetGrid;
+        private final int touchSlop;
+        private float downRawX;
+        private float downRawY;
+        private boolean forwarding;
+        private final int[] gridLoc = new int[2];
+
+        TouchPassLinearLayout(Context ctx, View targetGrid) {
+            super(ctx);
+            this.targetGrid = targetGrid;
+            this.touchSlop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+        }
+
+        private MotionEvent toGridEvent(MotionEvent src, int overrideAction, float rawX, float rawY) {
+            targetGrid.getLocationOnScreen(gridLoc);
+            MotionEvent copy = MotionEvent.obtain(src);
+            if (overrideAction >= 0) {
+                copy.setAction(overrideAction);
+            }
+            copy.setLocation(rawX - gridLoc[0], rawY - gridLoc[1]);
+            return copy;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (targetGrid == null) return false;
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downRawX = ev.getRawX();
+                downRawY = ev.getRawY();
+                forwarding = false;
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE && !forwarding) {
+                float dx = Math.abs(ev.getRawX() - downRawX);
+                float dy = Math.abs(ev.getRawY() - downRawY);
+                if (dy > touchSlop && dy > dx) {
+                    forwarding = true;
+                    MotionEvent down = toGridEvent(ev, MotionEvent.ACTION_DOWN, downRawX, downRawY);
+                    targetGrid.dispatchTouchEvent(down);
+                    down.recycle();
+                    MotionEvent move = toGridEvent(ev, -1, ev.getRawX(), ev.getRawY());
+                    targetGrid.dispatchTouchEvent(move);
+                    move.recycle();
+                    return true;
+                }
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                forwarding = false;
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (targetGrid == null || !forwarding) {
+                return false;
+            }
+            MotionEvent copy = toGridEvent(ev, -1, ev.getRawX(), ev.getRawY());
+            targetGrid.dispatchTouchEvent(copy);
+            copy.recycle();
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                forwarding = false;
+            }
+            return true;
+        }
     }
 }

@@ -3234,6 +3234,37 @@ public final class VortexGramHooks {
         return null;
     }
 
+    public static boolean shouldForceNeedDrawShareButton(Object msgObj) {
+        if (msgObj == null) return false;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isQuickShareButtonEnabled(ctx)) return false;
+            Field ownerF = sQuickShareMsgOwnerField;
+            if (ownerF == null || ownerF.getDeclaringClass() != msgObj.getClass()) {
+                for (Field cand : msgObj.getClass().getDeclaredFields()) {
+                    if (cand.getType().getName().endsWith("TLRPC$Message")) {
+                        cand.setAccessible(true);
+                        ownerF = cand;
+                        sQuickShareMsgOwnerField = cand;
+                        break;
+                    }
+                }
+            }
+            if (ownerF == null) return false;
+            Object owner = ownerF.get(msgObj);
+            if (owner == null) return false;
+            if (owner.getClass().getName().contains("TL_messageService")) return false;
+            Field idF = sQuickShareMsgIdField;
+            if (idF == null) {
+                idF = owner.getClass().getField("id");
+                sQuickShareMsgIdField = idF;
+            }
+            return idF.getInt(owner) > 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static int adjustReplyMaxWidthForQuickShare(View cell, int maxWidth) {
         if (cell == null || maxWidth <= 0) return maxWidth;
         try {
@@ -3252,8 +3283,9 @@ public final class VortexGramHooks {
             }
             if (f.getByte(cell) == 0) return maxWidth;
             android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            int baseW = cell.getMeasuredWidth() > 0 ? cell.getMeasuredWidth() : dm.widthPixels;
             int minW = Math.round(140f * dm.density);
-            int maxAllowed = dm.widthPixels - Math.round(124f * dm.density);
+            int maxAllowed = baseW - Math.round(156f * dm.density);
             if (maxAllowed > minW && maxWidth > maxAllowed) {
                 return maxAllowed;
             }
