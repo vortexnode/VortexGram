@@ -42,7 +42,9 @@ import android.widget.Toast;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.WeakHashMap;
@@ -970,17 +972,103 @@ public final class VortexGramHooks {
         sQuickSaveBypassUntilMs = android.os.SystemClock.uptimeMillis() + Math.max(0L, durationMs);
     }
 
+    private static volatile boolean qsLaunchGetFragTried = false;
+
     public static Object getLastTelegramFragment() {
         try {
-            if (qsLaunchGetFragMethod == null) {
-                Class<?> la = Class.forName("org.telegram.ui.LaunchActivity");
-                qsLaunchGetFragMethod = la.getDeclaredMethod("getLastFragment");
-                qsLaunchGetFragMethod.setAccessible(true);
+            Class<?> la = Class.forName("org.telegram.ui.LaunchActivity");
+            // Tier 1: unobfuscated static LaunchActivity.getLastFragment() if present
+            if (!qsLaunchGetFragTried) {
+                qsLaunchGetFragTried = true;
+                try {
+                    Method m = la.getDeclaredMethod("getLastFragment");
+                    m.setAccessible(true);
+                    qsLaunchGetFragMethod = m;
+                } catch (Throwable ignored) {}
             }
-            return qsLaunchGetFragMethod.invoke(null);
-        } catch (Throwable ignored) {
-            return null;
-        }
+            if (qsLaunchGetFragMethod != null) {
+                Object frag = qsLaunchGetFragMethod.invoke(null);
+                if (frag != null) return frag;
+            }
+
+            // Tier 2: static LaunchActivity instance -> ActionBarLayout / layers list -> getLastFragment()
+            Object launchInstance = null;
+            for (Field f : la.getDeclaredFields()) {
+                if (!Modifier.isStatic(f.getModifiers())) continue;
+                if (f.getType() != la) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(null);
+                    if (v != null) {
+                        launchInstance = v;
+                        break;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (launchInstance != null) {
+                // 2a: check List fields (e.g. layersActionBarLayout / Q) from tail
+                for (Field f : la.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    if (!List.class.isAssignableFrom(f.getType())) continue;
+                    try {
+                        f.setAccessible(true);
+                        Object v = f.get(launchInstance);
+                        if (v instanceof List) {
+                            List<?> list = (List<?>) v;
+                            for (int i = list.size() - 1; i >= 0; i--) {
+                                Object item = list.get(i);
+                                Object frag = invokeGetLastFragmentOnLayout(item);
+                                if (frag != null) return frag;
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+                // 2b: check direct ActionBarLayout fields (e.g. p0, q0, r0)
+                for (Field f : la.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    String tn = f.getType().getName();
+                    if (!tn.contains("ActionBarLayout") && !tn.contains("NavigationLayout")) continue;
+                    try {
+                        f.setAccessible(true);
+                        Object layout = f.get(launchInstance);
+                        Object frag = invokeGetLastFragmentOnLayout(layout);
+                        if (frag != null) return frag;
+                    } catch (Throwable ignored) {}
+                }
+            }
+
+            // Tier 3: public static zero-arg methods on LaunchActivity returning BaseFragment (e.g. P()/R())
+            for (Method m : la.getDeclaredMethods()) {
+                if (!Modifier.isStatic(m.getModifiers())) continue;
+                if (m.getParameterTypes().length != 0) continue;
+                Class<?> rt = m.getReturnType();
+                if (rt == null || rt.isPrimitive() || rt == Object.class) continue;
+                String rn = rt.getName();
+                if (!rn.startsWith("org.telegram.ui.ActionBar.")) continue;
+                try {
+                    m.setAccessible(true);
+                    Object frag = m.invoke(null);
+                    if (frag != null) {
+                        try {
+                            frag.getClass().getMethod("getParentLayout");
+                            qsLaunchGetFragMethod = m;
+                            return frag;
+                        } catch (Throwable ignored) {}
+                    }
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static Object invokeGetLastFragmentOnLayout(Object layout) {
+        if (layout == null) return null;
+        try {
+            Method m = layout.getClass().getMethod("getLastFragment");
+            Object frag = m.invoke(layout);
+            if (frag != null) return frag;
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     public static boolean isForwardNoAuthor() {

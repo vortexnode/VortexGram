@@ -1,5 +1,8 @@
 package dev.vortexnode.vortexgram.extension;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -447,17 +450,33 @@ public class VortexGramSettingsActivity extends Activity {
                 int desiredY = Math.max(0, top - Math.max(0, (scroll.getHeight() - targetRow.getHeight()) / 3));
                 scroll.smoothScrollTo(0, desiredY);
                 final Drawable origBg = targetRow.getBackground();
-                int accent = VortexGramOneUi.getAccentColor(this);
-                int tint = (accent & 0x00FFFFFF) | 0x33000000;
-                GradientDrawable hl = new GradientDrawable();
-                hl.setColor(tint);
-                hl.setCornerRadius(VortexGramOneUi.dpf(this, 14f));
+                final int accentRgb = VortexGramOneUi.getAccentColor(this) & 0x00FFFFFF;
+                final GradientDrawable hl = new GradientDrawable();
+                hl.setColor(accentRgb | 0x38000000);
+                hl.setCornerRadius(VortexGramOneUi.dpf(this, 16f));
                 targetRow.setBackground(hl);
                 targetRow.postDelayed(() -> {
                     try {
-                        targetRow.setBackground(origBg);
-                    } catch (Throwable ignored) {}
-                }, 1150L);
+                        ValueAnimator anim = ValueAnimator.ofInt(0x38, 0x00);
+                        anim.setDuration(550L);
+                        anim.setInterpolator(new DecelerateInterpolator());
+                        anim.addUpdateListener(a -> {
+                            int alpha = ((Integer) a.getAnimatedValue()).intValue();
+                            hl.setColor(accentRgb | (alpha << 24));
+                        });
+                        anim.addListener(new AnimatorListenerAdapter() {
+                            @Override
+                            public void onAnimationEnd(Animator animation) {
+                                try {
+                                    targetRow.setBackground(origBg);
+                                } catch (Throwable ignored) {}
+                            }
+                        });
+                        anim.start();
+                    } catch (Throwable ignored) {
+                        try { targetRow.setBackground(origBg); } catch (Throwable ignored2) {}
+                    }
+                }, 700L);
             } catch (Throwable ignored) {}
         }, 120L);
     }
@@ -472,11 +491,12 @@ public class VortexGramSettingsActivity extends Activity {
                 if (cs != null) {
                     String s = cs.toString().trim();
                     if (s.equals(needle) || s.startsWith(needle)) {
-                        // Walk up to the direct row child inside the card container
+                        // Walk up to the direct row child inside the GradientDrawable card container
                         View row = child;
                         while (row.getParent() instanceof View) {
                             View p = (View) row.getParent();
-                            if (p instanceof LinearLayout && p.getBackground() != null
+                            if (p instanceof LinearLayout
+                                    && p.getBackground() instanceof GradientDrawable
                                     && ((LinearLayout) p).getOrientation() == LinearLayout.VERTICAL
                                     && p.getParent() instanceof LinearLayout) {
                                 return row;

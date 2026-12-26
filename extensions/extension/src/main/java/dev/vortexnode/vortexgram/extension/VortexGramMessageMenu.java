@@ -2633,10 +2633,16 @@ public final class VortexGramMessageMenu {
             Object currentChat = resolveCurrentChat(chatActivity);
             Object currentUser = resolveCurrentUser(chatActivity);
             String chatTitle = formatChatOrUserDisplay(currentChat, currentUser);
-            boolean isGroupOrChannel = currentChat != null;
+            int chatScope;
+            if (currentChat != null) {
+                chatScope = getBoolField(currentChat, "broadcast", false)
+                    ? BOOKMARK_SCOPE_CHANNEL : BOOKMARK_SCOPE_GROUP;
+            } else {
+                chatScope = BOOKMARK_SCOPE_DM;
+            }
             VortexGramLogManager.d(activity, "MessageMenu.bookmark: opened chat sheet dialog=" + dialogId
-                + " groupOrChannel=" + isGroupOrChannel);
-            showBookmarksDialog(activity, chatActivity, dialogId, chatTitle, isGroupOrChannel, null);
+                + " scope=" + chatScope);
+            showBookmarksDialog(activity, chatActivity, dialogId, chatTitle, chatScope, null);
         } catch (Throwable t) {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx != null) {
@@ -2811,15 +2817,20 @@ public final class VortexGramMessageMenu {
         }
     }
 
+    private static final int BOOKMARK_SCOPE_ALL = 0;
+    private static final int BOOKMARK_SCOPE_CHANNEL = 1;
+    private static final int BOOKMARK_SCOPE_GROUP = 2;
+    private static final int BOOKMARK_SCOPE_DM = 3;
+
     public static void showBookmarksDialog(final Activity activity, final long filterDialogId, final Runnable onChanged) {
-        showBookmarksDialog(activity, null, filterDialogId, null, false, onChanged);
+        showBookmarksDialog(activity, null, filterDialogId, null, BOOKMARK_SCOPE_ALL, onChanged);
     }
 
     public static void showBookmarksDialog(final Activity activity,
                                            final Object currentChatActivity,
                                            final long filterDialogId,
                                            final String chatTitle,
-                                           final boolean isGroupOrChannel,
+                                           final int chatScope,
                                            final Runnable onChanged) {
         if (activity == null || activity.isFinishing()) return;
         final List<BookmarkEntry> all = loadBookmarks(activity);
@@ -2853,7 +2864,7 @@ public final class VortexGramMessageMenu {
         rootBg.setStroke(Math.max(1, dp(activity, 1)), popupBorder);
         root.setBackground(rootBg);
 
-        // Header row: icon badge + title/subtitle + count pill
+        // Header row: icon badge + title/subtitle + count badge
         LinearLayout headerRow = new LinearLayout(activity);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -2945,7 +2956,13 @@ public final class VortexGramMessageMenu {
 
             String emptyKey;
             if (filterDialogId != 0L) {
-                emptyKey = isGroupOrChannel ? "msg_menu_bookmarks_chat_empty" : "msg_menu_bookmarks_dm_empty";
+                if (chatScope == BOOKMARK_SCOPE_CHANNEL) {
+                    emptyKey = "msg_menu_bookmarks_channel_empty";
+                } else if (chatScope == BOOKMARK_SCOPE_GROUP) {
+                    emptyKey = "msg_menu_bookmarks_group_empty";
+                } else {
+                    emptyKey = "msg_menu_bookmarks_dm_empty";
+                }
             } else {
                 emptyKey = "msg_menu_bookmarks_empty";
             }
@@ -3041,7 +3058,7 @@ public final class VortexGramMessageMenu {
                     removeBookmarkAt(activity, e.dialogId, e.msgId);
                     if (onChanged != null) onChanged.run();
                     dialog.dismiss();
-                    showBookmarksDialog(activity, currentChatActivity, filterDialogId, chatTitle, isGroupOrChannel, onChanged);
+                    showBookmarksDialog(activity, currentChatActivity, filterDialogId, chatTitle, chatScope, onChanged);
                 });
                 row.addView(delBtn, dlp);
 
