@@ -1,6 +1,7 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.content.Context;
+import android.os.Looper;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
@@ -86,7 +87,7 @@ public final class VortexGramLongPosts {
         }
     };
 
-    private static final PathInterpolator SMOOTH_INTERPOLATOR = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
+    private static final PathInterpolator SMOOTH_INTERPOLATOR = new PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f);
 
     // Native Telegram OpenGL ES 3.0 ThanosEffect bridge (structurally resolved in VortexGramCorePatch)
     private static volatile String thanosEffectClassName;
@@ -114,6 +115,8 @@ public final class VortexGramLongPosts {
         float progress;
         boolean expanding;
         int animMode;
+        int lastAppliedStep = -1;
+        View thanosOverlay;
         ViewTreeObserver.OnPreDrawListener preDrawListener;
         View attachedCell;
     }
@@ -238,7 +241,14 @@ public final class VortexGramLongPosts {
         }
     }
 
-    private static void startSmoothToggleAnimation(final View cell, final String key, final boolean nowExpanded) {
+    private static void startSmoothToggleAnimation(
+        final View cell,
+        final String key,
+        final boolean nowExpanded,
+        final int deltaPx,
+        final View thanosOverlay,
+        final long startDelayMs
+    ) {
         Context ctx = cell.getContext();
         float density = ctx != null ? ctx.getResources().getDisplayMetrics().density : 3f;
         int animMode = ctx != null ? VortexGramPrefs.getCollapseLongPostsAnim(ctx) : VortexGramPrefs.LONG_POST_ANIM_SLIDE;
@@ -265,20 +275,28 @@ public final class VortexGramLongPosts {
             : Math.round(76f * density);
         final boolean pinTop = nowExpanded || anchorTop >= desiredTop;
 
-        long durationMs = (animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES)
-            ? (nowExpanded ? 320L : 340L)
-            : (nowExpanded ? 310L : 280L);
+        float deltaDp = Math.max(0f, deltaPx / Math.max(1f, density));
+        long durationMs;
+        if (animMode == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
+            durationMs = nowExpanded ? 460L : 480L;
+        } else {
+            // Distance-adaptive duration so short and very tall posts both glide smoothly without jerks
+            durationMs = Math.max(340L, Math.min(500L, Math.round(290f + deltaDp * 0.20f)));
+        }
 
         final AnimState state = new AnimState();
         state.progress = startProgress;
         state.expanding = nowExpanded;
         state.animMode = animMode;
         state.attachedCell = cell;
+        state.thanosOverlay = thanosOverlay;
 
         // Keep viewport cleanly anchored on every frame against Telegram's reverseLayout=true RecyclerView:
         // - Expanding or collapsing a post whose top is visible: keep top rock-solid at anchorTop.
         // - Collapsing a very tall post whose top is off-screen above: pin bottom to anchorBottom while
         //   shrinking, then clamp top to desiredTop so older posts above never flood the screen.
+        // Always return true after scrollBy (offsetChildrenVertical already updates child bounds synchronously)
+        // so we never cancel VSync draw passes or halve the frame rate.
         if (parentRv != null) {
             state.preDrawListener = new ViewTreeObserver.OnPreDrawListener() {
                 @Override
@@ -299,8 +317,9 @@ public final class VortexGramLongPosts {
                         int dy = curTop - wantedTop;
                         if (dy != 0) {
                             parentRv.scrollBy(0, dy);
-                            if (cell.getTop() != curTop) {
-                                return false;
+                            int actualDelta = cell.getTop() - curTop;
+                            if (actualDelta != 0 && state.thanosOverlay != null && state.thanosOverlay.isAttachedToWindow()) {
+                                state.thanosOverlay.setTranslationY(state.thanosOverlay.getTranslationY() + actualDelta);
                             }
                         }
                     } catch (Throwable ignored) {
@@ -318,8 +337,12 @@ public final class VortexGramLongPosts {
             }
         }
 
+        final int totalDelta = Math.max(1, deltaPx);
         ValueAnimator va = ValueAnimator.ofFloat(startProgress, targetProgress);
         va.setDuration(durationMs);
+        if (startDelayMs > 0L) {
+            va.setStartDelay(startDelayMs);
+        }
         va.setInterpolator(SMOOTH_INTERPOLATOR);
         va.addUpdateListener(animation -> {
             if (activeAnims.get(key) != state) return;
@@ -327,8 +350,13 @@ public final class VortexGramLongPosts {
                 animation.cancel();
                 return;
             }
-            state.progress = (Float) animation.getAnimatedValue();
-            forceInPlaceRemeasure(cell);
+            float p = (Float) animation.getAnimatedValue();
+            state.progress = p;
+            int step = Math.round(p * totalDelta);
+            if (step != state.lastAppliedStep) {
+                state.lastAppliedStep = step;
+                forceInPlaceRemeasure(cell);
+            }
         });
         va.addListener(new AnimatorListenerAdapter() {
             @Override
@@ -995,13 +1023,38 @@ public final class VortexGramLongPosts {
             if (insideMove) {
                 boolean wasExpanded = isExpanded(key);
                 boolean nowExpanded = !wasExpanded;
+                int deltaPx = Math.max(0, (isCaption ? state.captionFullH - state.captionCollapsedH : state.textFullH - state.textCollapsedH));
                 Context ctx = cell.getContext();
-                if (ctx != null && VortexGramPrefs.getCollapseLongPostsAnim(ctx) == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
-                    fireNativeThanosForToggle(cell, state, isCaption, nowExpanded);
-                }
-                toggleExpanded(key);
                 cell.playSoundEffect(SoundEffectConstants.CLICK);
-                startSmoothToggleAnimation(cell, key, nowExpanded);
+                if (ctx != null && VortexGramPrefs.getCollapseLongPostsAnim(ctx) == VortexGramPrefs.LONG_POST_ANIM_PARTICLES) {
+                    final boolean[] started = new boolean[]{false};
+                    final View[] overlayRef = new View[1];
+                    Runnable launchCollapseOrExpand = () -> {
+                        if (started[0]) return;
+                        started[0] = true;
+                        toggleExpanded(key);
+                        long delayMs = nowExpanded ? 0L : 55L;
+                        startSmoothToggleAnimation(cell, key, nowExpanded, deltaPx, overlayRef[0], delayMs);
+                    };
+                    Runnable onThanosFirstFrame = () -> {
+                        if (Looper.myLooper() == Looper.getMainLooper()) {
+                            launchCollapseOrExpand.run();
+                        } else {
+                            cell.post(launchCollapseOrExpand);
+                        }
+                    };
+                    View overlay = fireNativeThanosForToggle(cell, state, isCaption, nowExpanded, onThanosFirstFrame);
+                    overlayRef[0] = overlay;
+                    if (overlay != null) {
+                        // Safety fallback in case EGL init is busy
+                        cell.postDelayed(launchCollapseOrExpand, 110L);
+                    } else {
+                        launchCollapseOrExpand.run();
+                    }
+                } else {
+                    toggleExpanded(key);
+                    startSmoothToggleAnimation(cell, key, nowExpanded, deltaPx, null, 0L);
+                }
             }
             return true;
         }
@@ -1069,18 +1122,18 @@ public final class VortexGramLongPosts {
         }
     }
 
-    private static void fireNativeThanosForToggle(View cell, CellButtons state, boolean isCaption, boolean nowExpanded) {
+    private static View fireNativeThanosForToggle(View cell, CellButtons state, boolean isCaption, boolean nowExpanded, Runnable onStart) {
         try {
             Context ctx = cell.getContext();
-            if (ctx == null || !ensureThanosReady(ctx)) return;
+            if (ctx == null || !ensureThanosReady(ctx)) return null;
             Object supported = cachedThanosSupports.invoke(null);
-            if (!(supported instanceof Boolean) || !((Boolean) supported)) return;
+            if (!(supported instanceof Boolean) || !((Boolean) supported)) return null;
 
             ViewParent p1 = cell.getParent();
-            if (!(p1 instanceof ViewGroup)) return;
+            if (!(p1 instanceof ViewGroup)) return null;
             ViewGroup parentRv = (ViewGroup) p1;
             ViewParent p2 = parentRv.getParent();
-            if (!(p2 instanceof ViewGroup)) return;
+            if (!(p2 instanceof ViewGroup)) return null;
             final ViewGroup container = (ViewGroup) p2;
 
             float density = ctx.getResources().getDisplayMetrics().density;
@@ -1108,7 +1161,7 @@ public final class VortexGramLongPosts {
                     Object msgObj = callGetMessageObject(cell);
                     if (msgObj != null) blocks = getMessageBlocks(msgObj);
                 }
-                if (blocks == null || blocks.isEmpty() || fullH <= collapsedH) return;
+                if (blocks == null || blocks.isEmpty() || fullH <= collapsedH) return null;
 
                 int rawTop = originY + collapsedH;
                 int rawBottom = originY + fullH;
@@ -1120,7 +1173,7 @@ public final class VortexGramLongPosts {
                 }
                 sliceTop = visTop;
                 sliceH = visBottom - visTop;
-                if (sliceW < 16 || sliceH < 16) return;
+                if (sliceW < 16 || sliceH < 16) return null;
 
                 bmp = Bitmap.createBitmap(sliceW, sliceH, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(bmp);
@@ -1166,7 +1219,7 @@ public final class VortexGramLongPosts {
                 float fadeH = Math.min(44f * density, Math.max(24f * density, collapsedH * 0.45f));
                 sliceTop = btnRect.top - fadeH;
                 sliceH = Math.round(btnRect.bottom - sliceTop);
-                if (sliceW < 16 || sliceH < 16) return;
+                if (sliceW < 16 || sliceH < 16) return null;
 
                 bmp = Bitmap.createBitmap(sliceW, sliceH, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(bmp);
@@ -1214,6 +1267,9 @@ public final class VortexGramLongPosts {
             matrix.postTranslate(offsetX, offsetY);
 
             View thanosView = activeThanosOverlays.get(container);
+            if (thanosView != null && thanosView.getParent() == container) {
+                thanosView.setTranslationY(0f);
+            }
             if (thanosView == null || thanosView.getParent() != container) {
                 final View[] holder = new View[1];
                 Runnable whenDone = () -> {
@@ -1243,7 +1299,7 @@ public final class VortexGramLongPosts {
 
             Object dt = cachedThanosDtField.get(thanosView);
             if (dt != null) {
-                cachedThanosAnimateBitmap.invoke(dt, matrix, bmp, null, null);
+                cachedThanosAnimateBitmap.invoke(dt, matrix, bmp, onStart, null);
                 Object cb = cachedThanosCbField.get(thanosView);
                 if (cb instanceof Choreographer.FrameCallback) {
                     Choreographer.getInstance().postFrameCallback((Choreographer.FrameCallback) cb);
@@ -1251,7 +1307,7 @@ public final class VortexGramLongPosts {
             } else {
                 Object toSetList = cachedThanosToSetField.get(thanosView);
                 if (toSetList instanceof ArrayList) {
-                    Object toSet = cachedToSetCtor.newInstance(matrix, bmp, null, null);
+                    Object toSet = cachedToSetCtor.newInstance(matrix, bmp, onStart, null);
                     @SuppressWarnings("unchecked")
                     ArrayList<Object> list = (ArrayList<Object>) toSetList;
                     list.add(toSet);
@@ -1261,11 +1317,13 @@ public final class VortexGramLongPosts {
                 loggedThanosOnce = true;
                 VortexGramLogManager.i(ctx, "LongPosts native ThanosEffect active (" + sliceW + "x" + sliceH + ", expand=" + nowExpanded + ")");
             }
+            return thanosView;
         } catch (Throwable t) {
             Context ctx = cell.getContext();
             if (ctx != null) {
                 VortexGramLogManager.i(ctx, "LongPosts ThanosEffect trigger error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             }
+            return null;
         }
     }
 
