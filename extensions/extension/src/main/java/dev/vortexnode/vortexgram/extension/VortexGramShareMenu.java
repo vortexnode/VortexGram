@@ -135,6 +135,8 @@ public final class VortexGramShareMenu {
         final int divider;
         final int popupBg;
         final int popupBorder;
+        final int secondaryBtnBg;
+        final int secondaryBtnBorder;
 
         Palette(Context ctx) {
             boolean dark = isDarkTheme(ctx);
@@ -149,6 +151,8 @@ public final class VortexGramShareMenu {
                 divider = 0x1FFFFFFF;
                 popupBg = 0xFF161618;
                 popupBorder = 0x26FFFFFF;
+                secondaryBtnBg = 0xFF2A2A2E;
+                secondaryBtnBorder = 0x38FFFFFF;
             } else if (dark) {
                 bg = 0xFF1F2936;
                 chipBgOn = 0xFF244361;
@@ -159,6 +163,8 @@ public final class VortexGramShareMenu {
                 divider = 0x22FFFFFF;
                 popupBg = 0xFF222E3C;
                 popupBorder = 0x24FFFFFF;
+                secondaryBtnBg = 0xFF334355;
+                secondaryBtnBorder = 0x30FFFFFF;
             } else {
                 bg = 0xFFFFFFFF;
                 chipBgOn = 0xFFE3F2FD;
@@ -169,6 +175,8 @@ public final class VortexGramShareMenu {
                 divider = 0x16000000;
                 popupBg = 0xFFFFFFFF;
                 popupBorder = 0x1A000000;
+                secondaryBtnBg = 0xFFE8ECEF;
+                secondaryBtnBorder = 0x20000000;
             }
         }
     }
@@ -1180,7 +1188,7 @@ public final class VortexGramShareMenu {
             btnRow.setGravity(Gravity.CENTER_VERTICAL);
 
             if (state.editedText != null) {
-                TextView resetBtn = buildDialogButton(ctx, VortexGramLocales.t(ctx, "share_edit_reset"), pal.textMuted, false);
+                TextView resetBtn = buildSecondaryDialogButton(ctx, VortexGramLocales.t(ctx, "share_edit_reset"), pal);
                 resetBtn.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -1195,7 +1203,7 @@ public final class VortexGramShareMenu {
 
             btnRow.addView(new Space(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
 
-            TextView cancelBtn = buildDialogButton(ctx, VortexGramLocales.t(ctx, "share_edit_cancel"), pal.textMuted, false);
+            TextView cancelBtn = buildSecondaryDialogButton(ctx, VortexGramLocales.t(ctx, "share_edit_cancel"), pal);
             cancelBtn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -1288,13 +1296,19 @@ public final class VortexGramShareMenu {
         return tv;
     }
 
-    private static TextView buildDialogButton(Context ctx, String text, int color, boolean bold) {
+    private static TextView buildSecondaryDialogButton(Context ctx, String text, Palette pal) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextColor(color);
+        tv.setTextColor(pal.textPrimary);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-        tv.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        tv.setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9));
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setSingleLine(true);
+        tv.setPadding(dp(ctx, 16), dp(ctx, 9), dp(ctx, 16), dp(ctx, 9));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(pal.secondaryBtnBg);
+        bg.setCornerRadius(dp(ctx, 18));
+        bg.setStroke(Math.max(1, dp(ctx, 1)), pal.secondaryBtnBorder);
+        tv.setBackground(bg);
         tv.setClickable(true);
         tv.setFocusable(true);
         return tv;

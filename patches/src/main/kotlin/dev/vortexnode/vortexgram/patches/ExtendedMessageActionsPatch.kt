@@ -249,73 +249,63 @@ val extendedMessageActionsPatch = bytecodePatch(
 
             // Hook ActionBarMenuSubItem.setTextAndIcon(CharSequence, int, Drawable)V so custom
             // sentinel icon IDs (0x7001 / 0x7002) render original Telegram-style vector drawables.
-            var customIconHooked = false
-            var subItemType: String? = null
-            chatMut.methods.firstOrNull {
-                it.name == createMenuName &&
-                    it.parameters.size == 8 &&
-                    it.returnType == "Z"
-            }?.implementation?.instructions?.forEach { insn ->
-                if (subItemType != null) return@forEach
-                if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
-                    val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                    if (mref != null &&
-                        mref.returnType == "V" &&
-                        (mref.parameterTypes == listOf("Ljava/lang/CharSequence;", "I") ||
-                            mref.parameterTypes == listOf("Ljava/lang/CharSequence;", "I", "Landroid/graphics/drawable/Drawable;"))
-                    ) {
-                        val candidateDef = classDefByOrNull(mref.definingClass)
-                        if (candidateDef != null && candidateDef.superclass == "Landroid/widget/FrameLayout;") {
-                            subItemType = mref.definingClass
-                        }
-                    }
+            // Note: R8 inlines the 2-arg (CharSequence, int) forwarder, so match purely on the
+            // 3-arg non-static (CharSequence, int, Drawable)V signature without superclass/2-arg gates.
+            var customIconHookCount = 0
+            val customIconTargetTypes = mutableListOf<String>()
+            val fallbackIconTargetTypes = mutableListOf<String>()
+            classDefForEach { cls ->
+                val m3 = cls.methods.firstOrNull { m ->
+                    (m.accessFlags and 0x408) == 0 && // non-static, non-abstract
+                        m.returnType == "V" &&
+                        m.parameters.size == 3 &&
+                        m.parameters[0].type == "Ljava/lang/CharSequence;" &&
+                        m.parameters[1].type == "I" &&
+                        m.parameters[2].type == "Landroid/graphics/drawable/Drawable;" &&
+                        m.implementation != null
+                } ?: return@classDefForEach
+                val setsIconOrText = m3.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ref != null && (
+                        ref.name == "setImageDrawable" ||
+                            ref.name == "setImageResource" ||
+                            ref.name == "setText"
+                        )
+                } == true
+                if (setsIconOrText) {
+                    customIconTargetTypes.add(cls.type)
+                } else {
+                    fallbackIconTargetTypes.add(cls.type)
                 }
             }
-            if (subItemType == null) {
-                classDefForEach { cls ->
-                    if (subItemType != null) return@classDefForEach
-                    if (cls.superclass != "Landroid/widget/FrameLayout;") return@classDefForEach
-                    val has3Arg = cls.methods.any {
-                        it.returnType == "V" &&
-                            it.parameters.size == 3 &&
-                            it.parameters[0].type == "Ljava/lang/CharSequence;" &&
-                            it.parameters[1].type == "I" &&
-                            it.parameters[2].type == "Landroid/graphics/drawable/Drawable;"
-                    }
-                    val has2Arg = cls.methods.any {
-                        it.returnType == "V" &&
-                            it.parameters.size == 2 &&
-                            it.parameters[0].type == "Ljava/lang/CharSequence;" &&
-                            it.parameters[1].type == "I"
-                    }
-                    if (has3Arg && has2Arg) {
-                        subItemType = cls.type
-                    }
-                }
+            val iconTargetsToHook = if (customIconTargetTypes.isNotEmpty()) {
+                customIconTargetTypes
+            } else {
+                fallbackIconTargetTypes
             }
-            if (subItemType != null) {
-                val subMut = mutableClassDefBy(subItemType!!)
-                val setTextAndIcon3 = subMut.methods.firstOrNull {
-                    it.returnType == "V" &&
-                        it.parameters.size == 3 &&
-                        it.parameters[0].type == "Ljava/lang/CharSequence;" &&
-                        it.parameters[1].type == "I" &&
-                        it.parameters[2].type == "Landroid/graphics/drawable/Drawable;"
-                }
-                val impl3 = setTextAndIcon3?.implementation
-                if (setTextAndIcon3 != null && impl3 != null) {
+            for (targetType in iconTargetsToHook) {
+                val subMut = mutableClassDefBy(targetType)
+                for (m3 in subMut.methods) {
+                    if ((m3.accessFlags and 0x408) != 0) continue
+                    if (m3.returnType != "V" ||
+                        m3.parameters.size != 3 ||
+                        m3.parameters[0].type != "Ljava/lang/CharSequence;" ||
+                        m3.parameters[1].type != "I" ||
+                        m3.parameters[2].type != "Landroid/graphics/drawable/Drawable;"
+                    ) continue
+                    val impl3 = m3.implementation ?: continue
                     val localRegs = impl3.registerCount - 4
                     val p0Idx = impl3.registerCount - 4
                     val p2Idx = impl3.registerCount - 2
                     val p3Idx = impl3.registerCount - 1
                     if (localRegs >= 2 && p0Idx < 256 && p2Idx < 256 && p3Idx < 256) {
-                        setTextAndIcon3.addInstructions(
+                        m3.addInstructions(
                             0,
                             """
                             if-nez p3, :vg_custom_icon_done
                             move-object/from16 v0, p0
                             move/from16 v1, p2
-                            invoke-static {v0, v1}, $MSG_MENU_CLASS->resolveCustomIcon(Landroid/view/View;I)Landroid/graphics/drawable/Drawable;
+                            invoke-static {v0, v1}, $MSG_MENU_CLASS->resolveCustomIcon(Ljava/lang/Object;I)Landroid/graphics/drawable/Drawable;
                             move-result-object v0
                             if-eqz v0, :vg_custom_icon_done
                             move-object/16 p3, v0
@@ -324,7 +314,7 @@ val extendedMessageActionsPatch = bytecodePatch(
                             nop
                             """.trimIndent(),
                         )
-                        customIconHooked = true
+                        customIconHookCount++
                     }
                 }
             }
@@ -335,8 +325,7 @@ val extendedMessageActionsPatch = bytecodePatch(
             val poFlag = if (processOptionHooked) 1 else 0
             val grpField = selectedObjectGroupFieldName ?: ""
             val grpListField = menuGroupListFieldName ?: ""
-            val icFlag = if (customIconHooked) 1 else 0
-            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$icFlag"
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount"
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(

@@ -84,6 +84,7 @@ public final class VortexGramMessageMenu {
     private static volatile boolean sCreateMenuHooked;
     private static volatile boolean sProcessOptionHooked;
     private static volatile boolean sCustomIconHooked;
+    private static volatile int sCustomIconHookCount;
 
     private static volatile Method sFileProviderGetUriMethod;
     private static volatile boolean sFileProviderResolved;
@@ -104,7 +105,14 @@ public final class VortexGramMessageMenu {
         if (parts.length >= 4) sProcessOptionHooked = "1".equals(parts[3]);
         if (parts.length >= 5 && !parts[4].isEmpty()) sSelectedGroupField = parts[4];
         if (parts.length >= 6 && !parts[5].isEmpty()) sGroupListField = parts[5];
-        if (parts.length >= 7) sCustomIconHooked = "1".equals(parts[6]);
+        if (parts.length >= 7 && !parts[6].isEmpty()) {
+            try {
+                sCustomIconHookCount = Integer.parseInt(parts[6]);
+            } catch (Throwable ignored) {
+                sCustomIconHookCount = "1".equals(parts[6]) ? 1 : 0;
+            }
+            sCustomIconHooked = sCustomIconHookCount > 0;
+        }
     }
 
     public static String getBridgeStatus() {
@@ -113,7 +121,7 @@ public final class VortexGramMessageMenu {
         String gl = sGroupListField != null ? sGroupListField : "null";
         String own = sMessageOwnerField != null ? sMessageOwnerField : "null";
         int hooks = (sCreateMenuHooked ? 1 : 0) + (sProcessOptionHooked ? 1 : 0);
-        int ic = sCustomIconHooked ? 1 : 0;
+        int ic = sCustomIconHookCount;
         boolean ok = sSelectedObjectField != null && sMessageOwnerField != null && hooks == 2;
         return (ok ? "ok" : "warn") + "(" + sel + "/" + grp + "/" + gl + "/" + own + ",hooks=" + hooks + "/2,ic=" + ic + ")";
     }
@@ -122,11 +130,11 @@ public final class VortexGramMessageMenu {
      * Hooked at index 0 of ActionBarMenuSubItem.setTextAndIcon(CharSequence, int, Drawable).
      * Returns an original 24dp Telegram-style vector Drawable for our sentinel icon IDs.
      */
-    public static Drawable resolveCustomIcon(View subItemView, int iconResId) {
+    public static Drawable resolveCustomIcon(Object target, int iconResId) {
         if (iconResId != ICON_CUSTOM_COPY_PART && iconResId != ICON_CUSTOM_COPY_PHOTO) {
             return null;
         }
-        Context ctx = subItemView != null ? subItemView.getContext() : VortexGramPrefs.getAppContext();
+        Context ctx = (target instanceof View) ? ((View) target).getContext() : VortexGramPrefs.getAppContext();
         if (ctx == null) return null;
         final int sizePx = dp(ctx, 24);
         final boolean isCopyPhoto = (iconResId == ICON_CUSTOM_COPY_PHOTO);
@@ -159,7 +167,7 @@ public final class VortexGramMessageMenu {
 
                 if (isCopyPhoto) {
                     // Clipboard with top clip + photo landscape & sun inside
-                    // Top clipboard clip pill
+                    // Top clipboard clip clamp
                     RectF clipRect = new RectF(8.6f, 2.2f, 15.4f, 5.4f);
                     canvas.drawRoundRect(clipRect, 1.3f, 1.3f, strokePaint);
 
