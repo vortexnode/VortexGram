@@ -10,13 +10,17 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.SoundEffectConstants;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -74,20 +78,68 @@ public final class VortexGramLongPosts {
         }
     };
 
+    private static final long EXPAND_ANIM_MS = 260L;
+    private static final long COLLAPSE_ANIM_MS = 220L;
+
+    private static final class AnimState {
+        long startTimeMs;
+        long durationMs;
+        float fromProgress;
+        float toProgress;
+    }
+
+    private static final Map<String, AnimState> activeAnims = new HashMap<>();
+
     private static final class CellButtons {
         final RectF textBtnRect = new RectF();
         String textPostKey;
         boolean textActive;
         boolean textPressed;
+        float textDownX;
+        float textDownY;
 
         final RectF captionBtnRect = new RectF();
         String captionPostKey;
         boolean captionActive;
         boolean captionPressed;
+        float captionDownX;
+        float captionDownY;
     }
 
     private static final WeakHashMap<View, CellButtons> cellButtonsMap = new WeakHashMap<>();
     private static final WeakHashMap<Object, Object> captionOwnerMap = new WeakHashMap<>();
+
+    private static float getVisualProgress(String key, boolean expanded, View cell) {
+        AnimState a = activeAnims.get(key);
+        if (a == null) {
+            return expanded ? 1f : 0f;
+        }
+        long elapsed = SystemClock.uptimeMillis() - a.startTimeMs;
+        if (elapsed >= a.durationMs || a.durationMs <= 0L) {
+            activeAnims.remove(key);
+            return a.toProgress;
+        }
+        float t = Math.max(0f, Math.min(1f, (float) elapsed / (float) a.durationMs));
+        float inv = 1f - t;
+        float eased = 1f - inv * inv * inv; // cubic ease-out
+        float p = a.fromProgress + (a.toProgress - a.fromProgress) * eased;
+        if (cell != null) {
+            cell.postInvalidateOnAnimation();
+        }
+        return p;
+    }
+
+    private static int computeVisibleHeight(BlockMetrics m, boolean expanded, float progress) {
+        if (!expanded) {
+            // During collapse the cell height shrinks to collapsedHeight immediately via Telegram's
+            // item animator, so keep clip/button at collapsedHeight to avoid overlapping reactions/time.
+            return m.collapsedHeight;
+        }
+        if (progress >= 0.995f) {
+            return m.fullHeight;
+        }
+        return Math.round(m.collapsedHeight + (m.fullHeight - m.collapsedHeight) * progress);
+    }
 
     // UI-thread-only active Canvas save counts for nested-safe restore
     private static int activeTextSaveCount = -1;
@@ -261,9 +313,12 @@ public final class VortexGramLongPosts {
                 return;
             }
             String key = buildPostKey(msgObj, false);
-            if (!isExpanded(key)) {
+            boolean expanded = isExpanded(key);
+            float progress = getVisualProgress(key, expanded, cell);
+            int visibleH = computeVisibleHeight(m, expanded, progress);
+            if (!expanded || progress < 0.995f) {
                 int textY = callGetInt(cell, "getTextY", 0);
-                int clipBottom = textY + m.collapsedHeight + Math.round(2f * density);
+                int clipBottom = textY + visibleH + Math.round(2f * density);
                 activeTextSaveCount = canvas.save();
                 canvas.clipRect(-10000, -10000, cell.getWidth() + 10000, clipBottom);
             }
@@ -326,10 +381,11 @@ public final class VortexGramLongPosts {
 
             String key = buildPostKey(msgObj, false);
             boolean expanded = isExpanded(key);
+            float progress = getVisualProgress(key, expanded, cell);
             int textX = callGetInt(cell, "getTextX", 0);
             int textY = callGetInt(cell, "getTextY", 0);
-            int visibleH = expanded ? m.fullHeight : m.collapsedHeight;
-            drawFadeAndButton(cell, ctx, canvas, msgObj, key, false, expanded, textX, textY, visibleH, m.maxLayoutWidth, 1.0f);
+            int visibleH = computeVisibleHeight(m, expanded, progress);
+            drawFadeAndButton(cell, ctx, canvas, msgObj, key, false, expanded, progress, textX, textY, visibleH, m.maxLayoutWidth, 1.0f);
         } catch (Throwable ignored) {
         }
     }
@@ -369,9 +425,12 @@ public final class VortexGramLongPosts {
                 return;
             }
             String key = buildPostKey(msgObj, true);
-            if (!isExpanded(key)) {
+            boolean expanded = isExpanded(key);
+            float progress = getVisualProgress(key, expanded, cell);
+            int visibleH = computeVisibleHeight(m, expanded, progress);
+            if (!expanded || progress < 0.995f) {
                 int capY = Math.round(callGetFloat(cell, "getCaptionY", 0f));
-                int clipBottom = capY + m.collapsedHeight + Math.round(2f * density);
+                int clipBottom = capY + visibleH + Math.round(2f * density);
                 activeCaptionSaveCount = canvas.save();
                 canvas.clipRect(-10000, -10000, cell.getWidth() + 10000, clipBottom);
             }
@@ -409,10 +468,11 @@ public final class VortexGramLongPosts {
 
             String key = buildPostKey(msgObj, true);
             boolean expanded = isExpanded(key);
+            float progress = getVisualProgress(key, expanded, cell);
             int capX = Math.round(callGetFloat(cell, "getCaptionX", 0f));
             int capY = Math.round(callGetFloat(cell, "getCaptionY", 0f));
-            int visibleH = expanded ? m.fullHeight : m.collapsedHeight;
-            drawFadeAndButton(cell, ctx, canvas, msgObj, key, true, expanded, capX, capY, visibleH, m.maxLayoutWidth, alpha);
+            int visibleH = computeVisibleHeight(m, expanded, progress);
+            drawFadeAndButton(cell, ctx, canvas, msgObj, key, true, expanded, progress, capX, capY, visibleH, m.maxLayoutWidth, alpha);
         } catch (Throwable ignored) {
         }
     }
@@ -425,6 +485,7 @@ public final class VortexGramLongPosts {
         String postKey,
         boolean isCaption,
         boolean expanded,
+        float progress,
         int contentX,
         int contentY,
         int visibleHeight,
@@ -462,8 +523,9 @@ public final class VortexGramLongPosts {
         }
 
         // 1. Smooth 3-stop vertical gradient fade over bottom ~44dp of collapsed text,
-        // strictly aligned to btnLeft..btnRight so it never protrudes past bubble 9-patch edges
-        if (!expanded) {
+        // fading smoothly with (1 - progress) and strictly aligned to btnLeft..btnRight
+        float fadeStrength = clampedAlpha * Math.max(0f, Math.min(1f, 1f - progress));
+        if (fadeStrength > 0.01f) {
             int fallbackBubble = dark
                 ? (isOut ? 0xFF2B5278 : 0xFF182533)
                 : (isOut ? 0xFFEFFFDE : 0xFFFFFFFF);
@@ -476,8 +538,8 @@ public final class VortexGramLongPosts {
             float gradTop = gradBottom - fadeH;
             if (btnRight > btnLeft) {
                 int c0 = rgb;
-                int c1 = (Math.round(188 * clampedAlpha) << 24) | rgb;
-                int c2 = (Math.round(255 * clampedAlpha) << 24) | rgb;
+                int c1 = (Math.round(188 * fadeStrength) << 24) | rgb;
+                int c2 = (Math.round(255 * fadeStrength) << 24) | rgb;
                 gradientPaint.setShader(new LinearGradient(
                     0f, gradTop, 0f, gradBottom,
                     new int[]{c0, c1, c2},
@@ -502,11 +564,13 @@ public final class VortexGramLongPosts {
             state.captionBtnRect.set(btnLeft, btnTop, btnRight, btnBottom);
             state.captionPostKey = postKey;
             state.captionActive = true;
+            state.textActive = false;
             pressed = state.captionPressed;
         } else {
             state.textBtnRect.set(btnLeft, btnTop, btnRight, btnBottom);
             state.textPostKey = postKey;
             state.textActive = true;
+            state.captionActive = false;
             pressed = state.textPressed;
         }
 
@@ -536,23 +600,20 @@ public final class VortexGramLongPosts {
         float baseline = centerY - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText(label, startX, baseline, buttonTextPaint);
 
-        // Crisp vector chevron (down when collapsed, up when expanded)
+        // Crisp vector chevron with smooth 0..180 deg rotation during expand/collapse
         float cx = startX + textW + gap + chevW * 0.5f;
         float halfW = chevW * 0.5f;
         float halfH = chevH * 0.5f;
         chevronPaint.setStrokeWidth(1.75f * density);
         chevronPaint.setColor((Math.round(255 * clampedAlpha) << 24) | accentRgb);
         chevronPath.reset();
-        if (expanded) {
-            chevronPath.moveTo(cx - halfW, centerY + halfH * 0.85f);
-            chevronPath.lineTo(cx, centerY - halfH * 0.85f);
-            chevronPath.lineTo(cx + halfW, centerY + halfH * 0.85f);
-        } else {
-            chevronPath.moveTo(cx - halfW, centerY - halfH * 0.85f);
-            chevronPath.lineTo(cx, centerY + halfH * 0.85f);
-            chevronPath.lineTo(cx + halfW, centerY - halfH * 0.85f);
-        }
+        chevronPath.moveTo(cx - halfW, centerY - halfH * 0.85f);
+        chevronPath.lineTo(cx, centerY + halfH * 0.85f);
+        chevronPath.lineTo(cx + halfW, centerY - halfH * 0.85f);
+        canvas.save();
+        canvas.rotate(180f * progress, cx, centerY);
         canvas.drawPath(chevronPath, chevronPaint);
+        canvas.restore();
     }
 
     /**
@@ -560,23 +621,67 @@ public final class VortexGramLongPosts {
      */
     public static boolean onTouchEvent(View cell, MotionEvent ev) {
         if (cell == null || ev == null) return false;
-        CellButtons state = cellButtonsMap.get(cell);
-        if (state == null || (!state.textActive && !state.captionActive)) return false;
         try {
             Context ctx = cell.getContext();
             if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return false;
-            float slop = 8f * ctx.getResources().getDisplayMetrics().density;
+            float density = ctx.getResources().getDisplayMetrics().density;
+            float downSlop = 10f * density;
+            float moveSlop = 18f * density;
             float x = ev.getX();
             float y = ev.getY();
             int action = ev.getActionMasked();
 
-            if (state.textActive && handleSingleButtonTouch(cell, state, false, x, y, slop, action)) {
-                return true;
+            CellButtons state = cellButtonsMap.get(cell);
+            if (state != null && (state.textActive || state.captionActive)) {
+                if (handleCellButtons(cell, state, x, y, downSlop, moveSlop, action)) {
+                    return true;
+                }
             }
-            if (state.captionActive && handleSingleButtonTouch(cell, state, true, x, y, slop, action)) {
-                return true;
+
+            // Multi-column media albums (GroupedMessages): the right-column cell receives
+            // touches on the right half of the full-width caption button owned by the left cell.
+            // Forward through parent coordinates to any visible sibling cell with an active button.
+            ViewParent parent = cell.getParent();
+            if (parent instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) parent;
+                float parentX = x + cell.getLeft() + cell.getTranslationX();
+                float parentY = y + cell.getTop() + cell.getTranslationY();
+                int count = vg.getChildCount();
+                for (int i = 0; i < count; i++) {
+                    View sibling = vg.getChildAt(i);
+                    if (sibling == null || sibling == cell || sibling.getVisibility() != View.VISIBLE) {
+                        continue;
+                    }
+                    CellButtons sState = cellButtonsMap.get(sibling);
+                    if (sState == null || (!sState.textActive && !sState.captionActive)) {
+                        continue;
+                    }
+                    float sx = parentX - sibling.getLeft() - sibling.getTranslationX();
+                    float sy = parentY - sibling.getTop() - sibling.getTranslationY();
+                    if (handleCellButtons(sibling, sState, sx, sy, downSlop, moveSlop, action)) {
+                        return true;
+                    }
+                }
             }
         } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean handleCellButtons(
+        View targetCell,
+        CellButtons state,
+        float x,
+        float y,
+        float downSlop,
+        float moveSlop,
+        int action
+    ) {
+        if (state.textActive && handleSingleButtonTouch(targetCell, state, false, x, y, downSlop, moveSlop, action)) {
+            return true;
+        }
+        if (state.captionActive && handleSingleButtonTouch(targetCell, state, true, x, y, downSlop, moveSlop, action)) {
+            return true;
         }
         return false;
     }
@@ -587,7 +692,8 @@ public final class VortexGramLongPosts {
         boolean isCaption,
         float x,
         float y,
-        float slop,
+        float downSlop,
+        float moveSlop,
         int action
     ) {
         RectF rect = isCaption ? state.captionBtnRect : state.textBtnRect;
@@ -595,12 +701,21 @@ public final class VortexGramLongPosts {
         String key = isCaption ? state.captionPostKey : state.textPostKey;
         if (key == null) return false;
 
-        boolean inside = x >= (rect.left - slop) && x <= (rect.right + slop)
-            && y >= (rect.top - slop) && y <= (rect.bottom + slop);
+        boolean insideDown = x >= (rect.left - downSlop) && x <= (rect.right + downSlop)
+            && y >= (rect.top - downSlop) && y <= (rect.bottom + downSlop);
+        boolean insideMove = x >= (rect.left - moveSlop) && x <= (rect.right + moveSlop)
+            && y >= (rect.top - moveSlop) && y <= (rect.bottom + moveSlop);
 
         if (action == MotionEvent.ACTION_DOWN) {
-            if (inside) {
+            if (insideDown) {
                 setPressed(state, isCaption, true);
+                if (isCaption) {
+                    state.captionDownX = x;
+                    state.captionDownY = y;
+                } else {
+                    state.textDownX = x;
+                    state.textDownY = y;
+                }
                 cell.invalidate();
                 return true;
             }
@@ -609,9 +724,12 @@ public final class VortexGramLongPosts {
         if (!pressed) return false;
 
         if (action == MotionEvent.ACTION_MOVE) {
-            if (!inside) {
+            float dx = Math.abs(x - (isCaption ? state.captionDownX : state.textDownX));
+            float dy = Math.abs(y - (isCaption ? state.captionDownY : state.textDownY));
+            if (!insideMove || dx > moveSlop * 1.5f || dy > moveSlop) {
                 setPressed(state, isCaption, false);
                 cell.invalidate();
+                return false;
             }
             return true;
         }
@@ -623,10 +741,20 @@ public final class VortexGramLongPosts {
         if (action == MotionEvent.ACTION_UP) {
             setPressed(state, isCaption, false);
             cell.invalidate();
-            if (inside) {
+            if (insideMove) {
+                boolean wasExpanded = isExpanded(key);
+                float curP = getVisualProgress(key, wasExpanded, null);
                 toggleExpanded(key);
+                boolean nowExpanded = !wasExpanded;
+                AnimState anim = new AnimState();
+                anim.startTimeMs = SystemClock.uptimeMillis();
+                anim.durationMs = nowExpanded ? EXPAND_ANIM_MS : COLLAPSE_ANIM_MS;
+                anim.fromProgress = curP;
+                anim.toProgress = nowExpanded ? 1f : 0f;
+                activeAnims.put(key, anim);
                 cell.playSoundEffect(SoundEffectConstants.CLICK);
                 triggerCellRelayout(cell);
+                cell.postInvalidateOnAnimation();
             }
             return true;
         }
