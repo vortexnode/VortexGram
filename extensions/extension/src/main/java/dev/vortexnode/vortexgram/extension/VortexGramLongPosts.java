@@ -85,6 +85,7 @@ public final class VortexGramLongPosts {
     }
 
     private static final WeakHashMap<View, CellButtons> cellButtonsMap = new WeakHashMap<>();
+    private static final WeakHashMap<Object, Object> captionOwnerMap = new WeakHashMap<>();
 
     // UI-thread-only active Canvas save counts for nested-safe restore
     private static int activeTextSaveCount = -1;
@@ -132,11 +133,36 @@ public final class VortexGramLongPosts {
         return (s != null && !s.isEmpty()) ? s : null;
     }
 
+    /**
+     * Hooked from TextLayoutBlocks.<init>(MessageObject, CharSequence, TextPaint, int).
+     */
+    public static void registerCaptionOwner(Object captionLayout, Object msgObj) {
+        if (captionLayout != null && msgObj != null) {
+            synchronized (captionOwnerMap) {
+                captionOwnerMap.put(captionLayout, msgObj);
+            }
+        }
+    }
+
+    private static Object getCaptionOwner(Object captionLayout, ArrayList<?> blocks) {
+        if (captionLayout != null) {
+            synchronized (captionOwnerMap) {
+                Object owner = captionOwnerMap.get(captionLayout);
+                if (owner != null) return owner;
+            }
+        }
+        if (blocks != null && !blocks.isEmpty()) {
+            return getBlockMessageObject(blocks.get(0));
+        }
+        return null;
+    }
+
     private static final class BlockMetrics {
         int totalLines;
         int collapsedHeight;
         int fullHeight;
         boolean shortLastLine;
+        int maxLayoutWidth;
         boolean eligible;
     }
 
@@ -179,7 +205,7 @@ public final class VortexGramLongPosts {
             if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return origHeight;
             ArrayList<?> blocks = getCaptionBlocks(captionLayout);
             if (blocks == null || blocks.isEmpty()) return origHeight;
-            Object msgObj = getBlockMessageObject(blocks.get(0));
+            Object msgObj = getCaptionOwner(captionLayout, blocks);
             if (msgObj == null) return origHeight;
             int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
             float density = ctx.getResources().getDisplayMetrics().density;
@@ -244,6 +270,34 @@ public final class VortexGramLongPosts {
     }
 
     /**
+     * Hook before early return-void of ChatMessageCell.drawMessageText(Canvas) (f1): restore clip only.
+     */
+    public static void restoreMessageTextClip(Object cellObj, Canvas canvas) {
+        int save = activeTextSaveCount;
+        activeTextSaveCount = -1;
+        if (save >= 0 && canvas != null) {
+            try {
+                canvas.restoreToCount(save);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
+     * Hook before early return-void of ChatMessageCell.drawCaptionLayout (Q0): restore clip only.
+     */
+    public static void restoreCaptionClip(Object cellObj, Canvas canvas, Object captionLayout, boolean p3, boolean p4, float alpha) {
+        int save = activeCaptionSaveCount;
+        activeCaptionSaveCount = -1;
+        if (save >= 0 && canvas != null) {
+            try {
+                canvas.restoreToCount(save);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /**
      * Hook right before return-void of ChatMessageCell.drawMessageText(Canvas) (f1).
      */
     public static void afterDrawMessageText(Object cellObj, Canvas canvas) {
@@ -272,7 +326,7 @@ public final class VortexGramLongPosts {
             int textX = callGetInt(cell, "getTextX", 0);
             int textY = callGetInt(cell, "getTextY", 0);
             int visibleH = expanded ? m.fullHeight : m.collapsedHeight;
-            drawFadeAndButton(cell, ctx, canvas, msgObj, key, false, expanded, textX, textY, visibleH, 1.0f);
+            drawFadeAndButton(cell, ctx, canvas, msgObj, key, false, expanded, textX, textY, visibleH, m.maxLayoutWidth, 1.0f);
         } catch (Throwable ignored) {
         }
     }
@@ -355,7 +409,7 @@ public final class VortexGramLongPosts {
             int capX = Math.round(callGetFloat(cell, "getCaptionX", 0f));
             int capY = Math.round(callGetFloat(cell, "getCaptionY", 0f));
             int visibleH = expanded ? m.fullHeight : m.collapsedHeight;
-            drawFadeAndButton(cell, ctx, canvas, msgObj, key, true, expanded, capX, capY, visibleH, alpha);
+            drawFadeAndButton(cell, ctx, canvas, msgObj, key, true, expanded, capX, capY, visibleH, m.maxLayoutWidth, alpha);
         } catch (Throwable ignored) {
         }
     }
@@ -371,6 +425,7 @@ public final class VortexGramLongPosts {
         int contentX,
         int contentY,
         int visibleHeight,
+        int maxLayoutWidth,
         float alpha
     ) {
         float density = ctx.getResources().getDisplayMetrics().density;
@@ -379,7 +434,12 @@ public final class VortexGramLongPosts {
 
         int bgLeft = callGetInt(cell, "getBackgroundDrawableLeft", 0);
         int bgRight = callGetInt(cell, "getBackgroundDrawableRight", cell.getWidth());
-        if (bgRight <= bgLeft + Math.round(40f * density)) {
+        int minExpectedW = Math.max(Math.round(40f * density), maxLayoutWidth);
+        if (bgRight - bgLeft < minExpectedW && maxLayoutWidth > 0) {
+            // Multi-column media album: single photo cell bgRight is narrower than full caption width
+            bgLeft = Math.max(0, contentX - Math.round(10f * density));
+            bgRight = contentX + maxLayoutWidth + Math.round(10f * density);
+        } else if (bgRight <= bgLeft + Math.round(40f * density)) {
             bgLeft = Math.max(0, contentX - Math.round(10f * density));
             bgRight = Math.min(cell.getWidth(), bgLeft + Math.round(240f * density));
         }
@@ -667,6 +727,8 @@ public final class VortexGramLongPosts {
                 continue;
             }
             lastLayout = sl;
+            int slW = sl.getWidth();
+            if (slW > out.maxLayoutWidth) out.maxLayoutWidth = slW;
             int slLines = sl.getLineCount();
             if (!reachedCutoff) {
                 if (lineCount + slLines <= threshold) {
@@ -723,7 +785,20 @@ public final class VortexGramLongPosts {
             Object owner = getMessageOwner(msgObj);
             if (owner != null) {
                 Field outF = owner.getClass().getField("out");
-                return outF.getBoolean(owner);
+                boolean out = outF.getBoolean(owner);
+                if (!out) return false;
+                try {
+                    Field fwdF = owner.getClass().getField("fwd_from");
+                    Object fwd = fwdF.get(owner);
+                    if (fwd != null) {
+                        Field savedF = fwd.getClass().getField("saved_from_peer");
+                        if (savedF.get(fwd) != null) {
+                            return false;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                return true;
             }
         } catch (Throwable ignored) {
         }

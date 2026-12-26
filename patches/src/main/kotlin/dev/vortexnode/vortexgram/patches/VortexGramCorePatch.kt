@@ -3789,30 +3789,86 @@ val vortexGramCorePatch = bytecodePatch(
                 } else null
             } ?: return@run
 
-            // 1. Hook MessageObject.textHeight(TransitionParams)I returns
+            // 1. Hook MessageObject.getTextHeight()I (W5) and textHeight(TransitionParams)I (X5) returns
             val mutMsg = mutableClassDefBy(msgObjType)
+            val msgHeight0Name = msgDef.methods.firstOrNull { m ->
+                m.parameters.isEmpty() && m.returnType == "I" &&
+                    m.implementation?.instructions?.any { insn ->
+                        insn.opcode == Opcode.CHECK_CAST &&
+                            ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type == blockType
+                    } == true &&
+                    cellDef.methods.any { cm ->
+                        cm.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null && ref.definingClass == msgObjType && ref.name == m.name &&
+                                ref.parameterTypes.isEmpty() && ref.returnType == "I"
+                        } == true
+                    }
+            }?.name
+            if (msgHeight0Name != null) {
+                mutMsg.methods.firstOrNull {
+                    it.name == msgHeight0Name && it.parameters.isEmpty() && it.returnType == "I"
+                }?.let { m ->
+                    val impl = m.implementation
+                    val insns = impl?.instructions?.toList().orEmpty()
+                    val paramStart = (impl?.registerCount ?: 1) - 1
+                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
+                    for (idx in retIndices) {
+                        val reg = (insns[idx] as OneRegisterInstruction).registerA
+                        // Skip early branch where p0 was overwritten with int (reg >= paramStart)
+                        if (reg < paramStart && reg < 16) {
+                            m.addInstructions(
+                                idx,
+                                """
+                                invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I
+                                move-result v$reg
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
             mutMsg.methods.firstOrNull {
                 it.name == msgHeightMethod.name &&
                     it.parameters.size == 1 &&
                     it.parameters[0].type == transParamsType &&
                     it.returnType == "I"
             }?.let { m ->
-                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val impl = m.implementation
+                val insns = impl?.instructions?.toList().orEmpty()
+                val paramStart = (impl?.registerCount ?: 2) - 2
                 val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }.reversed()
                 for (idx in retIndices) {
                     val reg = (insns[idx] as OneRegisterInstruction).registerA
-                    m.addInstructions(
-                        idx,
-                        """
-                        invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I
-                        move-result v$reg
-                        """.trimIndent(),
-                    )
+                    if (reg < paramStart && reg < 16) {
+                        m.addInstructions(
+                            idx,
+                            """
+                            invoke-static {p0, v$reg}, $LONG_POSTS_CLASS->adjustMessageTextHeight(Ljava/lang/Object;I)I
+                            move-result v$reg
+                            """.trimIndent(),
+                        )
+                    }
                 }
             }
 
-            // 2. Hook TextLayoutBlocks.getHeight()I and getHeight(TransitionParams)I returns
+            // 2. Hook TextLayoutBlocks.<init>, getHeight()I, and getHeight(TransitionParams)I
             val mutCap = mutableClassDefBy(capBlocksType)
+            mutCap.methods.firstOrNull {
+                it.name == "<init>" &&
+                    it.parameters.size >= 2 &&
+                    it.parameters[0].type == msgObjType &&
+                    it.returnType == "V"
+            }?.let { ctor ->
+                val insns = ctor.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                for (idx in retIndices) {
+                    ctor.addInstructions(
+                        idx,
+                        "invoke-static/range {p0 .. p1}, $LONG_POSTS_CLASS->registerCaptionOwner(Ljava/lang/Object;Ljava/lang/Object;)V",
+                    )
+                }
+            }
             if (capHeight0 != null) {
                 mutCap.methods.firstOrNull {
                     it.name == capHeight0.name && it.parameters.isEmpty() && it.returnType == "I"
@@ -3889,11 +3945,13 @@ val vortexGramCorePatch = bytecodePatch(
             }
             if (drawCapM != null) {
                 val insns = drawCapM.implementation?.instructions?.toList().orEmpty()
-                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                for (idx in retIndices) {
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
+                val lastRet = retIndices.lastOrNull()
+                for (idx in retIndices.reversed()) {
+                    val target = if (idx == lastRet) "afterDrawCaption" else "restoreCaptionClip"
                     drawCapM.addInstructions(
                         idx,
-                        "invoke-static/range {p0 .. p5}, $LONG_POSTS_CLASS->afterDrawCaption(Ljava/lang/Object;Landroid/graphics/Canvas;Ljava/lang/Object;ZZF)V",
+                        "invoke-static/range {p0 .. p5}, $LONG_POSTS_CLASS->$target(Ljava/lang/Object;Landroid/graphics/Canvas;Ljava/lang/Object;ZZF)V",
                     )
                 }
                 drawCapM.addInstructions(
