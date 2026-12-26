@@ -122,7 +122,7 @@ public final class VortexGramShareMenu {
     }
 
     private static final Pattern PLAIN_LINK_PATTERN = Pattern.compile(
-        "(?i)(?:https?://\S+|(?:www\.|t\.me/|telegram\.me/)\S+|@[A-Za-z0-9_]{3,})"
+        "(?i)(?:https?://\\S+|(?:www\\.|t\\.me/|telegram\\.me/)\\S+|@[A-Za-z0-9_]{3,})"
     );
 
     private static final class Palette {
