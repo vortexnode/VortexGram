@@ -9,12 +9,22 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.ThumbnailUtils;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.util.Size;
@@ -63,12 +73,17 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_COPY_PHOTO = 9002;
     public static final int OPTION_DETAILS = 9003;
 
+    // Positive non-resource sentinel IDs intercepted in ActionBarMenuSubItem.setTextAndIcon
+    private static final int ICON_CUSTOM_COPY_PART = 0x7001;
+    private static final int ICON_CUSTOM_COPY_PHOTO = 0x7002;
+
     private static volatile String sSelectedObjectField;
     private static volatile String sSelectedGroupField;
     private static volatile String sGroupListField;
     private static volatile String sMessageOwnerField;
     private static volatile boolean sCreateMenuHooked;
     private static volatile boolean sProcessOptionHooked;
+    private static volatile boolean sCustomIconHooked;
 
     private static volatile Method sFileProviderGetUriMethod;
     private static volatile boolean sFileProviderResolved;
@@ -89,6 +104,7 @@ public final class VortexGramMessageMenu {
         if (parts.length >= 4) sProcessOptionHooked = "1".equals(parts[3]);
         if (parts.length >= 5 && !parts[4].isEmpty()) sSelectedGroupField = parts[4];
         if (parts.length >= 6 && !parts[5].isEmpty()) sGroupListField = parts[5];
+        if (parts.length >= 7) sCustomIconHooked = "1".equals(parts[6]);
     }
 
     public static String getBridgeStatus() {
@@ -97,8 +113,133 @@ public final class VortexGramMessageMenu {
         String gl = sGroupListField != null ? sGroupListField : "null";
         String own = sMessageOwnerField != null ? sMessageOwnerField : "null";
         int hooks = (sCreateMenuHooked ? 1 : 0) + (sProcessOptionHooked ? 1 : 0);
+        int ic = sCustomIconHooked ? 1 : 0;
         boolean ok = sSelectedObjectField != null && sMessageOwnerField != null && hooks == 2;
-        return (ok ? "ok" : "warn") + "(" + sel + "/" + grp + "/" + gl + "/" + own + ",hooks=" + hooks + "/2)";
+        return (ok ? "ok" : "warn") + "(" + sel + "/" + grp + "/" + gl + "/" + own + ",hooks=" + hooks + "/2,ic=" + ic + ")";
+    }
+
+    /**
+     * Hooked at index 0 of ActionBarMenuSubItem.setTextAndIcon(CharSequence, int, Drawable).
+     * Returns an original 24dp Telegram-style vector Drawable for our sentinel icon IDs.
+     */
+    public static Drawable resolveCustomIcon(View subItemView, int iconResId) {
+        if (iconResId != ICON_CUSTOM_COPY_PART && iconResId != ICON_CUSTOM_COPY_PHOTO) {
+            return null;
+        }
+        Context ctx = subItemView != null ? subItemView.getContext() : VortexGramPrefs.getAppContext();
+        if (ctx == null) return null;
+        final int sizePx = dp(ctx, 24);
+        final boolean isCopyPhoto = (iconResId == ICON_CUSTOM_COPY_PHOTO);
+        return new Drawable() {
+            private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            {
+                strokePaint.setStyle(Paint.Style.STROKE);
+                strokePaint.setColor(0xFFFFFFFF);
+                strokePaint.setStrokeCap(Paint.Cap.ROUND);
+                strokePaint.setStrokeJoin(Paint.Join.ROUND);
+
+                fillPaint.setStyle(Paint.Style.FILL);
+                fillPaint.setColor(0xFFFFFFFF);
+            }
+
+            @Override
+            public void draw(Canvas canvas) {
+                Rect b = getBounds();
+                float w = b.width() > 0 ? b.width() : sizePx;
+                float h = b.height() > 0 ? b.height() : sizePx;
+                float s = Math.min(w, h) / 24f;
+                float ox = b.left + (w - 24f * s) * 0.5f;
+                float oy = b.top + (h - 24f * s) * 0.5f;
+
+                canvas.save();
+                canvas.translate(ox, oy);
+                canvas.scale(s, s);
+                strokePaint.setStrokeWidth(1.75f);
+
+                if (isCopyPhoto) {
+                    // Clipboard with top clip + photo landscape & sun inside
+                    // Top clipboard clip pill
+                    RectF clipRect = new RectF(8.6f, 2.2f, 15.4f, 5.4f);
+                    canvas.drawRoundRect(clipRect, 1.3f, 1.3f, strokePaint);
+
+                    // Clipboard board outline (open at top where clip sits)
+                    Path board = new Path();
+                    board.moveTo(15.4f, 4.0f);
+                    board.lineTo(17.5f, 4.0f);
+                    board.quadTo(19.6f, 4.0f, 19.6f, 6.1f);
+                    board.lineTo(19.6f, 19.1f);
+                    board.quadTo(19.6f, 21.2f, 17.5f, 21.2f);
+                    board.lineTo(6.5f, 21.2f);
+                    board.quadTo(4.4f, 21.2f, 4.4f, 19.1f);
+                    board.lineTo(4.4f, 6.1f);
+                    board.quadTo(4.4f, 4.0f, 6.5f, 4.0f);
+                    board.lineTo(8.6f, 4.0f);
+                    canvas.drawPath(board, strokePaint);
+
+                    // Photo mountain silhouette inside clipboard
+                    Path mtn = new Path();
+                    mtn.moveTo(5.6f, 18.0f);
+                    mtn.lineTo(9.4f, 13.4f);
+                    mtn.lineTo(12.5f, 16.6f);
+                    mtn.lineTo(14.9f, 14.3f);
+                    mtn.lineTo(18.4f, 18.0f);
+                    canvas.drawPath(mtn, strokePaint);
+
+                    // Small sun dot
+                    canvas.drawCircle(15.2f, 10.0f, 1.25f, fillPaint);
+                } else {
+                    // Text lines + I-beam text selection cursor (Copy part of text)
+                    canvas.drawLine(3.6f, 6.6f, 13.6f, 6.6f, strokePaint);
+                    canvas.drawLine(3.6f, 12.0f, 13.6f, 12.0f, strokePaint);
+                    canvas.drawLine(3.6f, 17.4f, 10.4f, 17.4f, strokePaint);
+
+                    // Classic I-beam selection cursor on the right
+                    canvas.drawLine(17.9f, 5.4f, 17.9f, 18.6f, strokePaint);
+                    Path topSerif = new Path();
+                    topSerif.moveTo(15.6f, 4.6f);
+                    topSerif.quadTo(17.9f, 5.8f, 20.2f, 4.6f);
+                    canvas.drawPath(topSerif, strokePaint);
+
+                    Path botSerif = new Path();
+                    botSerif.moveTo(15.6f, 19.4f);
+                    botSerif.quadTo(17.9f, 18.2f, 20.2f, 19.4f);
+                    canvas.drawPath(botSerif, strokePaint);
+                }
+
+                canvas.restore();
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                strokePaint.setAlpha(alpha);
+                fillPaint.setAlpha(alpha);
+                invalidateSelf();
+            }
+
+            @Override
+            public void setColorFilter(ColorFilter colorFilter) {
+                strokePaint.setColorFilter(colorFilter);
+                fillPaint.setColorFilter(colorFilter);
+                invalidateSelf();
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public int getOpacity() {
+                return PixelFormat.TRANSLUCENT;
+            }
+
+            @Override
+            public int getIntrinsicWidth() {
+                return sizePx;
+            }
+
+            @Override
+            public int getIntrinsicHeight() {
+                return sizePx;
+            }
+        };
     }
 
     /**
@@ -147,7 +288,9 @@ public final class VortexGramMessageMenu {
                 if (hasText) {
                     items.add(VortexGramLocales.t(ctx, "msg_menu_copy_part"));
                     options.add(OPTION_COPY_PART);
-                    icons.add(resolveDrawableId(ctx, "msg_copy", 0x7f080574));
+                    icons.add(sCustomIconHooked
+                        ? ICON_CUSTOM_COPY_PART
+                        : resolveDrawableId(ctx, "msg_copy", 0x7f080574));
                     injectedCount++;
                     diag.append("copyPart ");
                 } else {
@@ -159,11 +302,9 @@ public final class VortexGramMessageMenu {
                 if (hasCopyablePhoto) {
                     items.add(VortexGramLocales.t(ctx, "msg_menu_copy_photo"));
                     options.add(OPTION_COPY_PHOTO);
-                    icons.add(resolveFirstDrawableId(
-                        ctx,
-                        new String[]{"msg_photos", "msg_media", "msg_photo_sticker", "msg_copy"},
-                        0x7f080574
-                    ));
+                    icons.add(sCustomIconHooked
+                        ? ICON_CUSTOM_COPY_PHOTO
+                        : resolveDrawableId(ctx, "msg_copy", 0x7f080574));
                     injectedCount++;
                     diag.append("copyPhoto(").append(albumPhotos.size()).append(") ");
                 } else {
@@ -646,20 +787,25 @@ public final class VortexGramMessageMenu {
             File clipDir = new File(shareDir, "vgram_clip");
             if (!clipDir.exists()) clipDir.mkdirs();
 
-            // Clean stale clipboard files
+            // Prune only old clipboard files (> 2h) so recent Gboard clipboard history items stay valid
+            long nowMs = System.currentTimeMillis();
+            long maxAgeMs = 2L * 60L * 60L * 1000L;
             File[] oldFiles = clipDir.listFiles();
             if (oldFiles != null) {
                 for (File f : oldFiles) {
-                    if (f.getName().startsWith("clipboard_photo")) {
+                    String n = f.getName();
+                    if ((n.startsWith("clipboard_photo") || n.startsWith("clip_"))
+                            && (nowMs - f.lastModified() > maxAgeMs)) {
                         f.delete();
                     }
                 }
             }
 
             String authority = ctx.getPackageName() + ".provider";
-            List<Uri> uris = new ArrayList<>();
+            final List<Uri> uris = new ArrayList<>();
             int skipped = 0;
             String firstSrcName = "none";
+            String batchTag = Long.toString(nowMs);
 
             for (int i = 0; i < owners.size(); i++) {
                 File srcFile = resolveMessageMediaFile(chatActivity, owners.get(i));
@@ -671,7 +817,7 @@ public final class VortexGramMessageMenu {
 
                 String lower = srcFile.getName().toLowerCase(Locale.US);
                 boolean needPngConvert = lower.endsWith(".webp") || lower.endsWith(".tgs");
-                String outName = "clipboard_photo_" + (i + 1) + (needPngConvert ? ".png" : ".jpg");
+                String outName = "clip_" + batchTag + "_" + (i + 1) + (needPngConvert ? ".png" : ".jpg");
                 File targetFile = new File(clipDir, outName);
 
                 if (needPngConvert) {
@@ -706,23 +852,51 @@ public final class VortexGramMessageMenu {
                 return;
             }
 
-            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            final ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm == null) {
                 showToast(ctx, VortexGramLocales.t(ctx, "msg_menu_copy_photo_failed"));
                 return;
             }
-            ClipData clip = ClipData.newUri(ctx.getContentResolver(), uris.size() == 1 ? "Photo" : "Photos", uris.get(0));
-            for (int k = 1; k < uris.size(); k++) {
-                clip.addItem(new ClipData.Item(uris.get(k)));
-            }
-            cm.setPrimaryClip(clip);
 
-            VortexGramLogManager.d(ctx, "MessageMenu.copyPhoto: ok count=" + uris.size()
-                + " skipped=" + skipped + " first=" + firstSrcName);
+            final Context appCtx = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
             if (uris.size() == 1) {
-                showToast(ctx, VortexGramLocales.t(ctx, "msg_menu_photo_copied"));
+                ClipData clip = ClipData.newUri(appCtx.getContentResolver(), "Photo", uris.get(0));
+                cm.setPrimaryClip(clip);
+                VortexGramLogManager.d(appCtx, "MessageMenu.copyPhoto: ok count=1 skipped=" + skipped
+                    + " mode=single first=" + firstSrcName);
+                showToast(appCtx, VortexGramLocales.t(appCtx, "msg_menu_photo_copied"));
             } else {
-                showToast(ctx, VortexGramLocales.t(ctx, "msg_menu_photos_copied") + " " + uris.size());
+                // Gboard and Samsung Keyboard clipboard history only read item[0] per setPrimaryClip event.
+                // Push each URI sequentially in reverse order (N-1 down to 0) with 300ms stagger so all N
+                // photos land as separate history tiles with #1 first (most recent).
+                final int total = uris.size();
+                final int skippedFinal = skipped;
+                final String firstFinal = firstSrcName;
+                final long staggerMs = 300L;
+                final Handler mainHandler = new Handler(Looper.getMainLooper());
+                for (int step = 0; step < total; step++) {
+                    final int uriIdx = total - 1 - step;
+                    final boolean isLast = (step == total - 1);
+                    final Uri u = uris.get(uriIdx);
+                    Runnable pushTask = () -> {
+                        try {
+                            ClipData singleClip = ClipData.newUri(appCtx.getContentResolver(), "Photo " + (uriIdx + 1), u);
+                            cm.setPrimaryClip(singleClip);
+                            if (isLast) {
+                                VortexGramLogManager.d(appCtx, "MessageMenu.copyPhoto: ok count=" + total
+                                    + " skipped=" + skippedFinal + " mode=sequential(" + staggerMs + "ms) first=" + firstFinal);
+                                showToast(appCtx, VortexGramLocales.t(appCtx, "msg_menu_photos_copied") + " " + total);
+                            }
+                        } catch (Throwable inner) {
+                            VortexGramLogManager.e(appCtx, "MessageMenu.copyPhoto: seq step=" + uriIdx + " failed", inner);
+                        }
+                    };
+                    if (step == 0) {
+                        pushTask.run();
+                    } else {
+                        mainHandler.postDelayed(pushTask, step * staggerMs);
+                    }
+                }
             }
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "MessageMenu.copyPhoto: failed", t);
@@ -2049,15 +2223,6 @@ public final class VortexGramMessageMenu {
         return fallback;
     }
 
-    private static int resolveFirstDrawableId(Context ctx, String[] names, int fallback) {
-        for (String name : names) {
-            try {
-                int id = ctx.getResources().getIdentifier(name, "drawable", ctx.getPackageName());
-                if (id != 0) return id;
-            } catch (Throwable ignored) {}
-        }
-        return fallback;
-    }
 
     private static boolean isDarkTheme(Context ctx) {
         int mode = ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
