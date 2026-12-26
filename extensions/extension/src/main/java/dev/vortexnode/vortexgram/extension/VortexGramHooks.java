@@ -2982,6 +2982,8 @@ public final class VortexGramHooks {
 
     private static final Set<Object> sApprovedSendParams =
         Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>()));
+    private static volatile long sQuickSaveBypassPeer = 0L;
+    private static volatile long sQuickSaveBypassUntilMs = 0L;
     private static volatile Field sSendDocField;
     private static volatile Field sSendMediaField;
     private static volatile Method sSendMessageMethod;
@@ -3037,6 +3039,10 @@ public final class VortexGramHooks {
             if (helper == null || params == null) return false;
             VortexGramShareMenu.onBeforeSendParamsActive(params);
             if (sApprovedSendParams.remove(params)) {
+                return false;
+            }
+            if (sQuickSaveBypassUntilMs > android.os.SystemClock.uptimeMillis()
+                    && hasMatchingLongField(params, sQuickSaveBypassPeer)) {
                 return false;
             }
             Context ctx = VortexGramPrefs.getAppContext();
@@ -3226,6 +3232,33 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
         return null;
+    }
+
+    public static int adjustReplyMaxWidthForQuickShare(View cell, int maxWidth) {
+        if (cell == null || maxWidth <= 0) return maxWidth;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return maxWidth;
+            if (!VortexGramPrefs.isQuickShareButtonEnabled(ctx) && !VortexGramPrefs.isQuickSaveButtonEnabled(ctx)) {
+                return maxWidth;
+            }
+            if (qsDrawShareFieldName == null || qsDrawShareFieldName.isEmpty()) return maxWidth;
+            Field f = qsDrawShareField;
+            if (f == null || f.getDeclaringClass() != cell.getClass()) {
+                f = cell.getClass().getDeclaredField(qsDrawShareFieldName);
+                f.setAccessible(true);
+                qsDrawShareField = f;
+            }
+            if (f.getByte(cell) == 0) return maxWidth;
+            android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+            int minW = Math.round(140f * dm.density);
+            int maxAllowed = dm.widthPixels - Math.round(112f * dm.density);
+            if (maxAllowed > minW && maxWidth > maxAllowed) {
+                return maxAllowed;
+            }
+        } catch (Throwable ignored) {}
+        return maxWidth;
     }
 
     public static void maybeEnableQuickShareCell(View cell, Object msgObj) {
@@ -3428,9 +3461,53 @@ public final class VortexGramHooks {
         return false;
     }
 
+    private static boolean hasMatchingLongField(Object obj, long target) {
+        if (obj == null || target == 0L) return false;
+        try {
+            for (Field f : obj.getClass().getDeclaredFields()) {
+                if (f.getType() == long.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                    f.setAccessible(true);
+                    if (f.getLong(obj) == target) return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean sendTextChunked(Object sendHelper, String text, ArrayList<Object> entities, long peer) {
+        if (text == null || text.isEmpty()) return false;
+        final int maxChunk = 4096;
+        if (text.length() <= maxChunk) {
+            return invokeSendTextToPeer(sendHelper, text, entities, peer);
+        }
+        boolean anySent = false;
+        int offset = 0;
+        int len = text.length();
+        while (offset < len) {
+            int end = Math.min(offset + maxChunk, len);
+            if (end < len) {
+                int nl = text.lastIndexOf('\n', end);
+                if (nl > offset + 2048) {
+                    end = nl + 1;
+                } else {
+                    int sp = text.lastIndexOf(' ', end);
+                    if (sp > offset + 2048) end = sp + 1;
+                }
+            }
+            String chunk = text.substring(offset, end);
+            if (!chunk.isEmpty() && invokeSendTextToPeer(sendHelper, chunk, null, peer)) {
+                anySent = true;
+            }
+            offset = end;
+        }
+        return anySent;
+    }
+
     @SuppressWarnings("unchecked")
     private static int performNoForwardsQuickSave(Context ctx, Object sendHelper, ArrayList<Object> messages, long myUid) {
         int saved = 0;
+        sQuickSaveBypassPeer = myUid;
+        sQuickSaveBypassUntilMs = android.os.SystemClock.uptimeMillis() + 8000L;
         try {
             Method getAccInst = sendHelper.getClass().getMethod("getAccountInstance");
             Object accInst = getAccInst.invoke(sendHelper);
@@ -3483,24 +3560,36 @@ public final class VortexGramHooks {
                     java.io.File localFile = (java.io.File) qsFileLoaderGetPathMethod.invoke(null, owner);
                     if (localFile != null && localFile.exists() && localFile.length() > 0L) {
                         String path = localFile.getAbsolutePath();
+                        // Telegram server enforces a 1024-char caption limit for non-Premium accounts
+                        // (MEDIA_CAPTION_TOO_LONG). Split long captions into media + separate text message.
+                        boolean splitLongCaption = text != null && text.length() > 1024;
+                        String mediaCaption = splitLongCaption ? null : text;
+                        ArrayList<Object> mediaEntities = splitLongCaption ? null : entities;
                         boolean sentMedia = false;
                         if (isPhoto) {
-                            sentMedia = invokePrepareSendingPhoto(sendHelper.getClass(), accInst, path, myUid, text, entities);
+                            sentMedia = invokePrepareSendingPhoto(
+                                sendHelper.getClass(), accInst, path, myUid, mediaCaption, mediaEntities
+                            );
                         }
                         if (!sentMedia) {
-                            sentMedia = invokePrepareSendingDocuments(sendHelper.getClass(), accInst, path, text, mime, myUid);
+                            sentMedia = invokePrepareSendingDocuments(
+                                sendHelper.getClass(), accInst, path, mediaCaption, mime, myUid
+                            );
                         }
                         if (sentMedia) {
+                            if (splitLongCaption) {
+                                sendTextChunked(sendHelper, text, entities, myUid);
+                            }
                             saved++;
                             continue;
                         }
                     } else if (text != null && !text.isEmpty()) {
-                        if (invokeSendTextToPeer(sendHelper, text, entities, myUid)) {
+                        if (sendTextChunked(sendHelper, text, entities, myUid)) {
                             saved++;
                         }
                     }
                 } else if (text != null && !text.isEmpty()) {
-                    if (invokeSendTextToPeer(sendHelper, text, entities, myUid)) {
+                    if (sendTextChunked(sendHelper, text, entities, myUid)) {
                         saved++;
                     }
                 }
@@ -3508,6 +3597,8 @@ public final class VortexGramHooks {
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "performNoForwardsQuickSave error: " + t.getMessage());
         }
+        sQuickSaveBypassPeer = myUid;
+        sQuickSaveBypassUntilMs = android.os.SystemClock.uptimeMillis() + 8000L;
         return saved;
     }
 

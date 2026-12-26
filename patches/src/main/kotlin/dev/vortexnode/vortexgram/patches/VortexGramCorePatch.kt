@@ -2634,6 +2634,53 @@ val vortexGramCorePatch = bytecodePatch(
                             if (hookIdx >= 0) break
                         }
 
+                        // Also locate the reply-box maxWidth block where Telegram only subtracts share-button width
+                        // when `T8 != 0 && isOutOwner`:
+                        //   iget-byte vA, cellReg, T8
+                        //   if-eqz vA, :skip
+                        //   iget-boolean vB, cellReg, <Z field>
+                        //   if-eqz vB, :skip
+                        //   ... sub-int/2addr widthReg, vC
+                        // Injecting right after `sub-int/2addr` (the :skip merge target) ensures BOTH incoming and
+                        // outgoing wide reply bubbles reserve right-side space for Quick Share + Quick Save buttons.
+                        var replyCapIdx = -1
+                        var replyCellReg = -1
+                        var replyWidthReg = -1
+                        for (idx in 0 until sInsns.size - 6) {
+                            if (sInsns[idx].opcode != Opcode.IGET_BYTE) continue
+                            val ref = (sInsns[idx] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (ref.definingClass != chatCellType || ref.name != targetDrawShareField || ref.type != "B") continue
+                            if (sInsns[idx + 1].opcode != Opcode.IF_EQZ) continue
+                            if (sInsns[idx + 2].opcode != Opcode.IGET_BOOLEAN) continue
+                            val zRef = (sInsns[idx + 2] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (zRef.definingClass != chatCellType || zRef.type != "Z") continue
+                            if (sInsns[idx + 3].opcode != Opcode.IF_EQZ) continue
+                            val cellReg = (sInsns[idx] as? TwoRegisterInstruction)?.registerB ?: continue
+                            for (k in (idx + 4) until minOf(sInsns.size, idx + 10)) {
+                                if (sInsns[k].opcode == Opcode.SUB_INT_2ADDR) {
+                                    val wReg = (sInsns[k] as? TwoRegisterInstruction)?.registerA ?: continue
+                                    if (cellReg <= 15 && wReg <= 15) {
+                                        replyCapIdx = k + 1
+                                        replyCellReg = cellReg
+                                        replyWidthReg = wReg
+                                    }
+                                    break
+                                }
+                            }
+                            if (replyCapIdx >= 0) break
+                        }
+
+                        // Inject higher index first so earlier hookIdx stays valid.
+                        if (replyCapIdx >= 0) {
+                            setM.addInstructions(
+                                replyCapIdx,
+                                """
+                                    invoke-static {v$replyCellReg, v$replyWidthReg}, $HOOKS_CLASS->adjustReplyMaxWidthForQuickShare(Landroid/view/View;I)I
+                                    move-result v$replyWidthReg
+                                """.trimIndent(),
+                            )
+                        }
+
                         if (hookIdx >= 0) {
                             setM.addInstructions(
                                 hookIdx,

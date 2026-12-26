@@ -431,10 +431,10 @@ public final class VortexGramShareMenu {
             );
             headerFrame.addView(barRoot, barLp);
 
-            // 2. Shift gridView (and sibling searchGridView) down via topMargin instead of paddingTop,
-            // because ShareAlert.updateLayout() dynamically resets paddingTop on scroll/measure
-            // whereas topMargin is preserved so the first row of chats is never clipped.
-            shiftGridTopMargins(gridView, extraHeight);
+            // 2. Grow ShareDialogsAdapter's position-0 top spacer View (plain View.class) by extraHeight
+            // + 4dp breathing room so Row 0 is never hidden beneath our expanded headerFrame/barRoot
+            // on any folder tab or 3/4-column grid mode, regardless of ShareAlert's dynamic paddingTop.
+            boostGridTopSpacer(gridView, extraHeight + dp(ctx, 4));
 
             VortexGramLogManager.d(
                 ctx,
@@ -451,29 +451,49 @@ public final class VortexGramShareMenu {
         }
     }
 
-    private static void shiftGridTopMargins(View gridView, int extraHeight) {
+    private static final int SPACER_TAG_KEY = 0x7F0B5A01;
+
+    private static void boostSpacerIfPlainView(View child, int extraHeight) {
+        if (child == null || child.getClass() != View.class) return;
+        if (child.getTag(SPACER_TAG_KEY) != null) return;
+        ViewGroup.LayoutParams lp = child.getLayoutParams();
+        if (lp != null && lp.height > 0) {
+            lp.height += extraHeight;
+            child.setLayoutParams(lp);
+            child.setTag(SPACER_TAG_KEY, Boolean.TRUE);
+        }
+    }
+
+    private static void attachSpacerBooster(final ViewGroup listView, final int extraHeight) {
+        if (listView == null || extraHeight <= 0) return;
+        for (int i = 0; i < listView.getChildCount(); i++) {
+            boostSpacerIfPlainView(listView.getChildAt(i), extraHeight);
+        }
+        listView.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+            @Override
+            public void onChildViewAdded(View parent, View child) {
+                boostSpacerIfPlainView(child, extraHeight);
+            }
+
+            @Override
+            public void onChildViewRemoved(View parent, View child) {}
+        });
+        listView.requestLayout();
+    }
+
+    private static void boostGridTopSpacer(View gridView, int extraHeight) {
         ViewParent parent = gridView.getParent();
         if (parent instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) parent;
             Class<?> gridClass = gridView.getClass();
             for (int i = 0; i < vg.getChildCount(); i++) {
                 View child = vg.getChildAt(i);
-                if (child == gridView || child.getClass() == gridClass) {
-                    ViewGroup.LayoutParams lp = child.getLayoutParams();
-                    if (lp instanceof ViewGroup.MarginLayoutParams) {
-                        ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-                        mlp.topMargin += extraHeight;
-                        child.setLayoutParams(mlp);
-                    }
+                if ((child == gridView || child.getClass() == gridClass) && child instanceof ViewGroup) {
+                    attachSpacerBooster((ViewGroup) child, extraHeight);
                 }
             }
-        } else {
-            ViewGroup.LayoutParams lp = gridView.getLayoutParams();
-            if (lp instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-                mlp.topMargin += extraHeight;
-                gridView.setLayoutParams(mlp);
-            }
+        } else if (gridView instanceof ViewGroup) {
+            attachSpacerBooster((ViewGroup) gridView, extraHeight);
         }
     }
 
