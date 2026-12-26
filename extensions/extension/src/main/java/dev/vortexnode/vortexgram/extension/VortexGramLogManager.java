@@ -548,6 +548,7 @@ public final class VortexGramLogManager {
             + " | anti_delete=" + VortexGramPrefs.isAntiDeleteMessages(ctx)
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | ext_msg_actions_patch=" + VortexGramHooks.isExtendedMessageActionsPatched()
+            + " | msg_menu_bridge=" + VortexGramMessageMenu.getBridgeStatus()
             + " | quick_share=" + VortexGramPrefs.isQuickShareButtonEnabled(ctx)
             + " | ext_share_menu=" + VortexGramPrefs.isExtendedShareMenuEnabled(ctx)
             + " | collapse_long_posts=" + VortexGramPrefs.isCollapseLongPostsEnabled(ctx)

@@ -1,6 +1,7 @@
 package dev.vortexnode.vortexgram.patches
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
@@ -98,22 +99,12 @@ val extendedMessageActionsPatch = bytecodePatch(
                 }?.name
             }
 
-            if (selectedObjectFieldName != null && messageOwnerFieldName != null) {
-                mutableClassDefBy(appLoaderDef).methods.firstOrNull {
-                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
-                }?.addInstructions(
-                    0,
-                    """
-                    const-string v0, "$selectedObjectFieldName"
-                    const-string v1, "$messageOwnerFieldName"
-                    invoke-static {v0, v1}, $MSG_MENU_CLASS->registerBridge(Ljava/lang/String;Ljava/lang/String;)V
-                    """.trimIndent(),
-                )
-            }
-
             val chatMut = mutableClassDefBy(chatActivityType!!)
+            var createMenuHooked = false
+            var processOptionHooked = false
 
-            // Hook createMenu right before options.isEmpty()
+            // Hook createMenu right AT options.isEmpty() using replaceInstruction + addInstructions(idx + 1)
+            // so branch target label (:cond_7e7 from if-eqz p8) lands on our onCreateMenu call instead of skipping it!
             chatMut.methods.firstOrNull {
                 it.name == createMenuName &&
                     it.parameters.size == 8 &&
@@ -122,7 +113,7 @@ val extendedMessageActionsPatch = bytecodePatch(
                 val impl = cmMut.implementation
                 if (impl != null) {
                     val insns = impl.instructions.toList()
-                    // Find the unique 3-ArrayList cluster: icons, items, options created within 15 instructions
+                    // Find the unique 3-ArrayList cluster: icons, items, options created within 20 instructions
                     var iconsReg = -1
                     var itemsReg = -1
                     var optionsReg = -1
@@ -190,10 +181,15 @@ val extendedMessageActionsPatch = bytecodePatch(
                         optionsReg in 0..15 &&
                         iconsReg in 0..15
                     ) {
-                        cmMut.addInstructions(
+                        cmMut.replaceInstruction(
                             isEmptyIdx,
                             "invoke-static {v$thisReg, v$itemsReg, v$optionsReg, v$iconsReg}, $MSG_MENU_CLASS->onCreateMenu(Ljava/lang/Object;Ljava/util/ArrayList;Ljava/util/ArrayList;Ljava/util/ArrayList;)V",
                         )
+                        cmMut.addInstructions(
+                            isEmptyIdx + 1,
+                            "invoke-virtual {v$optionsReg}, Ljava/util/ArrayList;->isEmpty()Z",
+                        )
+                        createMenuHooked = true
                     }
                 }
             }
@@ -204,14 +200,32 @@ val extendedMessageActionsPatch = bytecodePatch(
                     it.parameters.size == 1 &&
                     it.parameters[0].type == "I" &&
                     it.returnType == "V"
+            }?.let { poMut ->
+                poMut.addInstructions(
+                    0,
+                    """
+                    invoke-static/range {p0 .. p1}, $MSG_MENU_CLASS->onOptionSelected(Ljava/lang/Object;I)Z
+                    move-result v0
+                    if-eqz v0, :vg_mm_continue
+                    return-void
+                    :vg_mm_continue
+                    """.trimIndent(),
+                )
+                processOptionHooked = true
+            }
+
+            val selField = selectedObjectFieldName ?: ""
+            val ownField = messageOwnerFieldName ?: ""
+            val cmFlag = if (createMenuHooked) 1 else 0
+            val poFlag = if (processOptionHooked) 1 else 0
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag"
+            mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
                 0,
                 """
-                invoke-static/range {p0 .. p1}, $MSG_MENU_CLASS->onOptionSelected(Ljava/lang/Object;I)Z
-                move-result v0
-                if-eqz v0, :vg_mm_continue
-                return-void
-                :vg_mm_continue
+                const-string v0, "$packedMenuBridge"
+                invoke-static {v0}, $MSG_MENU_CLASS->registerBridge(Ljava/lang/String;)V
                 """.trimIndent(),
             )
         }

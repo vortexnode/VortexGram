@@ -57,6 +57,8 @@ public final class VortexGramMessageMenu {
 
     private static volatile String sSelectedObjectField;
     private static volatile String sMessageOwnerField;
+    private static volatile boolean sCreateMenuHooked;
+    private static volatile boolean sProcessOptionHooked;
 
     private static volatile Method sFileProviderGetUriMethod;
     private static volatile boolean sFileProviderResolved;
@@ -65,28 +67,43 @@ public final class VortexGramMessageMenu {
 
     private VortexGramMessageMenu() {}
 
-    public static void registerBridge(String selectedObjectField, String messageOwnerField) {
-        sSelectedObjectField = selectedObjectField;
-        sMessageOwnerField = messageOwnerField;
-        Context ctx = VortexGramPrefs.getAppContext();
-        VortexGramLogManager.i(ctx, "MessageMenu: bridge registered (selectedObj=" + selectedObjectField
-            + ", msgOwner=" + messageOwnerField + ")");
+    public static void registerBridge(String packed) {
+        if (packed == null) return;
+        String[] parts = packed.split("\\|", -1);
+        if (parts.length >= 1 && !parts[0].isEmpty()) sSelectedObjectField = parts[0];
+        if (parts.length >= 2 && !parts[1].isEmpty()) sMessageOwnerField = parts[1];
+        if (parts.length >= 3) sCreateMenuHooked = "1".equals(parts[2]);
+        if (parts.length >= 4) sProcessOptionHooked = "1".equals(parts[3]);
+    }
+
+    public static String getBridgeStatus() {
+        String sel = sSelectedObjectField != null ? sSelectedObjectField : "null";
+        String own = sMessageOwnerField != null ? sMessageOwnerField : "null";
+        int hooks = (sCreateMenuHooked ? 1 : 0) + (sProcessOptionHooked ? 1 : 0);
+        boolean ok = sSelectedObjectField != null && sMessageOwnerField != null && hooks == 2;
+        return (ok ? "ok" : "warn") + "(" + sel + "/" + own + ",hooks=" + hooks + "/2)";
     }
 
     /**
-     * Hooked right before options.isEmpty() in ChatActivity.createMenu.
+     * Hooked at options.isEmpty() in ChatActivity.createMenu.
      */
     @SuppressWarnings("unchecked")
     public static void onCreateMenu(Object chatActivity, ArrayList<CharSequence> items,
                                     ArrayList<Integer> options, ArrayList<Integer> icons) {
         if (chatActivity == null || items == null || options == null || icons == null) return;
         Context ctx = resolveContext(chatActivity);
-        if (ctx == null) return;
+        if (ctx == null) {
+            ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return;
+        }
 
         boolean wantCopyPart = VortexGramPrefs.isMsgMenuCopyPartEnabled(ctx);
         boolean wantCopyPhoto = VortexGramPrefs.isMsgMenuCopyPhotoEnabled(ctx);
         boolean wantDetails = VortexGramPrefs.isMsgMenuDetailsEnabled(ctx);
-        if (!wantCopyPart && !wantCopyPhoto && !wantDetails) return;
+        if (!wantCopyPart && !wantCopyPhoto && !wantDetails) {
+            VortexGramLogManager.d(ctx, "MessageMenu: createMenu skip(allOff, existing=" + options.size() + ")");
+            return;
+        }
 
         try {
             Object msgObj = getSelectedMessageObject(chatActivity);
