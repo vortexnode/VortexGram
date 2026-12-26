@@ -355,7 +355,7 @@ public final class VortexGramLongPosts {
                 clearButtonState(cell, true);
                 return;
             }
-            Object msgObj = getBlockMessageObject(blocks.get(0));
+            Object msgObj = getCaptionOwner(captionLayout, blocks);
             if (msgObj == null) msgObj = callGetMessageObject(cell);
             if (msgObj == null) {
                 clearButtonState(cell, true);
@@ -399,7 +399,7 @@ public final class VortexGramLongPosts {
             if (ctx == null || !VortexGramPrefs.isCollapseLongPostsEnabled(ctx)) return;
             ArrayList<?> blocks = getCaptionBlocks(captionLayout);
             if (blocks == null || blocks.isEmpty()) return;
-            Object msgObj = getBlockMessageObject(blocks.get(0));
+            Object msgObj = getCaptionOwner(captionLayout, blocks);
             if (msgObj == null) msgObj = callGetMessageObject(cell);
             if (msgObj == null) return;
             int threshold = VortexGramPrefs.getCollapseLongPostsLines(ctx);
@@ -450,7 +450,19 @@ public final class VortexGramLongPosts {
         boolean isOut = isMessageOut(msgObj);
         boolean dark = VortexGramHooks.isTelegramThemeDark(ctx);
 
-        // 1. Smooth 3-stop vertical gradient fade over bottom ~44dp of collapsed text
+        float btnTop = contentY + visibleHeight + 4f * density;
+        float btnH = 28f * density;
+        float btnBottom = btnTop + btnH;
+        float horizInset = 11f * density;
+        float btnLeft = bgLeft + horizInset;
+        float btnRight = bgRight - horizInset;
+        if (btnRight <= btnLeft + 60f * density) {
+            btnLeft = bgLeft + 8f * density;
+            btnRight = bgRight - 8f * density;
+        }
+
+        // 1. Smooth 3-stop vertical gradient fade over bottom ~44dp of collapsed text,
+        // strictly aligned to btnLeft..btnRight so it never protrudes past bubble 9-patch edges
         if (!expanded) {
             int fallbackBubble = dark
                 ? (isOut ? 0xFF2B5278 : 0xFF182533)
@@ -462,10 +474,7 @@ public final class VortexGramLongPosts {
             float fadeH = Math.min(44f * density, Math.max(24f * density, visibleHeight * 0.45f));
             float gradBottom = contentY + visibleHeight + 2f * density;
             float gradTop = gradBottom - fadeH;
-            float padX = 4f * density;
-            float gradLeft = bgLeft + padX;
-            float gradRight = bgRight - padX;
-            if (gradRight > gradLeft) {
+            if (btnRight > btnLeft) {
                 int c0 = rgb;
                 int c1 = (Math.round(188 * clampedAlpha) << 24) | rgb;
                 int c2 = (Math.round(255 * clampedAlpha) << 24) | rgb;
@@ -475,7 +484,7 @@ public final class VortexGramLongPosts {
                     new float[]{0f, 0.58f, 1f},
                     Shader.TileMode.CLAMP
                 ));
-                canvas.drawRect(gradLeft, gradTop, gradRight, gradBottom, gradientPaint);
+                canvas.drawRect(btnLeft, gradTop, btnRight, gradBottom, gradientPaint);
                 gradientPaint.setShader(null);
             }
         }
@@ -486,17 +495,6 @@ public final class VortexGramLongPosts {
             ctx, isOut ? "chat_messageLinkOut" : "chat_messageLinkIn", accentFallback
         );
         int accentRgb = accentColor & 0x00FFFFFF;
-
-        float btnTop = contentY + visibleHeight + 4f * density;
-        float btnH = 28f * density;
-        float btnBottom = btnTop + btnH;
-        float horizInset = 10f * density;
-        float btnLeft = bgLeft + horizInset;
-        float btnRight = bgRight - horizInset;
-        if (btnRight <= btnLeft + 60f * density) {
-            btnLeft = bgLeft + 6f * density;
-            btnRight = bgRight - 6f * density;
-        }
 
         CellButtons state = getOrCreateButtons(cell);
         boolean pressed;

@@ -3972,6 +3972,11 @@ val vortexGramCorePatch = bytecodePatch(
             }
             if (drawCapM != null) {
                 val insns = drawCapM.implementation?.instructions?.toList().orEmpty()
+                val capBlocksReadIdx = insns.indexOfFirst { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    ref != null && ref.definingClass == capBlocksType && ref.name == capBlocksField
+                }
+                val beforeInsertIdx = if (capBlocksReadIdx >= 0) capBlocksReadIdx + 1 else 0
                 val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
                 val lastRet = retIndices.lastOrNull()
                 for (idx in retIndices.reversed()) {
@@ -3983,7 +3988,7 @@ val vortexGramCorePatch = bytecodePatch(
                     drawCapM.addInstructions(idx + 1, "return-void")
                 }
                 drawCapM.addInstructions(
-                    0,
+                    beforeInsertIdx,
                     "invoke-static/range {p0 .. p5}, $LONG_POSTS_CLASS->beforeDrawCaption(Ljava/lang/Object;Landroid/graphics/Canvas;Ljava/lang/Object;ZZF)V",
                 )
             }
