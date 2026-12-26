@@ -3535,7 +3535,7 @@ val vortexGramCorePatch = bytecodePatch(
                     val shareCvSites = mutableListOf<Pair<Int, Int>>()
                     classDefForEach { cvCls ->
                         if (shareCvType != null) return@classDefForEach
-                        if (cvCls.superclass != "Landroid/widget/FrameLayout;") return@classDefForEach
+                        // ShareAlert$ContainerView extends SizeNotifierFrameLayout (obfuscated), not FrameLayout directly.
                         val hasSaField = cvCls.fields.any { it.type == saType }
                         if (!hasSaField) return@classDefForEach
                         val om = cvCls.methods.firstOrNull {

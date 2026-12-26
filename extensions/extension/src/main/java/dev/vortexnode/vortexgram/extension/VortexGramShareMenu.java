@@ -14,7 +14,6 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.ViewParent;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
@@ -47,6 +46,10 @@ public final class VortexGramShareMenu {
     private VortexGramShareMenu() {}
 
     private static volatile int sActiveExtraHeaderHeight = 0;
+    private static volatile boolean sActiveLargeGrid = false;
+    private static volatile int sActiveVisibleCount = 0;
+    private static volatile float sActiveDensity = 3.0f;
+    private static volatile boolean sLoggedContentSizeAdjust = false;
 
     private static final class ShareState {
         boolean includeAuthor = true;
@@ -225,6 +228,8 @@ public final class VortexGramShareMenu {
             if (ctx == null) return;
             if (!VortexGramPrefs.isExtendedShareMenuEnabled(ctx)) {
                 sActiveExtraHeaderHeight = 0;
+                sActiveLargeGrid = false;
+                sActiveVisibleCount = 0;
                 return;
             }
             if (!ensureReflection(shareAlert)) {
@@ -440,12 +445,24 @@ public final class VortexGramShareMenu {
 
             // 2. Record exact extra header height so ShareDialogsAdapter / ShareSearchAdapter
             // create their native position-0 spacer View at (56dp + extraHeight + 4dp).
+            sActiveDensity = ctx.getResources().getDisplayMetrics().density;
+            sActiveLargeGrid = state.largeGrid;
+            sActiveVisibleCount = 0;
+            try {
+                if (listAdapter != null && fAdapterDialogs != null) {
+                    Object rawList = fAdapterDialogs.get(listAdapter);
+                    if (rawList instanceof ArrayList) {
+                        sActiveVisibleCount = ((ArrayList<?>) rawList).size();
+                    }
+                }
+            } catch (Throwable ignored) {}
             sActiveExtraHeaderHeight = extraHeight + dp(ctx, 4);
+            sLoggedContentSizeAdjust = false;
 
             VortexGramLogManager.d(
                 ctx,
                 "ExtendedShareMenu: attached (folders=" + (hasFolders ? state.customFilters.size() : 0)
-                    + ", largeGrid=" + state.largeGrid + ")"
+                    + ", largeGrid=" + state.largeGrid + ", visible=" + sActiveVisibleCount + ")"
             );
         } catch (Throwable t) {
             try {
@@ -473,7 +490,23 @@ public final class VortexGramShareMenu {
      */
     public static int adjustContentSize(int contentSizePx) {
         int extra = sActiveExtraHeaderHeight;
-        return extra > 0 ? contentSizePx + extra : contentSizePx;
+        if (extra <= 0) return contentSizePx;
+        float density = sActiveDensity > 0f ? sActiveDensity : 3.0f;
+        int totalExtra = extra + Math.round(16f * density);
+        if (sActiveLargeGrid && sActiveVisibleCount > 0) {
+            int rows4 = Math.max(2, (sActiveVisibleCount + 3) / 4);
+            int rows3 = Math.max(2, (sActiveVisibleCount + 2) / 3);
+            if (rows3 > rows4) {
+                totalExtra += (rows3 - rows4) * Math.round(103f * density);
+            }
+        }
+        if (!sLoggedContentSizeAdjust) {
+            sLoggedContentSizeAdjust = true;
+            try {
+                android.util.Log.d("VortexGram", "ExtendedShareMenu: onMeasure contentSize +" + totalExtra + "px (largeGrid=" + sActiveLargeGrid + ", visible=" + sActiveVisibleCount + ")");
+            } catch (Throwable ignored) {}
+        }
+        return contentSizePx + totalExtra;
     }
 
     /**
@@ -619,6 +652,7 @@ public final class VortexGramShareMenu {
                 public void onClick(View v) {
                     popup.dismiss();
                     state.largeGrid = !state.largeGrid;
+                    sActiveLargeGrid = state.largeGrid;
                     VortexGramPrefs.setShareAsList(ctx, state.largeGrid);
                     if (gridLM != null && mSetSpanCount != null) {
                         try {
@@ -761,15 +795,20 @@ public final class VortexGramShareMenu {
             if (mNotifyDataSetChanged != null) {
                 mNotifyDataSetChanged.invoke(listAdapter);
             }
+            sActiveVisibleCount = adapterList.size();
             if (gridView != null) {
                 try {
                     Method scrollToPos = gridView.getClass().getMethod("scrollToPosition", int.class);
                     scrollToPos.invoke(gridView, 0);
                 } catch (Throwable ignored) {}
                 gridView.requestLayout();
-                ViewParent parent = gridView.getParent();
-                if (parent instanceof View) {
-                    ((View) parent).requestLayout();
+                ViewParent p1 = gridView.getParent();
+                if (p1 instanceof View) {
+                    ((View) p1).requestLayout();
+                    ViewParent p2 = p1.getParent();
+                    if (p2 instanceof View) {
+                        ((View) p2).requestLayout();
+                    }
                 }
             }
             VortexGramLogManager.d(ctx, "ExtendedShareMenu: folderIndex=" + filterIndex + ", visible=" + adapterList.size());
