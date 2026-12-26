@@ -67,9 +67,6 @@ public final class VortexGramPrefs {
     public static final String KEY_EXTENDED_SHARE_MENU = "vg_extended_share_menu";
     public static final String KEY_COLLAPSE_LONG_POSTS = "vg_collapse_long_posts";
     public static final String KEY_COLLAPSE_LONG_POSTS_LINES = "vg_collapse_long_posts_lines";
-    public static final String KEY_COLLAPSE_LONG_POSTS_ANIM = "vg_collapse_long_posts_anim";
-    public static final int LONG_POST_ANIM_SLIDE = 0;
-    public static final int LONG_POST_ANIM_PARTICLES = 1;
     public static final String KEY_SHARE_AS_LIST = "vg_share_as_list";
     private static final String KEY_DELETED_MESSAGES_STORE = "vg_deleted_messages_v1";
     public static final String KEY_DEFAULT_VIDEO_QUALITY = "vg_default_video_quality";
@@ -809,17 +806,5 @@ public final class VortexGramPrefs {
         int clamped = Math.max(5, Math.min(30, lines));
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putInt(KEY_COLLAPSE_LONG_POSTS_LINES, clamped).apply();
-    }
-
-    public static int getCollapseLongPostsAnim(Context ctx) {
-        SharedPreferences p = prefs(ctx);
-        int v = p != null ? p.getInt(KEY_COLLAPSE_LONG_POSTS_ANIM, LONG_POST_ANIM_SLIDE) : LONG_POST_ANIM_SLIDE;
-        return (v == LONG_POST_ANIM_PARTICLES) ? LONG_POST_ANIM_PARTICLES : LONG_POST_ANIM_SLIDE;
-    }
-
-    public static void setCollapseLongPostsAnim(Context ctx, int mode) {
-        int clamped = (mode == LONG_POST_ANIM_PARTICLES) ? LONG_POST_ANIM_PARTICLES : LONG_POST_ANIM_SLIDE;
-        SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putInt(KEY_COLLAPSE_LONG_POSTS_ANIM, clamped).apply();
     }
 }
