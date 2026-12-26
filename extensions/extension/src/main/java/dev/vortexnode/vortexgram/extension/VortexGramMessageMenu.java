@@ -83,7 +83,8 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_REPEAT = 9004;
     public static final int OPTION_REPLY_PM = 9005;
     public static final int OPTION_BOOKMARK = 9006;
-    public static final int OPTION_HEADER_BOOKMARKS = 9090;
+    // Must fit in signed byte (-128..127): ActionBarMenuItem lazy item stores id as byte
+    public static final int OPTION_HEADER_BOOKMARKS = 125;
 
     // Positive non-resource sentinel IDs intercepted in ActionBarMenuSubItem.setTextAndIcon
     private static final int ICON_CUSTOM_COPY_PART = 0x7001;
@@ -2617,9 +2618,17 @@ public final class VortexGramMessageMenu {
         if (itemId != OPTION_HEADER_BOOKMARKS || menuClickListener == null) return false;
         try {
             Object chatActivity = extractChatActivityFromListener(menuClickListener);
-            if (chatActivity == null) return true;
+            if (chatActivity == null) {
+                Context appCtx = VortexGramPrefs.getAppContext();
+                if (appCtx != null) VortexGramLogManager.w(appCtx, "MessageMenu.bookmark: header click chatActivity=null");
+                return true;
+            }
             Activity activity = resolveActivity(chatActivity);
-            if (activity == null || activity.isFinishing()) return true;
+            if (activity == null || activity.isFinishing()) {
+                Context appCtx = VortexGramPrefs.getAppContext();
+                if (appCtx != null) VortexGramLogManager.w(appCtx, "MessageMenu.bookmark: header click activity=null");
+                return true;
+            }
             long dialogId = resolveDialogId(chatActivity, null);
             Object currentChat = resolveCurrentChat(chatActivity);
             Object currentUser = resolveCurrentUser(chatActivity);
@@ -3141,13 +3150,23 @@ public final class VortexGramMessageMenu {
             args.putInt("message_id", msgId);
             Class<?> chatCls = Class.forName(chatClsName, false, hostFragment.getClass().getClassLoader());
             Object targetChat = chatCls.getConstructor(Bundle.class).newInstance(args);
-            // When jumping from VortexGramSettingsActivity, replace the underlying Telegram SettingsActivity
-            // in the back stack (removeLast=true) so pressing Back returns to the main chat list.
-            boolean removeHost = callerActivity instanceof VortexGramSettingsActivity;
+            // When jumping from VortexGramSettingsActivity:
+            // - If hostFragment sits on top of another fragment (stackSize > 1, e.g. pushed SettingsActivity),
+            //   replace it (removeLast=true) so Back returns directly to the Chats list.
+            // - If hostFragment is the sole root fragment (stackSize <= 1, i.e. MainTabsActivity in Telegram 13.4.6),
+            //   NEVER remove it (or Back closes the app); keep it and switch its bottom tab to 0 (Chats).
+            boolean fromSettings = callerActivity instanceof VortexGramSettingsActivity;
+            int stackSize = resolveFragmentStackSize(hostFragment);
+            boolean removeHost = fromSettings && stackSize > 1;
+            boolean switchedTab = false;
+            if (fromSettings && !removeHost) {
+                switchedTab = switchMainTabsToChats(hostFragment);
+            }
             boolean ok = invokePresentFragment(hostFragment, targetChat, removeHost);
             VortexGramLogManager.d(ctx, "MessageMenu.bookmark: jump dialog=" + dialogId
-                + " msgId=" + msgId + " removeHost=" + removeHost + " ok=" + ok);
-            if (ok && removeHost) {
+                + " msgId=" + msgId + " stack=" + stackSize
+                + " removeHost=" + removeHost + " tab0=" + switchedTab + " ok=" + ok);
+            if (ok && fromSettings) {
                 callerActivity.finish();
             } else if (!ok) {
                 showToast(ctx, VortexGramLocales.t(ctx, "msg_menu_bookmarks_open_err"));
@@ -3156,6 +3175,75 @@ public final class VortexGramMessageMenu {
             VortexGramLogManager.e(ctx, "MessageMenu.bookmark: jump failed", t);
             showToast(ctx, VortexGramLocales.t(ctx, "msg_menu_bookmarks_open_err"));
         }
+    }
+
+    private static int resolveFragmentStackSize(Object fragment) {
+        if (fragment == null) return 0;
+        try {
+            Method getLayout = fragment.getClass().getMethod("getParentLayout");
+            Object layout = getLayout.invoke(fragment);
+            if (layout == null) return 0;
+            Method getStack = layout.getClass().getMethod("getFragmentStack");
+            Object stack = getStack.invoke(layout);
+            if (stack instanceof List) {
+                return ((List<?>) stack).size();
+            }
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
+    private static boolean switchMainTabsToChats(Object rootFragment) {
+        if (rootFragment == null) return false;
+        boolean switched = false;
+        try {
+            Class<?> c = rootFragment.getClass();
+            while (c != null && c != Object.class) {
+                for (Field f : c.getDeclaredFields()) {
+                    if (Modifier.isStatic(f.getModifiers())) continue;
+                    Class<?> ft = f.getType();
+                    if (ft.isPrimitive() || ft.getName().startsWith("java.") || ft.getName().startsWith("android.")) {
+                        continue;
+                    }
+                    Method setPos = findMethodByNameAndParams(ft, "setPosition", int.class);
+                    Method getPos = findMethodByNameAndParams(ft, "getCurrentPosition");
+                    if (setPos != null && getPos != null) {
+                        f.setAccessible(true);
+                        Object vp = f.get(rootFragment);
+                        if (vp != null) {
+                            getPos.setAccessible(true);
+                            Object cur = getPos.invoke(vp);
+                            if (!(cur instanceof Number) || ((Number) cur).intValue() != 0) {
+                                setPos.setAccessible(true);
+                                setPos.invoke(vp, 0);
+                            }
+                            switched = true;
+                            break;
+                        }
+                    }
+                }
+                if (switched) break;
+                c = c.getSuperclass();
+            }
+            if (switched) {
+                // Also sync bottom tab bar indicator if rootFragment declares a unique (int, boolean) -> void method
+                Method tabBarMethod = null;
+                int count = 0;
+                for (Method m : rootFragment.getClass().getDeclaredMethods()) {
+                    if (Modifier.isStatic(m.getModifiers())) continue;
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (m.getReturnType() == void.class && pts.length == 2
+                            && pts[0] == int.class && pts[1] == boolean.class) {
+                        tabBarMethod = m;
+                        count++;
+                    }
+                }
+                if (count == 1 && tabBarMethod != null) {
+                    tabBarMethod.setAccessible(true);
+                    tabBarMethod.invoke(rootFragment, 0, Boolean.FALSE);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return switched;
     }
 
     private static boolean isServiceMessage(Object owner) {
