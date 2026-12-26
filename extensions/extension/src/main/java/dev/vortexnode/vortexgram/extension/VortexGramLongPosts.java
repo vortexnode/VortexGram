@@ -50,8 +50,6 @@ public final class VortexGramLongPosts {
     private static volatile String blockPadBottomFieldName;
     private static volatile String blockHeightFieldName;
     private static volatile String blockMsgFieldName;
-    private static volatile String cellDelegateFieldName;
-    private static volatile String delegateExpandMethodName;
     private static volatile String cellLastScreenHeightFieldName;
     private static volatile String msgIsOutOwnerMethodName;
 
@@ -64,9 +62,7 @@ public final class VortexGramLongPosts {
     private static volatile Field cachedBlockPadBottomField;
     private static volatile Field cachedBlockHeightField;
     private static volatile Field cachedBlockMsgField;
-    private static volatile Field cachedCellDelegateField;
     private static volatile Field cachedCellLastScreenHeightField;
-    private static volatile Method cachedDelegateExpandMethod;
     private static volatile Method cachedMsgIsOutOwnerMethod;
 
     private static volatile Method cachedGetMessageObject;
@@ -346,8 +342,6 @@ public final class VortexGramLongPosts {
         blockPadBottomFieldName = nonEmpty(parts[4]);
         blockHeightFieldName = nonEmpty(parts[5]);
         blockMsgFieldName = nonEmpty(parts[6]);
-        cellDelegateFieldName = nonEmpty(parts[7]);
-        delegateExpandMethodName = nonEmpty(parts[8]);
         cellLastScreenHeightFieldName = nonEmpty(parts[9]);
         if (parts.length > 10) msgIsOutOwnerMethodName = nonEmpty(parts[10]);
     }
@@ -1206,63 +1200,6 @@ public final class VortexGramLongPosts {
                 VortexGramLogManager.i(ctx, "LongPosts ThanosEffect trigger error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
             }
         }
-    }
-
-    private static void triggerCellRelayout(View cell) {
-        // 1. Prefer Telegram's native quote-expand delegate callback for smooth RecyclerView animation
-        try {
-            if (cellDelegateFieldName != null && delegateExpandMethodName != null) {
-                Field df = cachedCellDelegateField;
-                if (df == null) {
-                    df = findField(cell.getClass(), cellDelegateFieldName);
-                    cachedCellDelegateField = df;
-                }
-                if (df != null) {
-                    Object delegate = df.get(cell);
-                    if (delegate != null) {
-                        Method m = cachedDelegateExpandMethod;
-                        if (m == null || !m.getDeclaringClass().isAssignableFrom(delegate.getClass())) {
-                            m = findDelegateExpandMethod(delegate.getClass(), cell.getClass());
-                            cachedDelegateExpandMethod = m;
-                        }
-                        if (m != null) {
-                            m.invoke(delegate, cell, Boolean.TRUE);
-                            return;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-
-        // 2. Fallback: force ChatMessageCell.onMeasure to re-run setMessageContent (w3)
-        try {
-            if (cellLastScreenHeightFieldName != null) {
-                Field hf = cachedCellLastScreenHeightField;
-                if (hf == null) {
-                    hf = findField(cell.getClass(), cellLastScreenHeightFieldName);
-                    cachedCellLastScreenHeightField = hf;
-                }
-                if (hf != null) {
-                    hf.setInt(cell, -1);
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        cell.requestLayout();
-        cell.invalidate();
-    }
-
-    private static Method findDelegateExpandMethod(Class<?> delegateCls, Class<?> cellCls) {
-        for (Method m : delegateCls.getMethods()) {
-            if (!m.getName().equals(delegateExpandMethodName)) continue;
-            Class<?>[] pts = m.getParameterTypes();
-            if (pts.length == 2 && pts[0].isAssignableFrom(cellCls) && pts[1] == boolean.class) {
-                m.setAccessible(true);
-                return m;
-            }
-        }
-        return null;
     }
 
     private static int computeButtonReservePx(float density, boolean shortLastLine) {

@@ -326,7 +326,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Свернуть",
             "collapse_long_posts_anim", "Анимация сворачивания",
             "long_post_anim_slide", "Шторка",
-            "long_post_anim_particles", "Частицы Telegram",
+            "long_post_anim_particles", "Частицы Telegram"
         );
     }
 
@@ -548,7 +548,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Згорнути",
             "collapse_long_posts_anim", "Анімація згортання",
             "long_post_anim_slide", "Шторка",
-            "long_post_anim_particles", "Частинки Telegram",
+            "long_post_anim_particles", "Частинки Telegram"
         );
     }
 
@@ -770,7 +770,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Contraer",
             "collapse_long_posts_anim", "Animación de pliegue",
             "long_post_anim_slide", "Deslizar",
-            "long_post_anim_particles", "Partículas Telegram",
+            "long_post_anim_particles", "Partículas Telegram"
         );
     }
 
@@ -992,7 +992,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Recolher",
             "collapse_long_posts_anim", "Animação ao recolher",
             "long_post_anim_slide", "Deslizar",
-            "long_post_anim_particles", "Partículas Telegram",
+            "long_post_anim_particles", "Partículas Telegram"
         );
     }
 
@@ -1214,7 +1214,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Einklappen",
             "collapse_long_posts_anim", "Einklapp-Animation",
             "long_post_anim_slide", "Gleiten",
-            "long_post_anim_particles", "Telegram-Partikel",
+            "long_post_anim_particles", "Telegram-Partikel"
         );
     }
 
@@ -1436,7 +1436,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Réduire",
             "collapse_long_posts_anim", "Animation de repli",
             "long_post_anim_slide", "Glisser",
-            "long_post_anim_particles", "Particules Telegram",
+            "long_post_anim_particles", "Particules Telegram"
         );
     }
 
@@ -1658,7 +1658,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Comprimi",
             "collapse_long_posts_anim", "Animazione chiusura",
             "long_post_anim_slide", "Scorri",
-            "long_post_anim_particles", "Particelle Telegram",
+            "long_post_anim_particles", "Particelle Telegram"
         );
     }
 
@@ -1880,7 +1880,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Zwiń",
             "collapse_long_posts_anim", "Animacja zwijania",
             "long_post_anim_slide", "Kurtyna",
-            "long_post_anim_particles", "Cząsteczki Telegram",
+            "long_post_anim_particles", "Cząsteczki Telegram"
         );
     }
 
@@ -2102,7 +2102,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Daralt",
             "collapse_long_posts_anim", "Daraltma animasyonu",
             "long_post_anim_slide", "Kaydırma",
-            "long_post_anim_particles", "Telegram parçacıkları",
+            "long_post_anim_particles", "Telegram parçacıkları"
         );
     }
 
@@ -2324,7 +2324,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "طي",
             "collapse_long_posts_anim", "حركة الطي",
             "long_post_anim_slide", "انزلاق",
-            "long_post_anim_particles", "جزيئات Telegram",
+            "long_post_anim_particles", "جزيئات Telegram"
         );
     }
 
@@ -2546,7 +2546,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "جمع کردن",
             "collapse_long_posts_anim", "انیمیشن جمع‌شدن",
             "long_post_anim_slide", "کشویی",
-            "long_post_anim_particles", "ذرات Telegram",
+            "long_post_anim_particles", "ذرات Telegram"
         );
     }
 
@@ -2768,7 +2768,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "समेटें",
             "collapse_long_posts_anim", "संक्षिप्त एनीमेशन",
             "long_post_anim_slide", "स्लाइड",
-            "long_post_anim_particles", "Telegram कण",
+            "long_post_anim_particles", "Telegram कण"
         );
     }
 
@@ -2990,7 +2990,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "收起",
             "collapse_long_posts_anim", "折叠动画",
             "long_post_anim_slide", "平滑滑动",
-            "long_post_anim_particles", "Telegram 粒子",
+            "long_post_anim_particles", "Telegram 粒子"
         );
     }
 
@@ -3212,7 +3212,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "折りたたむ",
             "collapse_long_posts_anim", "折りたたみアニメーション",
             "long_post_anim_slide", "スライド",
-            "long_post_anim_particles", "Telegram パーティクル",
+            "long_post_anim_particles", "Telegram パーティクル"
         );
     }
 
@@ -3434,7 +3434,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "접기",
             "collapse_long_posts_anim", "접기 애니메이션",
             "long_post_anim_slide", "슬라이드",
-            "long_post_anim_particles", "Telegram 파티클",
+            "long_post_anim_particles", "Telegram 파티클"
         );
     }
 
@@ -3656,7 +3656,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Ciutkan",
             "collapse_long_posts_anim", "Animasi lipat",
             "long_post_anim_slide", "Geser",
-            "long_post_anim_particles", "Partikel Telegram",
+            "long_post_anim_particles", "Partikel Telegram"
         );
     }
 
@@ -3878,7 +3878,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Thu gọn",
             "collapse_long_posts_anim", "Hiệu ứng thu gọn",
             "long_post_anim_slide", "Trượt",
-            "long_post_anim_particles", "Hạt Telegram",
+            "long_post_anim_particles", "Hạt Telegram"
         );
     }
 
@@ -4100,7 +4100,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Inklappen",
             "collapse_long_posts_anim", "Inklapanimatie",
             "long_post_anim_slide", "Schuiven",
-            "long_post_anim_particles", "Telegram-deeltjes",
+            "long_post_anim_particles", "Telegram-deeltjes"
         );
     }
 
@@ -4322,7 +4322,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Kunja",
             "collapse_long_posts_anim", "Uhuishaji wa kukunja",
             "long_post_anim_slide", "Telezesha",
-            "long_post_anim_particles", "Chembechembe Telegram",
+            "long_post_anim_particles", "Chembechembe Telegram"
         );
     }
 
@@ -4544,7 +4544,7 @@ public final class VortexGramLocales {
             "long_post_collapse", "Collapse",
             "collapse_long_posts_anim", "Collapse animation",
             "long_post_anim_slide", "Slide",
-            "long_post_anim_particles", "Telegram particles",
+            "long_post_anim_particles", "Telegram particles"
         );
     }
 
