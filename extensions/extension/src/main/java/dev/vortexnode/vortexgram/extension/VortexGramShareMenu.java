@@ -69,7 +69,7 @@ public final class VortexGramShareMenu {
 
         Palette(Context ctx) {
             boolean dark = isDarkTheme(ctx);
-            boolean amoled = dark && VortexGramPrefs.isAmoledBlackEnabled(ctx);
+            boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
             if (amoled) {
                 bg = 0xFF000000;
                 chipBgOn = 0xFF172B3F;
