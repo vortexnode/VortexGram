@@ -1021,7 +1021,11 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
-        // 15b. Chat Ergonomics: Disable pull-to-archive gesture at top of chat list (DialogsRecyclerView.onTouchEvent)
+        // 15b. Chat Ergonomics: Disable pull-to-archive gesture at top of chat list
+        // Layer 1: DialogsActivity LinearLayoutManager.scrollVerticallyBy - clamp drag to stop at chat #1 (native fling-stop path),
+        //          never scrolling into position 0 (hidden Archive) or stretching viewOffset.
+        // Layer 2: DialogsRecyclerView.onTouchEvent - force snap-back branch (archiveStage=2 + viewOffset->0) on release
+        //          instead of skipping snap-back, preventing any stuck/stretched archive header.
         var dialogsRvType: String? = null
         classDefForEach { cls ->
             if (dialogsRvType != null) return@classDefForEach
@@ -1041,6 +1045,8 @@ val vortexGramCorePatch = bytecodePatch(
                 dialogsRvType = cls.type
             }
         }
+        var dialogsActivityType: String? = null
+        var hasHiddenArchiveName: String? = null
         if (dialogsRvType != null) {
             val touchM = mutableClassDefBy(dialogsRvType!!).methods.firstOrNull {
                 it.name == "onTouchEvent" &&
@@ -1050,9 +1056,9 @@ val vortexGramCorePatch = bytecodePatch(
             }
             val tInsns = touchM?.implementation?.instructions?.toList()
             if (touchM != null && tInsns != null) {
-                // Find: const/4 vX, 0x2 ; if-ne vY, vX, ... ; invoke-virtual {vZ}, <DialogsActivity>-><hasHiddenArchive>()Z ; move-result vR
-                var insertIdx = -1
-                var reg = -1
+                // Structurally resolve <DialogsActivity>-><hasHiddenArchive>()Z from:
+                // const/4 vX, 0x2 ; if-ne ... ; invoke-virtual {vZ}, <DialogsActivity>-><hasHiddenArchive>()Z ; move-result vR
+                var hasHiddenArchiveIdx = -1
                 for (idx in 2 until tInsns.size - 1) {
                     val insn = tInsns[idx]
                     if (insn.opcode == Opcode.INVOKE_VIRTUAL && tInsns[idx + 1].opcode == Opcode.MOVE_RESULT) {
@@ -1063,34 +1069,204 @@ val vortexGramCorePatch = bytecodePatch(
                             !mref.definingClass.startsWith("Landroid/") &&
                             !mref.definingClass.startsWith("Landroidx/")
                         ) {
-                            // Verify preceding const/4 0x2 + if-ne within 4 instructions
                             val hasStage2Check = (maxOf(0, idx - 4) until idx).any { j ->
                                 tInsns[j].opcode == Opcode.CONST_4 &&
                                     (tInsns[j] as? NarrowLiteralInstruction)?.narrowLiteral == 2
                             }
                             if (hasStage2Check) {
-                                val r = (tInsns[idx + 1] as OneRegisterInstruction).registerA
-                                if (r in 0..15) {
-                                    reg = r
-                                    insertIdx = idx + 2
+                                dialogsActivityType = mref.definingClass
+                                hasHiddenArchiveName = mref.name
+                                hasHiddenArchiveIdx = idx
+                                break
+                            }
+                        }
+                    }
+                }
+                // Layer 2 (safety net): in onTouchEvent ACTION_UP/CANCEL, after the 200ms (0xc8) pull duration check
+                // (const-wide/16 vC, 0xc8 ; cmp-long vC, vElapsed, vC ; if-ltz vC, :snap_back),
+                // force vC = -1 when disable_pull_to_archive is enabled so it always runs the smooth snap-back animation.
+                if (hasHiddenArchiveIdx > 0) {
+                    var snapIfIdx = -1
+                    var cmpReg = -1
+                    for (idx in hasHiddenArchiveIdx until tInsns.size - 2) {
+                        val insn = tInsns[idx]
+                        if ((insn.opcode == Opcode.CONST_WIDE_16 || insn.opcode == Opcode.CONST_WIDE_32 || insn.opcode == Opcode.CONST_WIDE) &&
+                            (insn as? WideLiteralInstruction)?.wideLiteral == 0xc8L
+                        ) {
+                            for (j in idx + 1 until minOf(tInsns.size - 1, idx + 4)) {
+                                if (tInsns[j].opcode == Opcode.CMP_LONG && tInsns[j + 1].opcode == Opcode.IF_LTZ) {
+                                    val r = (tInsns[j + 1] as OneRegisterInstruction).registerA
+                                    if (r in 0..15) {
+                                        cmpReg = r
+                                        snapIfIdx = j + 1
+                                    }
+                                    break
+                                }
+                            }
+                            if (snapIfIdx > 0) break
+                        }
+                    }
+                    if (snapIfIdx > 0 && cmpReg in 0..15) {
+                        touchM.addInstructions(
+                            snapIfIdx,
+                            """
+                            if-ltz v$cmpReg, :vg_arch_snap_done
+                            invoke-static {}, $HOOKS_CLASS->shouldDisablePullToArchive()Z
+                            move-result v$cmpReg
+                            if-nez v$cmpReg, :vg_arch_force_snap
+                            const/4 v$cmpReg, 0x0
+                            goto :vg_arch_snap_done
+                            :vg_arch_force_snap
+                            const/4 v$cmpReg, -0x1
+                            :vg_arch_snap_done
+                            nop
+                            """.trimIndent(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Layer 1: DialogsActivity LinearLayoutManager.scrollVerticallyBy
+        if (dialogsActivityType != null && hasHiddenArchiveName != null) {
+            var dialogsLmType: String? = null
+            var scrollVertName: String? = null
+            classDefForEach { cls ->
+                if (dialogsLmType != null) return@classDefForEach
+                val m = cls.methods.firstOrNull { method ->
+                    if (method.parameters.size != 3 || method.parameters[0].type != "I" || method.returnType != "I") {
+                        return@firstOrNull false
+                    }
+                    val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    var hasArchiveFolderId = false
+                    var hasHiddenCheck = false
+                    for (insn in insns) {
+                        if (!hasArchiveFolderId && insn is WideLiteralInstruction && insn.wideLiteral == 0x2000000000000001L) {
+                            hasArchiveFolderId = true
+                        }
+                        if (!hasHiddenCheck && insn.opcode == Opcode.INVOKE_VIRTUAL) {
+                            val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            if (mref != null &&
+                                mref.definingClass == dialogsActivityType &&
+                                mref.name == hasHiddenArchiveName &&
+                                mref.parameterTypes.isEmpty() &&
+                                mref.returnType == "Z"
+                            ) {
+                                hasHiddenCheck = true
+                            }
+                        }
+                        if (hasArchiveFolderId && hasHiddenCheck) return@firstOrNull true
+                    }
+                    false
+                }
+                if (m != null) {
+                    dialogsLmType = cls.type
+                    scrollVertName = m.name
+                }
+            }
+            if (dialogsLmType != null && scrollVertName != null) {
+                val lmM = mutableClassDefBy(dialogsLmType!!).methods.firstOrNull {
+                    it.name == scrollVertName &&
+                        it.parameters.size == 3 &&
+                        it.parameters[0].type == "I" &&
+                        it.returnType == "I"
+                }
+                val lmInsns = lmM?.implementation?.instructions?.toList()
+                if (lmM != null && lmInsns != null) {
+                    // Find fling-vs-drag split:
+                    // if-nez vDrag, :drag_branch
+                    // iget-object ... ; invoke-virtual findViewByPosition(vFirstPos) ; move-result-object ; if-eqz
+                    // const/16 vScratch, 0xa ; if-ge vFirstPos, vScratch, ... ; const/4 ..., 0x0 ; if-ge vArchFlag, vFirstPos, ...
+                    var dragBranchIdx = -1
+                    var dragReg = -1
+                    var scratchReg = -1
+                    var firstPosReg = -1
+                    var archFlagReg = -1
+                    for (idx in 0 until lmInsns.size - 10) {
+                        if (lmInsns[idx].opcode == Opcode.IF_NEZ) {
+                            for (j in idx + 1 until minOf(lmInsns.size - 3, idx + 8)) {
+                                if (lmInsns[j].opcode == Opcode.CONST_16 &&
+                                    (lmInsns[j] as? NarrowLiteralInstruction)?.narrowLiteral == 10 &&
+                                    lmInsns[j + 1].opcode == Opcode.IF_GE &&
+                                    lmInsns[j + 2].opcode == Opcode.CONST_4 &&
+                                    lmInsns[j + 3].opcode == Opcode.IF_GE
+                                ) {
+                                    val dReg = (lmInsns[idx] as OneRegisterInstruction).registerA
+                                    val sReg = (lmInsns[j] as OneRegisterInstruction).registerA
+                                    val fpReg = (lmInsns[j + 1] as TwoRegisterInstruction).registerA
+                                    val afReg = (lmInsns[j + 3] as TwoRegisterInstruction).registerA
+                                    if (dReg in 0..15 && sReg in 0..15 && fpReg in 0..15 && afReg in 0..15) {
+                                        dragBranchIdx = idx
+                                        dragReg = dReg
+                                        scratchReg = sReg
+                                        firstPosReg = fpReg
+                                        archFlagReg = afReg
+                                    }
+                                    break
+                                }
+                            }
+                            if (dragBranchIdx >= 0) break
+                        }
+                    }
+
+                    // Find the clamp negation right after Math.abs(dy):
+                    // invoke-static {vDy}, Ljava/lang/Math;->abs(I)I ; move-result vAbs ; if-ge vClamp, vAbs, ... ; neg-int vClamp, vClamp
+                    var negIntIdx = -1
+                    var clampReg = -1
+                    if (dragBranchIdx >= 0) {
+                        for (idx in dragBranchIdx until lmInsns.size - 3) {
+                            if (lmInsns[idx].opcode == Opcode.INVOKE_STATIC &&
+                                lmInsns[idx + 1].opcode == Opcode.MOVE_RESULT &&
+                                lmInsns[idx + 2].opcode == Opcode.IF_GE &&
+                                lmInsns[idx + 3].opcode == Opcode.NEG_INT
+                            ) {
+                                val mref = (lmInsns[idx] as? ReferenceInstruction)?.reference as? MethodReference
+                                if (mref != null &&
+                                    mref.definingClass == "Ljava/lang/Math;" &&
+                                    mref.name == "abs" &&
+                                    mref.parameterTypes.size == 1 &&
+                                    mref.parameterTypes[0] == "I"
+                                ) {
+                                    val cReg = (lmInsns[idx + 3] as TwoRegisterInstruction).registerA
+                                    if (cReg in 0..15) {
+                                        clampReg = cReg
+                                        negIntIdx = idx + 3
+                                    }
                                     break
                                 }
                             }
                         }
                     }
-                }
-                if (insertIdx > 0 && reg in 0..15) {
-                    touchM.addInstructions(
-                        insertIdx,
-                        """
-                        if-eqz v$reg, :vg_skip_pull_arch
-                        invoke-static {}, $HOOKS_CLASS->shouldDisablePullToArchive()Z
-                        move-result v$reg
-                        xor-int/lit8 v$reg, v$reg, 0x1
-                        :vg_skip_pull_arch
-                        nop
-                        """.trimIndent(),
-                    )
+
+                    // Inject at higher index first (negIntIdx), then lower index (dragBranchIdx)
+                    if (dragBranchIdx >= 0 && negIntIdx > dragBranchIdx && clampReg in 0..15) {
+                        lmM.addInstructions(
+                            negIntIdx,
+                            """
+                            if-gez v$clampReg, :vg_pull_clamp_nonneg
+                            const/4 v$clampReg, 0x0
+                            :vg_pull_clamp_nonneg
+                            nop
+                            """.trimIndent(),
+                        )
+                        lmM.addInstructions(
+                            dragBranchIdx,
+                            """
+                            if-eqz v$dragReg, :vg_no_block_pull
+                            if-eqz v$archFlagReg, :vg_no_block_pull
+                            invoke-static {}, $HOOKS_CLASS->shouldDisablePullToArchive()Z
+                            move-result v$scratchReg
+                            if-eqz v$scratchReg, :vg_no_block_pull
+                            if-nez v$firstPosReg, :vg_block_pull_clamp
+                            const/4 v$scratchReg, 0x0
+                            return v$scratchReg
+                            :vg_block_pull_clamp
+                            const/4 v$dragReg, 0x0
+                            :vg_no_block_pull
+                            nop
+                            """.trimIndent(),
+                        )
+                    }
                 }
             }
         }

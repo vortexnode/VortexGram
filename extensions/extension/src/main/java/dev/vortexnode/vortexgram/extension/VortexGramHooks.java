@@ -624,12 +624,26 @@ public final class VortexGramHooks {
         return false;
     }
 
+    private static volatile Boolean cachedDisablePullToArchive = null;
+
+    public static void setCachedDisablePullToArchive(boolean enabled) {
+        cachedDisablePullToArchive = Boolean.valueOf(enabled);
+    }
+
     public static boolean shouldDisablePullToArchive() {
         try {
+            Boolean cached = cachedDisablePullToArchive;
+            if (cached != null) {
+                return cached.booleanValue();
+            }
             Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx != null && VortexGramPrefs.isDisablePullToArchive(ctx)) {
-                VortexGramLogManager.recordDisablePullToArchiveActive(ctx);
-                return true;
+            if (ctx != null) {
+                boolean enabled = VortexGramPrefs.isDisablePullToArchive(ctx);
+                cachedDisablePullToArchive = Boolean.valueOf(enabled);
+                if (enabled) {
+                    VortexGramLogManager.recordDisablePullToArchiveActive(ctx);
+                }
+                return enabled;
             }
         } catch (Throwable ignored) {}
         return false;

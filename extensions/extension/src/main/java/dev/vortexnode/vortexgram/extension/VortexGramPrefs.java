@@ -369,6 +369,7 @@ public final class VortexGramPrefs {
 
     public static void setDisablePullToArchive(Context ctx, boolean v) {
         prefs(ctx).edit().putBoolean(KEY_DISABLE_PULL_TO_ARCHIVE, v).apply();
+        VortexGramHooks.setCachedDisablePullToArchive(v);
     }
 
     public static boolean isDisableNextTopic(Context ctx) {
