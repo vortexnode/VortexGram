@@ -2073,45 +2073,76 @@ val vortexGramCorePatch = bytecodePatch(
                 val upInsns = updatePinnedM.implementation?.instructions?.toList()
                 var pinNullIdx = -1
                 var regMsgObj = -1
+                var regScratch = -1
+                var regMarkupFlag = -1
                 var regPinId = -1
                 if (upInsns != null) {
-                    for (idx in 2 until upInsns.size) {
-                        val ref = (upInsns[idx] as? ReferenceInstruction)?.reference as? FieldReference
-                        if (ref != null &&
-                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
-                            ref.name == "reply_markup"
-                        ) {
-                            for (back in idx - 1 downTo maxOf(1, idx - 5)) {
-                                if (upInsns[back].opcode == Opcode.IF_EQZ) {
-                                    val regA = (upInsns[back] as? OneRegisterInstruction)?.registerA ?: -1
-                                    if (regA >= 0) {
-                                        pinNullIdx = back
-                                        regMsgObj = regA
-                                        // Preceding instruction is typically const/4 v<msgObj>, 0x0 and before it move v<pinId>, v11
-                                        if (back >= 2 && upInsns[back - 2].opcode == Opcode.MOVE) {
-                                            regPinId = (upInsns[back - 2] as? OneRegisterInstruction)?.registerA ?: -1
+                    // Anchor right after `const-string vXX, "telegram_call"` (all paths converge here),
+                    // directly before `if-eqz v<msgObj>, :cond` -> `iget-object v<scratch>, v<msgObj>, ...:TLRPC$Message;`.
+                    for (idx in 1 until upInsns.size - 2) {
+                        val strRef = (upInsns[idx] as? ReferenceInstruction)?.reference as? StringReference
+                        if (strRef != null && strRef.string == "telegram_call") {
+                            val nextIf = upInsns[idx + 1]
+                            val nextGet = upInsns[idx + 2]
+                            if (nextIf.opcode == Opcode.IF_EQZ && nextGet.opcode == Opcode.IGET_OBJECT) {
+                                val getRef = (nextGet as? ReferenceInstruction)?.reference as? FieldReference
+                                if (getRef != null && getRef.type == "Lorg/telegram/tgnet/TLRPC${'$'}Message;") {
+                                    val ifReg = (nextIf as? OneRegisterInstruction)?.registerA ?: -1
+                                    val objReg = (nextGet as? TwoRegisterInstruction)?.registerB ?: -1
+                                    val scratchReg = (nextGet as? TwoRegisterInstruction)?.registerA ?: -1
+                                    if (ifReg >= 0 && ifReg == objReg && scratchReg >= 0 && scratchReg < 16 && scratchReg != objReg) {
+                                        pinNullIdx = idx + 1
+                                        regMsgObj = objReg
+                                        regScratch = scratchReg
+                                        if (upInsns[idx - 1].opcode == Opcode.CONST_4) {
+                                            val flagReg = (upInsns[idx - 1] as? OneRegisterInstruction)?.registerA ?: -1
+                                            if (flagReg >= 0 && flagReg != regMsgObj && flagReg != regScratch) {
+                                                regMarkupFlag = flagReg
+                                            }
                                         }
                                         break
                                     }
                                 }
                             }
-                            if (pinNullIdx >= 0) break
+                        }
+                    }
+                    if (pinNullIdx >= 0 && regMsgObj >= 0) {
+                        for (idx in 5 until pinNullIdx) {
+                            val ref = (upInsns[idx] as? ReferenceInstruction)?.reference as? FieldReference
+                            if (ref != null &&
+                                ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
+                                ref.name == "reply_markup"
+                            ) {
+                                if (upInsns[idx - 3].opcode == Opcode.IF_EQZ &&
+                                    (upInsns[idx - 3] as? OneRegisterInstruction)?.registerA == regMsgObj &&
+                                    upInsns[idx - 5].opcode == Opcode.MOVE
+                                ) {
+                                    val candPinId = (upInsns[idx - 5] as? OneRegisterInstruction)?.registerA ?: -1
+                                    if (candPinId >= 0 && candPinId != regMsgObj && candPinId != regScratch && candPinId != regMarkupFlag) {
+                                        regPinId = candPinId
+                                    }
+                                }
+                                break
+                            }
                         }
                     }
                 }
-                if (pinNullIdx >= 0 && regMsgObj >= 0) {
+                if (pinNullIdx >= 0 && regMsgObj >= 0 && regScratch >= 0) {
                     val clearPinIdInsn = if (regPinId >= 0) "const v$regPinId, 0x0" else "nop"
+                    val clearFlagInsn = if (regMarkupFlag >= 0) "const v$regMarkupFlag, 0x0" else "nop"
                     updatePinnedM.addInstructions(
                         pinNullIdx,
                         """
                         if-eqz v$regMsgObj, :vg_keep_pinned
-                        move-object/from16 v0, p0
-                        invoke-static {v0}, $INPUT_TOOLS_CLASS->shouldHidePinnedForChat(Ljava/lang/Object;)Z
-                        move-result v0
-                        if-eqz v0, :vg_keep_pinned
+                        move-object/from16 v$regScratch, p0
+                        invoke-static {v$regScratch}, $INPUT_TOOLS_CLASS->shouldHidePinnedForChat(Ljava/lang/Object;)Z
+                        move-result v$regScratch
+                        if-eqz v$regScratch, :vg_keep_pinned
                         const v$regMsgObj, 0x0
                         $clearPinIdInsn
+                        $clearFlagInsn
                         :vg_keep_pinned
+                        nop
                         """.trimIndent(),
                     )
                 } else {
@@ -4043,6 +4074,7 @@ val vortexGramCorePatch = bytecodePatch(
                         invoke-virtual {p0, p3}, $chatActionCellType->$updateFloatLayoutMethodName(Z)V
                         return-void
                         :vg_stock_float_date
+                        nop
                         """.trimIndent(),
                     )
                     floatDateHookStatus = "ok"
