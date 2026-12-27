@@ -91,6 +91,7 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_HEADER_BOOKMARKS = 125;
     public static final int OPTION_HEADER_TOGGLE_PINNED = 126;
     private static final java.util.WeakHashMap<Object, Object> sPinnedToggleSubItems = new java.util.WeakHashMap<>();
+    private static final java.util.WeakHashMap<Object, Boolean> sChatHasPinned = new java.util.WeakHashMap<>();
     private static volatile Method sGetDialogIdMethod;
     private static volatile boolean sDialogIdMethodResolved;
 
@@ -2675,9 +2676,8 @@ public final class VortexGramMessageMenu {
                 addSub.invoke(headerItem, OPTION_HEADER_BOOKMARKS, iconRes, label);
                 VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog=" + dialogId);
             }
-            if (dialogId != 0) {
-                boolean isGroupOrChannel = dialogId < 0L;
-                boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
+            if (dialogId != 0 && (VortexGramPrefs.isPinnedMenuEnabled(ctx) || VortexGramPrefs.isHidePinnedMessages(ctx))) {
+                boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId);
                 int pinIcon = hidden
                     ? resolveDrawableId(ctx, "msg_pin", 0x7f080632)
                     : resolveDrawableId(ctx, "msg_unpin", 0x7f0806aa);
@@ -2685,8 +2685,14 @@ public final class VortexGramMessageMenu {
                     ctx, hidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
                 Object subItem = addSub.invoke(headerItem, OPTION_HEADER_TOGGLE_PINNED, pinIcon, pinLabel);
                 if (subItem != null) {
+                    boolean knownHasPinned;
                     synchronized (sPinnedToggleSubItems) {
                         sPinnedToggleSubItems.put(chatActivity, subItem);
+                        knownHasPinned = Boolean.TRUE.equals(sChatHasPinned.get(chatActivity));
+                    }
+                    if (subItem instanceof android.view.View) {
+                        ((android.view.View) subItem).setVisibility(
+                            knownHasPinned ? android.view.View.VISIBLE : android.view.View.GONE);
                     }
                 }
             }
@@ -2698,6 +2704,42 @@ public final class VortexGramMessageMenu {
     /**
      * Hooked at index 0 of ChatActivity's ActionBarMenuOnItemClick.onItemClick(I)V.
      */
+    /**
+     * Dynamically shows or hides the 3-dots Hide/Show pinned item based on whether the dialog
+     * actually has a pinned message (visible or hidden), and keeps its label/icon synchronized.
+     */
+    public static void updateHeaderPinnedItem(Object chatActivity, boolean hasPinned) {
+        if (chatActivity == null) return;
+        Object subItem;
+        synchronized (sPinnedToggleSubItems) {
+            sChatHasPinned.put(chatActivity, hasPinned);
+            subItem = sPinnedToggleSubItems.get(chatActivity);
+        }
+        if (subItem == null) return;
+        try {
+            Context ctx = resolveContext(chatActivity);
+            if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return;
+            boolean featureEnabled = VortexGramPrefs.isPinnedMenuEnabled(ctx)
+                || VortexGramPrefs.isHidePinnedMessages(ctx);
+            boolean visible = hasPinned && featureEnabled;
+            if (subItem instanceof android.view.View) {
+                ((android.view.View) subItem).setVisibility(
+                    visible ? android.view.View.VISIBLE : android.view.View.GONE);
+            }
+            if (visible) {
+                long dialogId = resolveDialogId(chatActivity, null);
+                boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId);
+                int pinIcon = hidden
+                    ? resolveDrawableId(ctx, "msg_pin", 0x7f080632)
+                    : resolveDrawableId(ctx, "msg_unpin", 0x7f0806aa);
+                String pinLabel = VortexGramLocales.t(
+                    ctx, hidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
+                applySubItemTextAndIcon(subItem, pinLabel, pinIcon);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void applySubItemTextAndIcon(Object subItem, String label, int iconResId) {
         if (subItem == null) return;
         try {
@@ -2763,14 +2805,14 @@ public final class VortexGramMessageMenu {
                 if (ctx == null) return true;
                 long dialogId = resolveDialogId(chatActivity, null);
                 if (dialogId == 0) return true;
-                boolean isGroupOrChannel = dialogId < 0L;
-                boolean currentlyHidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
+                boolean globalHide = VortexGramHooks.shouldHidePinnedMessages();
+                boolean currentlyHidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId);
                 boolean nextHidden = !currentlyHidden;
-                boolean globalHidden = isGroupOrChannel && VortexGramHooks.shouldHidePinnedMessages();
-                int newState = (nextHidden == globalHidden)
-                    ? VortexGramPrefs.PINNED_OVERRIDE_DEFAULT
-                    : (nextHidden ? VortexGramPrefs.PINNED_OVERRIDE_HIDE : VortexGramPrefs.PINNED_OVERRIDE_SHOW);
-                VortexGramPrefs.setPinnedOverride(ctx, dialogId, newState);
+                if (globalHide) {
+                    VortexGramPrefs.setPinnedGlobalShown(ctx, dialogId, !nextHidden);
+                } else {
+                    VortexGramPrefs.setPinnedManualHidden(ctx, dialogId, nextHidden);
+                }
                 VortexGramInputTools.refreshPinnedMessageView(chatActivity);
                 int nextIcon = nextHidden
                     ? resolveDrawableId(ctx, "msg_pin", 0x7f080632)
@@ -2784,7 +2826,7 @@ public final class VortexGramMessageMenu {
                 if (subItem != null) {
                     applySubItemTextAndIcon(subItem, nextLabel, nextIcon);
                 }
-                VortexGramLogManager.d(ctx, "PinnedToggle: dialog=" + dialogId + " group=" + isGroupOrChannel + " hidden=" + nextHidden + " state=" + newState);
+                VortexGramLogManager.d(ctx, "PinnedToggle: dialog=" + dialogId + " mode=" + (globalHide ? "global" : "manual") + " hidden=" + nextHidden);
             } catch (Throwable t) {
                 Context ctx = VortexGramPrefs.getAppContext();
                 if (ctx != null) VortexGramLogManager.e(ctx, "PinnedToggle: click failed", t);

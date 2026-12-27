@@ -1725,9 +1725,8 @@ val vortexGramCorePatch = bytecodePatch(
                     updatePinnedM.addInstructions(
                         pinNullIdx,
                         """
-                        if-eqz v$regMsgObj, :vg_keep_pinned
                         move-object/from16 v$regScratch, p0
-                        invoke-static {v$regScratch}, $INPUT_TOOLS_CLASS->shouldHidePinnedForChat(Ljava/lang/Object;)Z
+                        invoke-static {v$regScratch, v$regMsgObj}, $INPUT_TOOLS_CLASS->onPinnedMessageCheck(Ljava/lang/Object;Ljava/lang/Object;)Z
                         move-result v$regScratch
                         if-eqz v$regScratch, :vg_keep_pinned
                         const v$regMsgObj, 0x0

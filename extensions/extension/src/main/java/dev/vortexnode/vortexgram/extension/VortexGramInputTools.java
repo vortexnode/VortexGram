@@ -235,28 +235,44 @@ public final class VortexGramInputTools {
 
     /**
      * Determines whether the pinned message bar should be hidden for a given dialogId.
-     * Per-chat override (from 3-dots menu) takes precedence over the global toggle.
+     * Global hide uses an independent exception list (global_show) so turning global hide off
+     * restores the exact manual per-chat state (manual_hide) intact.
      */
-    public static boolean shouldHidePinnedForDialog(Context ctx, long dialogId, boolean isGroupOrChannel) {
-        if (ctx != null && dialogId != 0) {
-            int override = VortexGramPrefs.getPinnedOverride(ctx, dialogId);
-            if (override == VortexGramPrefs.PINNED_OVERRIDE_HIDE) return true;
-            if (override == VortexGramPrefs.PINNED_OVERRIDE_SHOW) return false;
+    public static boolean shouldHidePinnedForDialog(Context ctx, long dialogId) {
+        if (ctx == null || dialogId == 0L) return false;
+        if (VortexGramHooks.shouldHidePinnedMessages()) {
+            return !VortexGramPrefs.isPinnedGlobalShown(ctx, dialogId);
         }
-        return isGroupOrChannel && VortexGramHooks.shouldHidePinnedMessages();
+        if (VortexGramPrefs.isPinnedMenuEnabled(ctx)) {
+            return VortexGramPrefs.isPinnedManualHidden(ctx, dialogId);
+        }
+        return false;
     }
 
     /**
-     * Hooked inside ChatActivity.updatePinnedMessageView(int, boolean).
-     * Returns true if the pinned bar should be hidden for this ChatActivity.
+     * Hooked inside ChatActivity.updatePinnedMessageView(int, boolean) before null-check on pinnedMessageObj.
+     * Updates the dynamic visibility of the 3-dots Hide/Show pinned menu item and returns whether
+     * the pinned bar should be hidden.
+     */
+    public static boolean onPinnedMessageCheck(Object chatActivity, Object pinnedMessageObj) {
+        if (chatActivity == null) return false;
+        boolean hasPinned = (pinnedMessageObj != null);
+        try {
+            VortexGramMessageMenu.updateHeaderPinnedItem(chatActivity, hasPinned);
+        } catch (Throwable ignored) {}
+        if (!hasPinned) return false;
+        return shouldHidePinnedForChat(chatActivity);
+    }
+
+    /**
+     * Fallback hook / helper returning whether the pinned bar should be hidden for this ChatActivity.
      */
     public static boolean shouldHidePinnedForChat(Object chatActivity) {
         if (chatActivity == null) return false;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             long dialogId = VortexGramMessageMenu.resolveDialogId(chatActivity, null);
-            boolean isGroupOrChannel = (dialogId != 0L) ? (dialogId < 0L) : hasCurrentChat(chatActivity);
-            return shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
+            return shouldHidePinnedForDialog(ctx, dialogId);
         } catch (Throwable ignored) {
             return false;
         }

@@ -1020,6 +1020,18 @@ public class VortexGramSettingsActivity extends Activity {
         navCard.addView(VortexGramOneUi.createDivider(this));
         navCard.addView(VortexGramOneUi.createSwitchRow(
             this,
+            VortexGramLocales.t(this, "pinned_menu_enabled"),
+            VortexGramLocales.t(this, "pinned_menu_enabled_sub"),
+            VortexGramPrefs.isPinnedMenuEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            checked -> {
+                VortexGramPrefs.setPinnedMenuEnabled(this, checked);
+                VortexGramLogManager.i(this, "pinned_menu_enabled=" + checked);
+            }
+        ));
+        navCard.addView(VortexGramOneUi.createDivider(this));
+        navCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
             VortexGramLocales.t(this, "hide_pinned_messages"),
             VortexGramLocales.t(this, "hide_pinned_messages_sub"),
             VortexGramPrefs.isHidePinnedMessages(this),
@@ -2414,7 +2426,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "disable_pull_to_archive"), "pull archive hidden chats потягивание архив скрытый" },
             { PAGE_CHATS, VortexGramLocales.t(this, "disable_double_tap"), "double tap reaction emoji реакции двойной тап" },
             { PAGE_CHATS, VortexGramLocales.t(this, "forward_no_author"), "forward no author sender anonymous пересылка без автора" },
-            { PAGE_CHATS, VortexGramLocales.t(this, "hide_pinned_messages"), "pinned message hide group channel закрепленные сообщения скрыть" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "pinned_menu_enabled"), "pinned menu chat toggle hide show закреп меню чата скрыть показать" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_pinned_messages"), "pinned message hide all global group channel закрепленные сообщения скрыть все глобально" },
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_keyboard_on_scroll"), "keyboard hide scroll chat клавиатура скрыть прокрутка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "always_add_to_folder"), "folder add to folder папка добавить в папку" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cyclic_folders"), "cyclic folders loop tabs swipe циклическая смена папок папки" },

@@ -103,7 +103,9 @@ public final class VortexGramPrefs {
     public static final String KEY_SHOW_DC_IN_PROFILE = "vg_show_dc_in_profile";
     public static final String KEY_BACK_AFTER_PINNED_JUMP = "vg_back_after_pinned_jump";
     public static final String KEY_FLOATING_DATE_FULL = "vg_floating_date_full";
-    public static final String KEY_PINNED_OVERRIDES = "vg_pinned_overrides";
+    public static final String KEY_PINNED_MENU_ENABLED = "vg_pinned_menu_enabled";
+    public static final String KEY_PINNED_MANUAL_HIDE = "vg_pinned_manual_hide";
+    public static final String KEY_PINNED_GLOBAL_SHOW = "vg_pinned_global_show";
     public static final String KEY_KEEP_VIDEOS_MUTED = "vg_keep_videos_muted";
     public static final String KEY_AUTOPAUSE_VIDEO_BG = "vg_autopause_video_bg";
     public static final String KEY_AUTOPAUSE_VIDEO_LOCK = "vg_autopause_video_lock";
@@ -111,9 +113,6 @@ public final class VortexGramPrefs {
     public static final String KEY_AUTOPAUSE_ROUND_LOCK = "vg_autopause_round_lock";
     public static final String KEY_AUTOPAUSE_VOICE_BG = "vg_autopause_voice_bg";
     public static final String KEY_AUTOPAUSE_VOICE_LOCK = "vg_autopause_voice_lock";
-    public static final int PINNED_OVERRIDE_DEFAULT = 0;
-    public static final int PINNED_OVERRIDE_HIDE = 1;
-    public static final int PINNED_OVERRIDE_SHOW = 2;
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -1116,44 +1115,62 @@ public final class VortexGramPrefs {
         VortexGramInputTools.setCachedFloatingDateFull(enabled);
     }
 
-    public static int getPinnedOverride(Context ctx, long dialogId) {
-        if (dialogId == 0) return PINNED_OVERRIDE_DEFAULT;
+    public static boolean isPinnedMenuEnabled(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        if (p == null) return PINNED_OVERRIDE_DEFAULT;
-        String raw = p.getString(KEY_PINNED_OVERRIDES, "");
-        if (raw == null || raw.isEmpty()) return PINNED_OVERRIDE_DEFAULT;
-        String prefix = dialogId + ":";
-        String[] entries = raw.split(";");
-        for (String e : entries) {
-            if (e.startsWith(prefix)) {
-                try {
-                    int val = Integer.parseInt(e.substring(prefix.length()));
-                    if (val == PINNED_OVERRIDE_HIDE || val == PINNED_OVERRIDE_SHOW) return val;
-                } catch (NumberFormatException ignored) {}
-            }
-        }
-        return PINNED_OVERRIDE_DEFAULT;
+        return p != null && p.getBoolean(KEY_PINNED_MENU_ENABLED, false);
     }
 
-    public static void setPinnedOverride(Context ctx, long dialogId, int state) {
-        if (dialogId == 0) return;
+    public static void setPinnedMenuEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_PINNED_MENU_ENABLED, enabled).apply();
+    }
+
+    private static boolean containsDialogId(String raw, long dialogId) {
+        if (raw == null || raw.isEmpty() || dialogId == 0L) return false;
+        String target = Long.toString(dialogId);
+        for (String e : raw.split(";")) {
+            if (target.equals(e)) return true;
+        }
+        return false;
+    }
+
+    private static void updateDialogIdList(Context ctx, String key, long dialogId, boolean present) {
+        if (dialogId == 0L) return;
         SharedPreferences p = prefs(ctx);
         if (p == null) return;
-        String raw = p.getString(KEY_PINNED_OVERRIDES, "");
-        String prefix = dialogId + ":";
+        String raw = p.getString(key, "");
+        String target = Long.toString(dialogId);
         StringBuilder sb = new StringBuilder();
         if (raw != null && !raw.isEmpty()) {
             for (String e : raw.split(";")) {
-                if (e.isEmpty() || e.startsWith(prefix)) continue;
+                if (e.isEmpty() || target.equals(e)) continue;
                 if (sb.length() > 0) sb.append(';');
                 sb.append(e);
             }
         }
-        if (state == PINNED_OVERRIDE_HIDE || state == PINNED_OVERRIDE_SHOW) {
+        if (present) {
             if (sb.length() > 0) sb.append(';');
-            sb.append(dialogId).append(':').append(state);
+            sb.append(target);
         }
-        p.edit().putString(KEY_PINNED_OVERRIDES, sb.toString()).apply();
+        p.edit().putString(key, sb.toString()).apply();
+    }
+
+    public static boolean isPinnedManualHidden(Context ctx, long dialogId) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && containsDialogId(p.getString(KEY_PINNED_MANUAL_HIDE, ""), dialogId);
+    }
+
+    public static void setPinnedManualHidden(Context ctx, long dialogId, boolean hidden) {
+        updateDialogIdList(ctx, KEY_PINNED_MANUAL_HIDE, dialogId, hidden);
+    }
+
+    public static boolean isPinnedGlobalShown(Context ctx, long dialogId) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && containsDialogId(p.getString(KEY_PINNED_GLOBAL_SHOW, ""), dialogId);
+    }
+
+    public static void setPinnedGlobalShown(Context ctx, long dialogId, boolean shown) {
+        updateDialogIdList(ctx, KEY_PINNED_GLOBAL_SHOW, dialogId, shown);
     }
 
     public static boolean isKeepVideosMuted(Context ctx) {

@@ -555,6 +555,7 @@ public final class VortexGramLogManager {
             + " | disable_auto_next_voice=" + VortexGramPrefs.isDisableAutoNextVoice(ctx)
             + " | disable_screenshot_notice=" + VortexGramPrefs.isDisableScreenshotNotification(ctx)
             + " | clean_url_trackers=" + VortexGramPrefs.isCleanUrlTrackers(ctx)
+            + " | pinned_menu=" + VortexGramPrefs.isPinnedMenuEnabled(ctx)
             + " | hide_pinned=" + VortexGramPrefs.isHidePinnedMessages(ctx)
             + " | hide_kbd_scroll=" + VortexGramPrefs.isHideKeyboardOnScroll(ctx)
             + " | open_links_ext=" + VortexGramPrefs.isOpenLinksExternal(ctx)
