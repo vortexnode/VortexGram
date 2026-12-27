@@ -1133,19 +1133,6 @@ public class VortexGramSettingsActivity extends Activity {
         body.addView(inputCard);
 
         // Card 3: Message menu & quick actions
-        if (VortexGramMediaTools.isMediaEnhancerPatched()) {
-            String[][] mediaEnhItems = new String[][] {
-                { PAGE_MEDIA, VortexGramLocales.t(this, "keep_videos_muted"), "mute video silent start muted photo viewer без звука старт видео" },
-                { PAGE_MEDIA, VortexGramLocales.t(this, "volume_buttons_video_control"), "volume buttons keys unmute mute video sound кнопки громкости звук видео" },
-                { PAGE_MEDIA, VortexGramLocales.t(this, "autopause_video_on_bg"), "autopause pause video background minimize round кружок автопауза сворачивание" },
-                { PAGE_MEDIA, VortexGramLocales.t(this, "locked_voice_guard"), "locked screen keyguard voice audio pocket guard защита голосовые заблокирован экран" },
-            };
-            for (String[] row : mediaEnhItems) {
-                if ((row[1] + " " + row[2]).toLowerCase(java.util.Locale.ROOT).contains(q)) {
-                    results.add(row);
-                }
-            }
-        }
         if (VortexGramHooks.isExtendedMessageActionsPatched()) {
             body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_msg_actions")));
             LinearLayout msgCard = VortexGramOneUi.createCard(this);
@@ -2397,6 +2384,22 @@ public class VortexGramSettingsActivity extends Activity {
                 { PAGE_PRIVACY, VortexGramLocales.t(this, "disable_screenshot_notice"), "screenshot notification anti скриншот уведомление" },
             };
             for (final String[] it : restItems) {
+                if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
+                    if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
+                    card.addView(VortexGramOneUi.createActionRow(this, it[1], getSearchPageLabel(it[0]), false, v -> { hideKeyboard(); openedFromSearch = true; showPage(it[0], true, false, it[1]); }));
+                    count++;
+                }
+            }
+        }
+
+        if (VortexGramMediaTools.isMediaEnhancerPatched()) {
+            String[][] mediaEnhItems = new String[][] {
+                { PAGE_MEDIA, VortexGramLocales.t(this, "keep_videos_muted"), "mute video silent start muted photo viewer без звука старт видео" },
+                { PAGE_MEDIA, VortexGramLocales.t(this, "volume_buttons_video_control"), "volume buttons keys unmute mute video sound кнопки громкости звук видео" },
+                { PAGE_MEDIA, VortexGramLocales.t(this, "autopause_video_on_bg"), "autopause pause video background minimize round кружок автопауза сворачивание" },
+                { PAGE_MEDIA, VortexGramLocales.t(this, "locked_voice_guard"), "locked screen keyguard voice audio pocket guard защита голосовые заблокирован экран" },
+            };
+            for (final String[] it : mediaEnhItems) {
                 if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {
                     if (count > 0) card.addView(VortexGramOneUi.createDivider(this));
                     card.addView(VortexGramOneUi.createActionRow(this, it[1], getSearchPageLabel(it[0]), false, v -> { hideKeyboard(); openedFromSearch = true; showPage(it[0], true, false, it[1]); }));
