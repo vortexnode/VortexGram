@@ -20,7 +20,7 @@ private const val MSG_MENU_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexG
 @Suppress("unused")
 val extendedMessageActionsPatch = bytecodePatch(
     name = "Extended Message Actions",
-    description = "Adds extended message context menu actions (Copy part of text, Copy photo to clipboard, Message details, Repeat, Reply in PM, Local Bookmarks), Quick Save and Quick Share buttons on posts, and Extended Share Menu with folder tabs and on-the-fly editing. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
+    description = "Adds extended message context menu actions (Copy part of text, Copy photo to clipboard, Message details, Repeat, Reply in PM, Local Bookmarks, Hide for Me), Quick Save and Quick Share buttons on posts, and Extended Share Menu with folder tabs and on-the-fly editing. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -491,6 +491,67 @@ val extendedMessageActionsPatch = bytecodePatch(
                 }
             }
 
+            // 5) Stage 3 (Hide for Me): resolve ChatActivity.removeMessages(ArrayList, J, Z, Z)V
+            //    and hook ChatActivity.didReceivedNotification(II[Ljava/lang/Object;)V to filter locally hidden messages.
+            val removeMsgsMethodName = chatMut.methods.firstOrNull { m ->
+                (m.accessFlags and 0x408) == 0 &&
+                    m.returnType == "V" &&
+                    m.parameters.size == 4 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[1].type == "J" &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "Z"
+            }?.name
+
+            var notifCenterType: String? = null
+            var messagesDidLoadFieldName: String? = null
+            var didReceiveHooked = false
+            chatMut.methods.firstOrNull { m ->
+                m.name == "didReceivedNotification" &&
+                    m.parameters.size == 3 &&
+                    m.parameters[0].type == "I" &&
+                    m.parameters[1].type == "I" &&
+                    m.parameters[2].type == "[Ljava/lang/Object;" &&
+                    m.returnType == "V"
+            }?.let { drnMut ->
+                val drnInsns = drnMut.implementation?.instructions?.toList()
+                if (drnInsns != null) {
+                    for (idx in drnInsns.indices) {
+                        val insn = drnInsns[idx]
+                        if (insn.opcode == Opcode.SGET) {
+                            val fref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            if (fref != null && fref.type == "I") {
+                                var callsSingleObjArr = false
+                                for (k in (idx + 1) until minOf(drnInsns.size, idx + 8)) {
+                                    if (drnInsns[k].opcode == Opcode.INVOKE_VIRTUAL) {
+                                        val mref = (drnInsns[k] as? ReferenceInstruction)?.reference as? MethodReference
+                                        if (mref != null &&
+                                            mref.definingClass == chatActivityType &&
+                                            mref.parameterTypes.size == 1 &&
+                                            mref.parameterTypes[0] == "[Ljava/lang/Object;" &&
+                                            mref.returnType == "V"
+                                        ) {
+                                            callsSingleObjArr = true
+                                            break
+                                        }
+                                    }
+                                }
+                                if (callsSingleObjArr) {
+                                    notifCenterType = fref.definingClass
+                                    messagesDidLoadFieldName = fref.name
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    drnMut.addInstructions(
+                        0,
+                        "invoke-static/range {p0 .. p3}, $MSG_MENU_CLASS->onChatDidReceivedNotification(Ljava/lang/Object;II[Ljava/lang/Object;)V",
+                    )
+                    didReceiveHooked = true
+                }
+            }
+
             val chatActJavaName = chatActivityType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
             val selField = selectedObjectFieldName ?: ""
             val ownField = messageOwnerFieldName ?: ""
@@ -504,7 +565,11 @@ val extendedMessageActionsPatch = bytecodePatch(
             val hdrAddMethod = addSubItemMethodName ?: ""
             val scrMethod = scrollToMsgMethodName ?: ""
             val hdrHooks = (if (headerCreateHooked) 1 else 0) + (if (headerClickHooked) 1 else 0)
-            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod|$hdrField|$hdrAddMethod|$scrMethod|$hdrHooks"
+            val rmMethod = removeMsgsMethodName ?: ""
+            val ncJavaName = notifCenterType?.removePrefix("L")?.removeSuffix(";")?.replace('/', '.') ?: ""
+            val mdlField = messagesDidLoadFieldName ?: ""
+            val drnFlag = if (didReceiveHooked) 1 else 0
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod|$hdrField|$hdrAddMethod|$scrMethod|$hdrHooks|$rmMethod|$ncJavaName|$mdlField|$drnFlag"
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(

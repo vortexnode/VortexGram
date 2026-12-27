@@ -33,7 +33,9 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class VortexGramLogManager {
@@ -116,6 +118,20 @@ public final class VortexGramLogManager {
     private static volatile long bgStartElapsedMs = -1L;
     private static volatile long totalBgCpuMs = 0L;
     private static final AtomicInteger antiDeleteMarkedCount = new AtomicInteger(0);
+    private static final AtomicInteger antiDeleteKeptTotal = new AtomicInteger(0);
+    private static final long ANTI_DELETE_THROTTLE_WINDOW_MS = 60_000L;
+    private static final int ANTI_DELETE_MAX_BUCKETS = 128;
+    private static final Object ANTI_DELETE_LOG_LOCK = new Object();
+    private static final Map<Long, AntiDeleteChannelBucket> antiDeleteBuckets = new HashMap<>();
+
+    private static final class AntiDeleteChannelBucket {
+        long lastLogElapsedMs;
+        int totalEvents;
+        int totalMessages;
+        int suppressedEvents;
+        int suppressedMessages;
+        String lastSampleIds;
+    }
     private static final AtomicInteger screenOnCount = new AtomicInteger(0);
     private static final AtomicInteger screenOffCount = new AtomicInteger(0);
     private static final AtomicInteger pushRegCount = new AtomicInteger(0);
@@ -566,14 +582,16 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isConfirmSendVoice(ctx) + "/"
             + VortexGramPrefs.isConfirmSendVideoNote(ctx) + "/"
             + VortexGramPrefs.isConfirmSendPhoto(ctx)
-            + " | msg_menu(part/photo/det/json/rep/rpm/bm)="
+            + " | msg_menu(part/photo/det/json/rep/rpm/bm/hide)="
             + VortexGramPrefs.isMsgMenuCopyPartEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuCopyPhotoEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuDetailsEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuDetailsJsonEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuRepeatEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuReplyPmEnabled(ctx) + "/"
-            + VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx)
+            + VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx) + "/"
+            + VortexGramPrefs.isMsgMenuHideForMeEnabled(ctx)
+            + " | hidden_msgs=" + VortexGramMessageMenu.getHiddenMessagesCount(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 
@@ -863,6 +881,7 @@ public final class VortexGramLogManager {
     }
 
     public static String readFullLog(Context ctx) {
+        if (ctx != null) flushPendingAntiDeleteSummaries(ctx);
         StringBuilder sb = new StringBuilder();
         sb.append(buildDeviceHeader(ctx)).append("\n");
         sb.append(buildTelemetrySnapshot(ctx)).append("\n\n");
@@ -879,6 +898,9 @@ public final class VortexGramLogManager {
     }
 
     public static void clearLogs(Context ctx) {
+        synchronized (ANTI_DELETE_LOG_LOCK) {
+            antiDeleteBuckets.clear();
+        }
         synchronized (LOCK) {
             File dir = getLogDir(ctx);
             File[] files = dir.listFiles();
@@ -959,7 +981,77 @@ public final class VortexGramLogManager {
 
     public static void recordAntiDeleteBlocked(Context ctx, long channelKey, int count, String sampleIds) {
         if (ctx == null || count <= 0) return;
-        i(ctx, "Anti-Delete kept " + count + " message(s) (channelKey=" + channelKey + ", ids=" + sampleIds + ")");
+        antiDeleteKeptTotal.addAndGet(count);
+        long now = SystemClock.elapsedRealtime();
+        String logLine = null;
+        synchronized (ANTI_DELETE_LOG_LOCK) {
+            AntiDeleteChannelBucket b = antiDeleteBuckets.get(channelKey);
+            if (b == null) {
+                if (antiDeleteBuckets.size() >= ANTI_DELETE_MAX_BUCKETS) {
+                    antiDeleteBuckets.clear();
+                }
+                b = new AntiDeleteChannelBucket();
+                antiDeleteBuckets.put(channelKey, b);
+            }
+            if (b.totalEvents == 0) {
+                b.totalEvents = 1;
+                b.totalMessages = count;
+                b.lastLogElapsedMs = now;
+                b.lastSampleIds = sampleIds;
+                logLine = "Anti-Delete kept " + count + " message(s) (channelKey=" + channelKey + ", ids=" + sampleIds + ")";
+            } else if (now - b.lastLogElapsedMs < ANTI_DELETE_THROTTLE_WINDOW_MS) {
+                b.suppressedEvents++;
+                b.suppressedMessages += count;
+                b.totalEvents++;
+                b.totalMessages += count;
+                b.lastSampleIds = sampleIds;
+            } else {
+                int supEv = b.suppressedEvents;
+                int supMsg = b.suppressedMessages;
+                b.suppressedEvents = 0;
+                b.suppressedMessages = 0;
+                b.totalEvents++;
+                b.totalMessages += count;
+                b.lastLogElapsedMs = now;
+                b.lastSampleIds = sampleIds;
+                if (supEv > 0) {
+                    logLine = "Anti-Delete kept " + count + " message(s) + " + supMsg
+                        + " in " + supEv + " throttled update(s) (channelKey=" + channelKey
+                        + ", lastIds=" + sampleIds + ", sessionTotal=" + b.totalMessages + ")";
+                } else {
+                    logLine = "Anti-Delete kept " + count + " message(s) (channelKey=" + channelKey
+                        + ", ids=" + sampleIds + ", sessionTotal=" + b.totalMessages + ")";
+                }
+            }
+        }
+        if (logLine != null) {
+            i(ctx, logLine);
+        }
+    }
+
+    private static void flushPendingAntiDeleteSummaries(Context ctx) {
+        if (ctx == null) return;
+        java.util.ArrayList<String> lines = null;
+        long now = SystemClock.elapsedRealtime();
+        synchronized (ANTI_DELETE_LOG_LOCK) {
+            for (Map.Entry<Long, AntiDeleteChannelBucket> e : antiDeleteBuckets.entrySet()) {
+                AntiDeleteChannelBucket b = e.getValue();
+                if (b != null && b.suppressedEvents > 0) {
+                    if (lines == null) lines = new java.util.ArrayList<>();
+                    lines.add("Anti-Delete summary: +" + b.suppressedMessages + " message(s) in "
+                        + b.suppressedEvents + " throttled update(s) (channelKey=" + e.getKey()
+                        + ", lastIds=" + b.lastSampleIds + ", sessionTotal=" + b.totalMessages + ")");
+                    b.suppressedEvents = 0;
+                    b.suppressedMessages = 0;
+                    b.lastLogElapsedMs = now;
+                }
+            }
+        }
+        if (lines != null) {
+            for (String line : lines) {
+                i(ctx, line);
+            }
+        }
     }
 
     public static void recordAntiDeleteMarked(Context ctx, long channelKey, int msgId) {

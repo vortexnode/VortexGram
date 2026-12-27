@@ -601,6 +601,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_EXTENDED_SHARE)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE3)
                 || (VortexGramHooks.isExtendedMessageActionsPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1)),
             v -> showPage(PAGE_CHATS, true, false)
         ));
@@ -962,7 +963,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "page_message_menu"),
             mmSub,
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE3),
             v -> showPage(PAGE_MESSAGE_MENU, true, false)
         ));
         }
@@ -1156,6 +1158,40 @@ public class VortexGramSettingsActivity extends Activity {
         ));
         card.addView(bmOpenDiv);
         card.addView(bmOpenRow);
+
+        boolean isNew3 = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE3);
+        card.addView(VortexGramOneUi.createDivider(this));
+        final View hideResetDiv = VortexGramOneUi.createDivider(this);
+        final int hiddenCount = VortexGramMessageMenu.getHiddenMessagesCount(this);
+        String hideResetTitle = VortexGramLocales.t(this, "msg_menu_hide_reset")
+            .replace("%d", Integer.toString(hiddenCount));
+        final LinearLayout hideResetRow = VortexGramOneUi.createActionRow(
+            this,
+            hideResetTitle,
+            VortexGramLocales.t(this, "msg_menu_hide_reset_sub"),
+            isNew3,
+            v -> VortexGramMessageMenu.showResetHiddenMessagesDialog(this, () -> showPage(PAGE_MESSAGE_MENU, false, false))
+        );
+        boolean hideOn = VortexGramPrefs.isMsgMenuHideForMeEnabled(this);
+        boolean showHideReset = hideOn || hiddenCount > 0;
+        hideResetDiv.setVisibility(showHideReset ? View.VISIBLE : View.GONE);
+        hideResetRow.setVisibility(showHideReset ? View.VISIBLE : View.GONE);
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "msg_menu_hide_for_me"),
+            VortexGramLocales.t(this, "msg_menu_hide_for_me_sub"),
+            hideOn,
+            isNew3,
+            checked -> {
+                VortexGramPrefs.setMsgMenuHideForMeEnabled(this, checked);
+                boolean show = checked || VortexGramMessageMenu.getHiddenMessagesCount(this) > 0;
+                hideResetDiv.setVisibility(show ? View.VISIBLE : View.GONE);
+                hideResetRow.setVisibility(show ? View.VISIBLE : View.GONE);
+                VortexGramLogManager.i(this, "msg_menu_hide_for_me=" + checked);
+            }
+        ));
+        card.addView(hideResetDiv);
+        card.addView(hideResetRow);
 
         body.addView(card);
         return wrapScroll(body);
@@ -2010,6 +2046,8 @@ public class VortexGramSettingsActivity extends Activity {
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_reply_pm"), "reply private message pm dm group ответить в личку лс группа" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_bookmarks"), "bookmarks local save message jump закладки локальные сохранить" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_bookmarks_open").replace("%d", Integer.toString(VortexGramMessageMenu.getBookmarksCount(this))), "open bookmarks list manager открыть закладки список менеджер" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_hide_for_me"), "hide for me local delete message album скрыть для меня локально удалить сообщение альбом" },
+                { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_hide_reset").replace("%d", Integer.toString(VortexGramMessageMenu.getHiddenMessagesCount(this))), "reset hidden messages unhide restore show сбросить скрытые сообщения показать вернуть" },
             };
             for (final String[] it : extMsgItems) {
                 if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {

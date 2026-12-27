@@ -92,6 +92,7 @@ public final class VortexGramPrefs {
     public static final String KEY_MSG_MENU_REPEAT_NO_QUOTE = "vg_msg_menu_repeat_no_quote";
     public static final String KEY_MSG_MENU_REPLY_PM = "vg_msg_menu_reply_pm";
     public static final String KEY_MSG_MENU_BOOKMARKS = "vg_msg_menu_bookmarks";
+    public static final String KEY_MSG_MENU_HIDE_FOR_ME = "vg_msg_menu_hide_for_me";
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
@@ -128,6 +129,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_COLLAPSE_LONG_POSTS = "feat_collapse_long_posts_042";
     public static final String FEATURE_MESSAGE_MENU_STAGE1 = "feat_msg_menu_stage1_058";
     public static final String FEATURE_MESSAGE_MENU_STAGE2 = "feat_msg_menu_stage2_059";
+    public static final String FEATURE_MESSAGE_MENU_STAGE3 = "feat_msg_menu_stage3_060";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -164,7 +166,8 @@ public final class VortexGramPrefs {
         FEATURE_EXTENDED_SHARE,
         FEATURE_COLLAPSE_LONG_POSTS,
         FEATURE_MESSAGE_MENU_STAGE1,
-        FEATURE_MESSAGE_MENU_STAGE2
+        FEATURE_MESSAGE_MENU_STAGE2,
+        FEATURE_MESSAGE_MENU_STAGE3
     };
 
     private static volatile Context appContext;
@@ -918,11 +921,25 @@ public final class VortexGramPrefs {
         if (p != null) p.edit().putBoolean(KEY_MSG_MENU_BOOKMARKS, enabled).apply();
     }
 
+    public static boolean isMsgMenuHideForMeEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_MSG_MENU_HIDE_FOR_ME, false);
+    }
+
+    public static void setMsgMenuHideForMeEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_MSG_MENU_HIDE_FOR_ME, enabled).apply();
+    }
+
     public static int getMsgMenuEnabledCount(Context ctx) {
         int c = 0;
         if (isMsgMenuCopyPartEnabled(ctx)) c++;
         if (isMsgMenuCopyPhotoEnabled(ctx)) c++;
         if (isMsgMenuDetailsEnabled(ctx)) c++;
+        if (isMsgMenuRepeatEnabled(ctx)) c++;
+        if (isMsgMenuReplyPmEnabled(ctx)) c++;
+        if (isMsgMenuBookmarksEnabled(ctx)) c++;
+        if (isMsgMenuHideForMeEnabled(ctx)) c++;
         return c;
     }
 }

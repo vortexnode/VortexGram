@@ -59,7 +59,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Map;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -83,6 +86,7 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_REPEAT = 9004;
     public static final int OPTION_REPLY_PM = 9005;
     public static final int OPTION_BOOKMARK = 9006;
+    public static final int OPTION_HIDE_FOR_ME = 9007;
     // Must fit in signed byte (-128..127): ActionBarMenuItem lazy item stores id as byte
     public static final int OPTION_HEADER_BOOKMARKS = 125;
 
@@ -93,8 +97,10 @@ public final class VortexGramMessageMenu {
     private static final int ICON_CUSTOM_REPLY_PM = 0x7004;
     private static final int ICON_CUSTOM_BOOKMARK_ADD = 0x7005;
     private static final int ICON_CUSTOM_BOOKMARK_REMOVE = 0x7006;
+    private static final int ICON_CUSTOM_HIDE_FOR_ME = 0x7007;
 
     private static final String BOOKMARKS_FILE_NAME = "vortexgram_bookmarks.json";
+    private static final String HIDDEN_MESSAGES_FILE_NAME = "vortexgram_hidden_messages.json";
 
     private static volatile String sSelectedObjectField;
     private static volatile String sSelectedGroupField;
@@ -111,6 +117,19 @@ public final class VortexGramMessageMenu {
     private static volatile String sAddSubItemMethodName;
     private static volatile String sScrollToMsgMethodName;
     private static volatile int sHeaderMenuHooks;
+    private static volatile String sRemoveMsgsMethodName;
+    private static volatile String sNotifCenterClassName;
+    private static volatile String sMessagesDidLoadFieldName;
+    private static volatile boolean sDidReceiveHooked;
+    private static volatile int sMessagesDidLoadId = Integer.MIN_VALUE;
+    private static volatile boolean sMessagesDidLoadResolved;
+    private static volatile Method sRemoveMsgsMethod;
+    private static volatile boolean sRemoveMsgsResolved;
+
+    private static final Object HIDDEN_LOCK = new Object();
+    private static final HashMap<Long, HashSet<Integer>> sHiddenMap = new HashMap<>();
+    private static volatile boolean sHiddenLoaded;
+    private static volatile int sHiddenTotalCount;
 
     private static volatile Method sFileProviderGetUriMethod;
     private static volatile boolean sFileProviderResolved;
@@ -148,6 +167,10 @@ public final class VortexGramMessageMenu {
         if (parts.length >= 14 && !parts[13].isEmpty()) {
             try { sHeaderMenuHooks = Integer.parseInt(parts[13]); } catch (Throwable ignored) {}
         }
+        if (parts.length >= 15 && !parts[14].isEmpty()) sRemoveMsgsMethodName = parts[14];
+        if (parts.length >= 16 && !parts[15].isEmpty()) sNotifCenterClassName = parts[15];
+        if (parts.length >= 17 && !parts[16].isEmpty()) sMessagesDidLoadFieldName = parts[16];
+        if (parts.length >= 18) sDidReceiveHooked = "1".equals(parts[17]);
     }
 
     public static String getBridgeStatus() {
@@ -161,11 +184,15 @@ public final class VortexGramMessageMenu {
             + "/" + (sAddSubItemMethodName != null ? sAddSubItemMethodName : "null")
             + "/" + (sScrollToMsgMethodName != null ? sScrollToMsgMethodName : "null")
             + ":" + sHeaderMenuHooks + "/2";
+        String hide = (sRemoveMsgsMethodName != null ? sRemoveMsgsMethodName : "null")
+            + "/" + (sNotifCenterClassName != null ? sNotifCenterClassName : "null")
+            + "." + (sMessagesDidLoadFieldName != null ? sMessagesDidLoadFieldName : "null")
+            + ":" + (sDidReceiveHooked ? 1 : 0);
         int hooks = (sCreateMenuHooked ? 1 : 0) + (sProcessOptionHooked ? 1 : 0);
         int ic = sCustomIconHookCount;
         boolean ok = sSelectedObjectField != null && sMessageOwnerField != null && hooks == 2;
         return (ok ? "ok" : "warn") + "(" + sel + "/" + grp + "/" + gl + "/" + own
-            + ",hooks=" + hooks + "/2,ic=" + ic + ",rp=" + rp + ",fwd=" + fwd + ",hm=" + hm + ")";
+            + ",hooks=" + hooks + "/2,ic=" + ic + ",rp=" + rp + ",fwd=" + fwd + ",hm=" + hm + ",hide=" + hide + ")";
     }
 
     /**
@@ -173,7 +200,7 @@ public final class VortexGramMessageMenu {
      * Returns an original 24dp Telegram-style vector Drawable for our sentinel icon IDs.
      */
     public static Drawable resolveCustomIcon(Object target, int iconResId) {
-        if (iconResId < ICON_CUSTOM_COPY_PART || iconResId > ICON_CUSTOM_BOOKMARK_REMOVE) {
+        if (iconResId < ICON_CUSTOM_COPY_PART || iconResId > ICON_CUSTOM_HIDE_FOR_ME) {
             return null;
         }
         Context ctx = (target instanceof View) ? ((View) target).getContext() : VortexGramPrefs.getAppContext();
@@ -296,6 +323,20 @@ public final class VortexGramMessageMenu {
                     shoulders.quadTo(12.2f, 14.8f, 16.2f, 14.8f);
                     shoulders.quadTo(20.2f, 14.8f, 20.6f, 19.2f);
                     canvas.drawPath(shoulders, strokePaint);
+                } else if (which == ICON_CUSTOM_HIDE_FOR_ME) {
+                    // Eye-off icon matching Telegram 24dp stroke style
+                    Path upperLid = new Path();
+                    upperLid.moveTo(2.8f, 12.0f);
+                    upperLid.quadTo(12.0f, 3.8f, 21.2f, 12.0f);
+                    canvas.drawPath(upperLid, strokePaint);
+
+                    Path lowerLid = new Path();
+                    lowerLid.moveTo(2.8f, 12.0f);
+                    lowerLid.quadTo(12.0f, 20.2f, 21.2f, 12.0f);
+                    canvas.drawPath(lowerLid, strokePaint);
+
+                    canvas.drawCircle(12.0f, 12.0f, 2.7f, strokePaint);
+                    canvas.drawLine(4.0f, 4.0f, 20.0f, 20.0f, strokePaint);
                 } else {
                     // Bookmark ribbon (outlined for Add, filled for Remove)
                     Path ribbon = new Path();
@@ -367,8 +408,9 @@ public final class VortexGramMessageMenu {
         boolean wantRepeat = VortexGramPrefs.isMsgMenuRepeatEnabled(ctx);
         boolean wantReplyPm = VortexGramPrefs.isMsgMenuReplyPmEnabled(ctx);
         boolean wantBookmarks = VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx);
+        boolean wantHideForMe = VortexGramPrefs.isMsgMenuHideForMeEnabled(ctx);
         boolean wantDetails = VortexGramPrefs.isMsgMenuDetailsEnabled(ctx);
-        if (!wantCopyPart && !wantCopyPhoto && !wantRepeat && !wantReplyPm && !wantBookmarks && !wantDetails) {
+        if (!wantCopyPart && !wantCopyPhoto && !wantRepeat && !wantReplyPm && !wantBookmarks && !wantHideForMe && !wantDetails) {
             VortexGramLogManager.d(ctx, "MessageMenu: createMenu skip(allOff, existing=" + options.size() + ")");
             return;
         }
@@ -461,6 +503,16 @@ public final class VortexGramMessageMenu {
                 diag.append(bookmarked ? "bmRemove " : "bmAdd ");
             }
 
+            if (wantHideForMe && dialogId != 0L && msgId > 0 && !isServiceMessage(owner)) {
+                items.add(VortexGramLocales.t(ctx, "msg_menu_hide_for_me"));
+                options.add(OPTION_HIDE_FOR_ME);
+                icons.add(sCustomIconHooked
+                    ? ICON_CUSTOM_HIDE_FOR_ME
+                    : resolveDrawableId(ctx, "msg_delete", 0x7f08057b));
+                injectedCount++;
+                diag.append("hideForMe ");
+            }
+
             if (wantDetails) {
                 items.add(VortexGramLocales.t(ctx, "msg_menu_details"));
                 options.add(OPTION_DETAILS);
@@ -487,7 +539,8 @@ public final class VortexGramMessageMenu {
      */
     public static boolean onOptionSelected(Object chatActivity, int option) {
         if (option != OPTION_COPY_PART && option != OPTION_COPY_PHOTO && option != OPTION_DETAILS
-                && option != OPTION_REPEAT && option != OPTION_REPLY_PM && option != OPTION_BOOKMARK) {
+                && option != OPTION_REPEAT && option != OPTION_REPLY_PM && option != OPTION_BOOKMARK
+                && option != OPTION_HIDE_FOR_ME) {
             return false;
         }
         Activity activity = resolveActivity(chatActivity);
@@ -525,6 +578,10 @@ public final class VortexGramMessageMenu {
             }
             if (option == OPTION_BOOKMARK) {
                 handleToggleBookmarkAction(chatActivity, ctx, owner);
+                return true;
+            }
+            if (option == OPTION_HIDE_FOR_ME) {
+                handleHideForMeAction(chatActivity, ctx, owner);
                 return true;
             }
             if (option == OPTION_DETAILS) {
@@ -3426,5 +3483,403 @@ public final class VortexGramMessageMenu {
             c = c.getSuperclass();
         }
         return null;
+    }
+    // ==================== Stage 3: Hide for Me (Local Message Hiding) ====================
+
+    /**
+     * Hooked at index 0 of ChatActivity.didReceivedNotification(int id, int account, Object[] args).
+     * Filters locally hidden messages out of messagesDidLoad (args[2]) and didReceiveNewMessages (args[1])
+     * by replacing the slot with a filtered copy so Telegram's underlying DB/cache remain untouched.
+     */
+    @SuppressWarnings("unchecked")
+    public static void onChatDidReceivedNotification(Object chatActivity, int id, int account, Object[] args) {
+        if (args == null || args.length < 2) return;
+        if (!sHiddenLoaded) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) ctx = resolveContext(chatActivity);
+            if (ctx != null) ensureHiddenLoaded(ctx);
+        }
+        if (sHiddenTotalCount <= 0) return;
+
+        int messagesDidLoadId = resolveMessagesDidLoadId(chatActivity);
+        int listIdx = -1;
+        if (id == messagesDidLoadId && args.length > 2 && args[0] instanceof Long && args[2] instanceof ArrayList) {
+            listIdx = 2;
+        } else if (id == 1 && args[0] instanceof Long && args[1] instanceof ArrayList) {
+            listIdx = 1;
+        }
+        if (listIdx < 0) return;
+
+        long dialogId = ((Long) args[0]).longValue();
+        ArrayList<?> orig = (ArrayList<?>) args[listIdx];
+        if (orig == null || orig.isEmpty()) return;
+
+        boolean hasAnyMatch = false;
+        synchronized (HIDDEN_LOCK) {
+            if (sHiddenMap.isEmpty()) return;
+            HashSet<Integer> dialogSet = sHiddenMap.get(dialogId);
+            for (int i = 0; i < orig.size(); i++) {
+                Object msgObj = orig.get(i);
+                Object owner = extractMessageOwner(msgObj);
+                if (owner == null) continue;
+                int msgId = getIntField(owner, "id", 0);
+                if (msgId <= 0) continue;
+                if (dialogSet != null && dialogSet.contains(msgId)) {
+                    hasAnyMatch = true;
+                    break;
+                }
+                long msgDlg = resolveDialogId(null, owner);
+                if (msgDlg != 0L && msgDlg != dialogId) {
+                    HashSet<Integer> altSet = sHiddenMap.get(msgDlg);
+                    if (altSet != null && altSet.contains(msgId)) {
+                        hasAnyMatch = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasAnyMatch) return;
+
+            ArrayList<Object> filtered = new ArrayList<>(orig.size());
+            int removed = 0;
+            for (int i = 0; i < orig.size(); i++) {
+                Object msgObj = orig.get(i);
+                Object owner = extractMessageOwner(msgObj);
+                boolean hide = false;
+                if (owner != null) {
+                    int msgId = getIntField(owner, "id", 0);
+                    if (msgId > 0) {
+                        if (dialogSet != null && dialogSet.contains(msgId)) {
+                            hide = true;
+                        } else {
+                            long msgDlg = resolveDialogId(null, owner);
+                            if (msgDlg != 0L && msgDlg != dialogId) {
+                                HashSet<Integer> altSet = sHiddenMap.get(msgDlg);
+                                if (altSet != null && altSet.contains(msgId)) {
+                                    hide = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hide) {
+                    removed++;
+                } else {
+                    filtered.add(msgObj);
+                }
+            }
+            if (removed > 0) {
+                args[listIdx] = filtered;
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) {
+                    VortexGramLogManager.d(ctx, "MessageMenu.hideForMe: filtered " + removed
+                        + " hidden message(s) on load (dialog=" + dialogId + ", id=" + id + ")");
+                }
+            }
+        }
+    }
+
+    private static int resolveMessagesDidLoadId(Object chatActivity) {
+        if (sMessagesDidLoadResolved) return sMessagesDidLoadId;
+        sMessagesDidLoadResolved = true;
+        if (sNotifCenterClassName == null || sMessagesDidLoadFieldName == null) return sMessagesDidLoadId;
+        try {
+            ClassLoader cl = chatActivity != null
+                ? chatActivity.getClass().getClassLoader()
+                : VortexGramMessageMenu.class.getClassLoader();
+            Class<?> ncCls = Class.forName(sNotifCenterClassName, false, cl);
+            Field f = ncCls.getDeclaredField(sMessagesDidLoadFieldName);
+            f.setAccessible(true);
+            sMessagesDidLoadId = f.getInt(null);
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) VortexGramLogManager.w(ctx, "MessageMenu.hideForMe: failed to resolve messagesDidLoad id: " + t);
+        }
+        return sMessagesDidLoadId;
+    }
+
+    private static void handleHideForMeAction(Object chatActivity, Context ctx, Object selectedOwner) {
+        if (ctx == null || selectedOwner == null) return;
+        long chatDialogId = resolveDialogId(chatActivity, selectedOwner);
+        if (chatDialogId == 0L) return;
+
+        // Collect all messages in the selected album (if album) or just the tapped message
+        List<Object> targets = new ArrayList<>();
+        List<Object> groupMsgs = getSelectedGroupMessages(chatActivity);
+        HashSet<Integer> seenIds = new HashSet<>();
+        if (groupMsgs != null && groupMsgs.size() > 1) {
+            for (Object mo : groupMsgs) {
+                Object ow = extractMessageOwner(mo);
+                if (ow != null) {
+                    int id = getIntField(ow, "id", 0);
+                    if (id > 0 && seenIds.add(id)) {
+                        targets.add(ow);
+                    }
+                }
+            }
+        }
+        int selId = getIntField(selectedOwner, "id", 0);
+        if (selId > 0 && seenIds.add(selId)) {
+            targets.add(selectedOwner);
+        }
+        if (targets.isEmpty()) return;
+
+        // Persist locally & group IDs by channelId for native ChatActivity.removeMessages(ids, channelId, false, true)
+        Map<Long, ArrayList<Integer>> byChannel = new HashMap<>();
+        int newlyHidden = 0;
+        synchronized (HIDDEN_LOCK) {
+            ensureHiddenLoaded(ctx);
+            for (Object ow : targets) {
+                int msgId = getIntField(ow, "id", 0);
+                if (msgId <= 0) continue;
+                long dlgId = resolveDialogId(chatActivity, ow);
+                if (dlgId == 0L) dlgId = chatDialogId;
+                HashSet<Integer> set = sHiddenMap.get(dlgId);
+                if (set == null) {
+                    set = new HashSet<>();
+                    sHiddenMap.put(dlgId, set);
+                }
+                if (set.add(msgId)) {
+                    newlyHidden++;
+                    sHiddenTotalCount++;
+                }
+                // Also index under chatDialogId if merged basic-group message inside supergroup
+                if (dlgId != chatDialogId) {
+                    HashSet<Integer> chatSet = sHiddenMap.get(chatDialogId);
+                    if (chatSet == null) {
+                        chatSet = new HashSet<>();
+                        sHiddenMap.put(chatDialogId, chatSet);
+                    }
+                    chatSet.add(msgId);
+                }
+                long peerChannelId = resolvePeerChannelId(ow);
+                ArrayList<Integer> chIds = byChannel.get(peerChannelId);
+                if (chIds == null) {
+                    chIds = new ArrayList<>();
+                    byChannel.put(peerChannelId, chIds);
+                }
+                chIds.add(msgId);
+            }
+            saveHiddenMessagesLocked(ctx);
+        }
+
+        boolean removedFromUi = false;
+        for (Map.Entry<Long, ArrayList<Integer>> e : byChannel.entrySet()) {
+            if (invokeChatRemoveMessages(chatActivity, e.getValue(), e.getKey())) {
+                removedFromUi = true;
+            }
+        }
+
+        int count = targets.size();
+        VortexGramLogManager.i(ctx, "MessageMenu.hideForMe: dialog=" + chatDialogId
+            + " count=" + count + " newlyHidden=" + newlyHidden
+            + " removedFromUi=" + removedFromUi + " totalHidden=" + sHiddenTotalCount);
+
+        String toast = (count > 1)
+            ? VortexGramLocales.t(ctx, "msg_menu_hidden_album_done").replace("%d", Integer.toString(count))
+            : VortexGramLocales.t(ctx, "msg_menu_hidden_done");
+        showToast(ctx, toast);
+    }
+
+    private static long resolvePeerChannelId(Object owner) {
+        if (owner == null) return 0L;
+        Object peer = getObjField(owner, "peer_id");
+        if (peer == null) return 0L;
+        long ch = getLongField(peer, "channel_id", 0L);
+        return ch > 0L ? ch : 0L;
+    }
+
+    private static boolean invokeChatRemoveMessages(Object chatActivity, ArrayList<Integer> ids, long channelId) {
+        if (chatActivity == null || ids == null || ids.isEmpty() || sRemoveMsgsMethodName == null) return false;
+        try {
+            if (!sRemoveMsgsResolved) {
+                sRemoveMsgsResolved = true;
+                sRemoveMsgsMethod = findMethodByNameAndParams(
+                    chatActivity.getClass(),
+                    sRemoveMsgsMethodName,
+                    ArrayList.class, long.class, boolean.class, boolean.class
+                );
+                if (sRemoveMsgsMethod != null) {
+                    sRemoveMsgsMethod.setAccessible(true);
+                }
+            }
+            if (sRemoveMsgsMethod != null) {
+                sRemoveMsgsMethod.invoke(chatActivity, ids, channelId, Boolean.FALSE, Boolean.TRUE);
+                return true;
+            }
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) VortexGramLogManager.e(ctx, "MessageMenu.hideForMe: removeMessages failed", t);
+        }
+        return false;
+    }
+
+    private static void ensureHiddenLoaded(Context ctx) {
+        synchronized (HIDDEN_LOCK) {
+            if (sHiddenLoaded) return;
+            sHiddenLoaded = true;
+            sHiddenMap.clear();
+            sHiddenTotalCount = 0;
+            if (ctx == null) return;
+            File f = new File(ctx.getApplicationContext().getFilesDir(), HIDDEN_MESSAGES_FILE_NAME);
+            if (!f.exists() || f.length() <= 0) return;
+            try (FileInputStream fis = new FileInputStream(f)) {
+                byte[] buf = new byte[(int) Math.min(f.length(), 4 * 1024 * 1024)];
+                int read = 0;
+                while (read < buf.length) {
+                    int r = fis.read(buf, read, buf.length - read);
+                    if (r <= 0) break;
+                    read += r;
+                }
+                String jsonStr = new String(buf, 0, read, StandardCharsets.UTF_8);
+                JSONObject root = new JSONObject(jsonStr);
+                Iterator<String> keys = root.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    long dlgId;
+                    try {
+                        dlgId = Long.parseLong(k);
+                    } catch (Throwable ignored) {
+                        continue;
+                    }
+                    JSONArray arr = root.optJSONArray(k);
+                    if (arr == null || arr.length() == 0) continue;
+                    HashSet<Integer> set = new HashSet<>(arr.length());
+                    for (int i = 0; i < arr.length(); i++) {
+                        int id = arr.optInt(i, 0);
+                        if (id > 0) set.add(id);
+                    }
+                    if (!set.isEmpty()) {
+                        sHiddenMap.put(dlgId, set);
+                        sHiddenTotalCount += set.size();
+                    }
+                }
+            } catch (Throwable t) {
+                VortexGramLogManager.w(ctx, "MessageMenu.hideForMe: load failed: " + t);
+            }
+        }
+    }
+
+    private static void saveHiddenMessagesLocked(Context ctx) {
+        if (ctx == null) return;
+        File f = new File(ctx.getApplicationContext().getFilesDir(), HIDDEN_MESSAGES_FILE_NAME);
+        try {
+            if (sHiddenMap.isEmpty()) {
+                if (f.exists()) f.delete();
+                return;
+            }
+            JSONObject root = new JSONObject();
+            for (Map.Entry<Long, HashSet<Integer>> e : sHiddenMap.entrySet()) {
+                HashSet<Integer> set = e.getValue();
+                if (set == null || set.isEmpty()) continue;
+                JSONArray arr = new JSONArray();
+                for (Integer id : set) {
+                    if (id != null && id > 0) arr.put(id.intValue());
+                }
+                if (arr.length() > 0) {
+                    root.put(Long.toString(e.getKey()), arr);
+                }
+            }
+            byte[] data = root.toString().getBytes(StandardCharsets.UTF_8);
+            try (FileOutputStream fos = new FileOutputStream(f)) {
+                fos.write(data);
+                fos.flush();
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, "MessageMenu.hideForMe: save failed", t);
+        }
+    }
+
+    public static int getHiddenMessagesCount(Context ctx) {
+        if (ctx != null && !sHiddenLoaded) {
+            ensureHiddenLoaded(ctx);
+        }
+        return sHiddenTotalCount;
+    }
+
+    public static int clearAllHiddenMessages(Context ctx) {
+        int cleared;
+        synchronized (HIDDEN_LOCK) {
+            if (ctx != null && !sHiddenLoaded) ensureHiddenLoaded(ctx);
+            cleared = sHiddenTotalCount;
+            sHiddenMap.clear();
+            sHiddenTotalCount = 0;
+            saveHiddenMessagesLocked(ctx);
+        }
+        if (ctx != null) {
+            VortexGramLogManager.i(ctx, "MessageMenu.hideForMe: cleared all hidden messages (count=" + cleared + ")");
+        }
+        return cleared;
+    }
+
+    public static void showResetHiddenMessagesDialog(final Activity activity, final Runnable onChanged) {
+        if (activity == null) return;
+        final int count = getHiddenMessagesCount(activity);
+        if (count <= 0) {
+            showToast(activity, VortexGramLocales.t(activity, "msg_menu_hide_empty"));
+            return;
+        }
+
+        final boolean dark = isDarkTheme(activity);
+        final boolean amoled = dark && VortexGramPrefs.isAmoledBlack(activity);
+        final int bgColor = amoled ? 0xFF000000 : (dark ? 0xFF1E242B : 0xFFFFFFFF);
+        final int textColor = dark ? 0xFFF1F5F9 : 0xFF111827;
+        final int subColor = dark ? 0xFF94A3B8 : 0xFF64748B;
+        final int accent = 0xFF3B82F6;
+
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(activity, 20), dp(activity, 18), dp(activity, 20), dp(activity, 14));
+        root.setBackground(roundRect(bgColor, dp(activity, 18)));
+
+        TextView titleTv = new TextView(activity);
+        titleTv.setText(VortexGramLocales.t(activity, "msg_menu_hide_for_me"));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleTv.setTextColor(textColor);
+        root.addView(titleTv);
+
+        TextView bodyTv = new TextView(activity);
+        bodyTv.setText(VortexGramLocales.t(activity, "msg_menu_hide_reset_confirm")
+            .replace("%d", Integer.toString(count)));
+        bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        bodyTv.setTextColor(subColor);
+        bodyTv.setLineSpacing(dp(activity, 2), 1.0f);
+        LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bodyLp.topMargin = dp(activity, 10);
+        bodyLp.bottomMargin = dp(activity, 16);
+        root.addView(bodyTv, bodyLp);
+
+        LinearLayout btnRow = new LinearLayout(activity);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        root.addView(btnRow, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+        builder.setView(root);
+        final AlertDialog dialog = builder.create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        }
+
+        TextView cancelBtn = makeDialogButton(activity, VortexGramLocales.t(activity, "msg_menu_close"), subColor, false);
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+        btnRow.addView(cancelBtn);
+
+        TextView resetBtn = makeDialogButton(activity, VortexGramLocales.t(activity, "msg_menu_hide_reset_btn"), accent, true);
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        resetLp.leftMargin = dp(activity, 8);
+        resetBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            clearAllHiddenMessages(activity);
+            showToast(activity, VortexGramLocales.t(activity, "msg_menu_hide_reset_done"));
+            dialog.dismiss();
+            if (onChanged != null) onChanged.run();
+        });
+        btnRow.addView(resetBtn, resetLp);
+
+        dialog.show();
     }
 }
