@@ -2062,26 +2062,73 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
         if (chatActivityPinnedType != null && updatePinnedMethodName != null && currentChatFieldName != null) {
-            mutableClassDefBy(chatActivityPinnedType!!).methods.firstOrNull {
+            val updatePinnedM = mutableClassDefBy(chatActivityPinnedType!!).methods.firstOrNull {
                 it.name == updatePinnedMethodName &&
                     it.parameters.size == 2 &&
                     it.parameters[0].type == "I" &&
                     it.parameters[1].type == "Z" &&
                     it.returnType == "V"
-            }?.addInstructions(
-                0,
-                """
-                move-object/from16 v1, p0
-                iget-object v0, v1, $chatActivityPinnedType->$currentChatFieldName:Lorg/telegram/tgnet/TLRPC${'$'}Chat;
-                if-eqz v0, :vg_keep_pinned
-                invoke-static {}, $HOOKS_CLASS->shouldHidePinnedMessages()Z
-                move-result v0
-                if-eqz v0, :vg_keep_pinned
-                return-void
-                :vg_keep_pinned
-                nop
-                """.trimIndent(),
-            )
+            }
+            if (updatePinnedM != null) {
+                val upInsns = updatePinnedM.implementation?.instructions?.toList()
+                var pinNullIdx = -1
+                var regMsgObj = -1
+                var regPinId = -1
+                if (upInsns != null) {
+                    for (idx in 2 until upInsns.size) {
+                        val ref = (upInsns[idx] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (ref != null &&
+                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;" &&
+                            ref.name == "reply_markup"
+                        ) {
+                            for (back in idx - 1 downTo maxOf(1, idx - 5)) {
+                                if (upInsns[back].opcode == Opcode.IF_EQZ) {
+                                    val regA = (upInsns[back] as? OneRegisterInstruction)?.registerA ?: -1
+                                    if (regA >= 0) {
+                                        pinNullIdx = back
+                                        regMsgObj = regA
+                                        // Preceding instruction is typically const/4 v<msgObj>, 0x0 and before it move v<pinId>, v11
+                                        if (back >= 2 && upInsns[back - 2].opcode == Opcode.MOVE) {
+                                            regPinId = (upInsns[back - 2] as? OneRegisterInstruction)?.registerA ?: -1
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                            if (pinNullIdx >= 0) break
+                        }
+                    }
+                }
+                if (pinNullIdx >= 0 && regMsgObj >= 0) {
+                    val clearPinIdInsn = if (regPinId >= 0) "const v$regPinId, 0x0" else "nop"
+                    updatePinnedM.addInstructions(
+                        pinNullIdx,
+                        """
+                        if-eqz v$regMsgObj, :vg_keep_pinned
+                        move-object/from16 v0, p0
+                        invoke-static {v0}, $INPUT_TOOLS_CLASS->shouldHidePinnedForChat(Ljava/lang/Object;)Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_pinned
+                        const v$regMsgObj, 0x0
+                        $clearPinIdInsn
+                        :vg_keep_pinned
+                        """.trimIndent(),
+                    )
+                } else {
+                    updatePinnedM.addInstructions(
+                        0,
+                        """
+                        move-object/from16 v1, p0
+                        invoke-static {v1}, $INPUT_TOOLS_CLASS->shouldHidePinnedForChat(Ljava/lang/Object;)Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_pinned
+                        return-void
+                        :vg_keep_pinned
+                        nop
+                        """.trimIndent(),
+                    )
+                }
+            }
         }
 
         // 27. Chats: Hide keyboard on chat scroll (ChatActivity chatListView OnScrollListener.onScrollStateChanged)
@@ -3828,12 +3875,12 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
-            // 43. Chats (QoL Pack #1): Back button return after jumping to pinned message (ChatActivity)
+            // 43. Chats (QoL Pack #1): Back button return chain after jumping to pinned message, reply, or quote (ChatActivity)
             var pinBackHookStatus = "miss"
             var chatScrollMethodName = ""
             if (chatActivityPinnedType != null) {
                 val mChatAct = mutableClassDefBy(chatActivityPinnedType!!)
-                val scrollM = mChatAct.methods.firstOrNull {
+                val scrollWrapperM = mChatAct.methods.firstOrNull {
                     it.parameters.size == 6 &&
                         it.parameters[0].type == "I" &&
                         it.parameters[1].type == "I" &&
@@ -3843,13 +3890,27 @@ val vortexGramCorePatch = bytecodePatch(
                         it.parameters[5].type == "I" &&
                         it.returnType == "V"
                 }
+                val scrollMainM = mChatAct.methods.firstOrNull {
+                    it.parameters.size == 9 &&
+                        it.parameters[0].type == "I" &&
+                        it.parameters[1].type == "I" &&
+                        it.parameters[2].type == "Z" &&
+                        it.parameters[3].type == "I" &&
+                        it.parameters[4].type == "Z" &&
+                        it.parameters[5].type == "I" &&
+                        it.parameters[6].type == "Ljava/lang/Integer;" &&
+                        it.parameters[7].type == "[B" &&
+                        it.parameters[8].type == "Ljava/lang/Runnable;" &&
+                        it.returnType == "V"
+                }
                 val backM = mChatAct.methods.firstOrNull {
                     it.name == "onBackPressed" &&
                         it.parameters.size == 1 &&
                         it.parameters[0].type == "Z" &&
                         it.returnType == "Z"
                 }
-                if (scrollM != null && backM != null) {
+                val hookScrollTarget = scrollMainM ?: scrollWrapperM
+                if (hookScrollTarget != null && scrollWrapperM != null && backM != null) {
                     val backInsns = backM.implementation?.instructions?.toList()
                     var insertIdx = -1
                     if (backInsns != null && backInsns.size >= 4) {
@@ -3864,7 +3925,7 @@ val vortexGramCorePatch = bytecodePatch(
                         }
                     }
                     if (insertIdx >= 0) {
-                        scrollM.addInstructions(
+                        hookScrollTarget.addInstructions(
                             0,
                             """
                             invoke-static/range {p0 .. p2}, $INPUT_TOOLS_CLASS->onChatScrollToMessage(Ljava/lang/Object;II)V
@@ -3881,13 +3942,115 @@ val vortexGramCorePatch = bytecodePatch(
                             :vg_continue_back
                             """.trimIndent(),
                         )
-                        chatScrollMethodName = scrollM.name
-                        pinBackHookStatus = "ok"
+                        chatScrollMethodName = scrollWrapperM.name
+                        pinBackHookStatus = if (scrollMainM != null) "ok" else "ok_wrap"
                     }
                 }
             }
 
-            val qolBridgeStatus = "paste=$pasteHookStatus,url=$urlHookStatus,cam=$camTileHookStatus,pinBack=$pinBackHookStatus"
+            // 44. Appearance (QoL Pack #1): Full date & time on floating date badge while scrolling (ChatActionCell.setCustomDate)
+            var floatDateHookStatus = "miss"
+            var chatActionCellType: String? = null
+            var setCustomDateName: String? = null
+            var customDateFieldName: String? = null
+            var customTextFieldName: String? = null
+            var customSpannableFieldName: String? = null
+            var updateFloatLayoutMethodName: String? = null
+            classDefForEach { cls ->
+                if (chatActionCellType != null) return@classDefForEach
+                val hasGetCustomDate = cls.methods.any {
+                    it.name == "getCustomDate" && it.parameters.isEmpty() && it.returnType == "I"
+                }
+                if (!hasGetCustomDate) return@classDefForEach
+                val targetM = cls.methods.firstOrNull { m ->
+                    if (m.parameters.size != 3 ||
+                        m.parameters[0].type != "I" ||
+                        m.parameters[1].type != "Z" ||
+                        m.parameters[2].type != "Z" ||
+                        m.returnType != "V"
+                    ) return@firstOrNull false
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    insns.any {
+                        val ref = (it as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "MessageScheduledUntilOnline"
+                    }
+                }
+                if (targetM != null) {
+                    val insns = targetM.implementation?.instructions?.toList() ?: return@classDefForEach
+                    var dFld: String? = null
+                    var tFld: String? = null
+                    var sFld: String? = null
+                    var uMeth: String? = null
+                    for (insn in insns) {
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (insn.opcode == Opcode.IPUT && ref is FieldReference &&
+                            ref.definingClass == cls.type && ref.type == "I"
+                        ) {
+                            dFld = ref.name
+                        } else if (insn.opcode == Opcode.IPUT_OBJECT && ref is FieldReference &&
+                            ref.definingClass == cls.type
+                        ) {
+                            if (ref.type == "Ljava/lang/CharSequence;") tFld = ref.name
+                            if (ref.type == "Landroid/text/SpannableStringBuilder;") sFld = ref.name
+                        } else if (insn.opcode == Opcode.INVOKE_VIRTUAL && ref is MethodReference &&
+                            ref.definingClass == cls.type &&
+                            ref.parameterTypes.size == 1 &&
+                            ref.parameterTypes[0] == "Z" &&
+                            ref.returnType == "V"
+                        ) {
+                            uMeth = ref.name
+                        }
+                    }
+                    if (dFld != null && tFld != null && sFld != null && uMeth != null) {
+                        chatActionCellType = cls.type
+                        setCustomDateName = targetM.name
+                        customDateFieldName = dFld
+                        customTextFieldName = tFld
+                        customSpannableFieldName = sFld
+                        updateFloatLayoutMethodName = uMeth
+                    }
+                }
+            }
+            if (chatActionCellType != null && setCustomDateName != null) {
+                val mActCell = mutableClassDefBy(chatActionCellType!!)
+                val mSetDate = mActCell.methods.firstOrNull {
+                    it.name == setCustomDateName &&
+                        it.parameters.size == 3 &&
+                        it.parameters[0].type == "I" &&
+                        it.parameters[1].type == "Z" &&
+                        it.parameters[2].type == "Z" &&
+                        it.returnType == "V"
+                }
+                if (mSetDate != null) {
+                    mSetDate.addInstructions(
+                        0,
+                        """
+                        if-nez p2, :vg_stock_float_date
+                        invoke-static {p1}, $INPUT_TOOLS_CLASS->formatFloatingDateIfEnabled(I)Ljava/lang/String;
+                        move-result-object v0
+                        if-eqz v0, :vg_stock_float_date
+                        iput p1, p0, $chatActionCellType->$customDateFieldName:I
+                        iget-object v1, p0, $chatActionCellType->$customTextFieldName:Ljava/lang/CharSequence;
+                        if-eqz v1, :vg_apply_float_date
+                        invoke-static {v0, v1}, Landroid/text/TextUtils;->equals(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Z
+                        move-result v1
+                        if-eqz v1, :vg_apply_float_date
+                        return-void
+                        :vg_apply_float_date
+                        iput-object v0, p0, $chatActionCellType->$customTextFieldName:Ljava/lang/CharSequence;
+                        const/4 v1, 0x0
+                        iput-object v1, p0, $chatActionCellType->$customSpannableFieldName:Landroid/text/SpannableStringBuilder;
+                        invoke-virtual {p0, p3}, $chatActionCellType->$updateFloatLayoutMethodName(Z)V
+                        return-void
+                        :vg_stock_float_date
+                        """.trimIndent(),
+                    )
+                    floatDateHookStatus = "ok"
+                }
+            }
+
+            val qolBridgeStatus = "paste=$pasteHookStatus,url=$urlHookStatus,cam=$camTileHookStatus,pinBack=$pinBackHookStatus,floatDate=$floatDateHookStatus"
+            val pinnedBridgeExtra = "${updatePinnedMethodName ?: ""}|${currentChatFieldName ?: ""}"
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
@@ -3898,7 +4061,7 @@ val vortexGramCorePatch = bytecodePatch(
                 invoke-static {v0}, $LONG_POSTS_CLASS->registerBridge(Ljava/lang/String;)V
                 const-string v0, "$stickersBridgeStatus"
                 invoke-static {v0}, $HOOKS_CLASS->registerStickersBridge(Ljava/lang/String;)V
-                const-string v0, "$qolBridgeStatus|$chatScrollMethodName"
+                const-string v0, "$qolBridgeStatus|$chatScrollMethodName|$pinnedBridgeExtra"
                 invoke-static {v0}, $INPUT_TOOLS_CLASS->registerQolBridge(Ljava/lang/String;)V
                 """.trimIndent(),
             )

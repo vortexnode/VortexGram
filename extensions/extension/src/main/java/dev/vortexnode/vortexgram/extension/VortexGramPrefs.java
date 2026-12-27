@@ -102,6 +102,11 @@ public final class VortexGramPrefs {
     public static final String KEY_HIDE_CAMERA_TILE = "vg_hide_camera_tile";
     public static final String KEY_SHOW_DC_IN_PROFILE = "vg_show_dc_in_profile";
     public static final String KEY_BACK_AFTER_PINNED_JUMP = "vg_back_after_pinned_jump";
+    public static final String KEY_FLOATING_DATE_FULL = "vg_floating_date_full";
+    public static final String KEY_PINNED_OVERRIDES = "vg_pinned_overrides";
+    public static final int PINNED_OVERRIDE_DEFAULT = 0;
+    public static final int PINNED_OVERRIDE_HIDE = 1;
+    public static final int PINNED_OVERRIDE_SHOW = 2;
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -1089,5 +1094,56 @@ public final class VortexGramPrefs {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_BACK_AFTER_PINNED_JUMP, enabled).apply();
         VortexGramInputTools.setCachedBackAfterPinnedJump(enabled);
+    }
+
+    public static boolean isFloatingDateFull(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_FLOATING_DATE_FULL, false);
+    }
+
+    public static void setFloatingDateFull(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_FLOATING_DATE_FULL, enabled).apply();
+        VortexGramInputTools.setCachedFloatingDateFull(enabled);
+    }
+
+    public static int getPinnedOverride(Context ctx, long dialogId) {
+        if (dialogId == 0) return PINNED_OVERRIDE_DEFAULT;
+        SharedPreferences p = prefs(ctx);
+        if (p == null) return PINNED_OVERRIDE_DEFAULT;
+        String raw = p.getString(KEY_PINNED_OVERRIDES, "");
+        if (raw == null || raw.isEmpty()) return PINNED_OVERRIDE_DEFAULT;
+        String prefix = dialogId + ":";
+        String[] entries = raw.split(";");
+        for (String e : entries) {
+            if (e.startsWith(prefix)) {
+                try {
+                    int val = Integer.parseInt(e.substring(prefix.length()));
+                    if (val == PINNED_OVERRIDE_HIDE || val == PINNED_OVERRIDE_SHOW) return val;
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        return PINNED_OVERRIDE_DEFAULT;
+    }
+
+    public static void setPinnedOverride(Context ctx, long dialogId, int state) {
+        if (dialogId == 0) return;
+        SharedPreferences p = prefs(ctx);
+        if (p == null) return;
+        String raw = p.getString(KEY_PINNED_OVERRIDES, "");
+        String prefix = dialogId + ":";
+        StringBuilder sb = new StringBuilder();
+        if (raw != null && !raw.isEmpty()) {
+            for (String e : raw.split(";")) {
+                if (e.isEmpty() || e.startsWith(prefix)) continue;
+                if (sb.length() > 0) sb.append(';');
+                sb.append(e);
+            }
+        }
+        if (state == PINNED_OVERRIDE_HIDE || state == PINNED_OVERRIDE_SHOW) {
+            if (sb.length() > 0) sb.append(';');
+            sb.append(dialogId).append(':').append(state);
+        }
+        p.edit().putString(KEY_PINNED_OVERRIDES, sb.toString()).apply();
     }
 }

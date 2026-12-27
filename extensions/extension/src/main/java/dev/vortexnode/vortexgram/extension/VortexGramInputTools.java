@@ -2,12 +2,15 @@ package dev.vortexnode.vortexgram.extension;
 
 import android.content.Context;
 import android.net.Uri;
+import android.text.format.DateFormat;
 import android.view.View;
 import android.view.ViewGroup;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.Date;
 import java.util.Locale;
 import java.util.WeakHashMap;
 
@@ -16,7 +19,9 @@ import java.util.WeakHashMap;
  * - Normal paste (plain text without formatting)
  * - Open links without confirmation (with anti-phishing safety guards)
  * - Hide camera tile in attachment gallery
- * - Back button return after jumping to pinned message (or reply)
+ * - Back button return chain after jumping to pinned messages, replies, or quotes
+ * - Per-chat hide/show pinned message bar from the 3-dots header menu
+ * - Full floating date & time badge while scrolling chats, groups, and channels
  */
 public final class VortexGramInputTools {
     private static final int MAX_RETURN_STACK = 20;
@@ -25,15 +30,25 @@ public final class VortexGramInputTools {
     private static volatile Boolean cachedOpenLinksNoConfirm;
     private static volatile Boolean cachedHideCameraTile;
     private static volatile Boolean cachedBackAfterPinnedJump;
+    private static volatile Boolean cachedFloatingDateFull;
 
     private static volatile String qolBridgeStatus = "none";
     private static volatile String chatScrollMethodName;
+    private static volatile String updatePinnedMethodName;
+    private static volatile String currentChatFieldName;
 
     private static volatile Field fragmentViewField;
     private static volatile Method cellGetMsgObjMethod;
     private static volatile Field msgObjOwnerField;
     private static volatile Field tlMsgIdField;
     private static volatile Method cachedScrollMethod;
+    private static volatile Method cachedUpdatePinnedMethod;
+    private static volatile Field cachedCurrentChatField;
+
+    private static final Object DATE_FORMAT_LOCK = new Object();
+    private static SimpleDateFormat cachedFloatFormat;
+    private static Locale cachedFloatLocale;
+    private static boolean cachedFloat24h;
 
     private static final WeakHashMap<Object, ArrayDeque<Integer>> returnStacks = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> returningGuard = new ThreadLocal<>();
@@ -42,15 +57,11 @@ public final class VortexGramInputTools {
 
     public static void registerQolBridge(String packed) {
         if (packed == null || packed.isEmpty()) return;
-        int sep = packed.indexOf('|');
-        if (sep >= 0) {
-            String st = packed.substring(0, sep);
-            String sm = packed.substring(sep + 1);
-            if (!st.isEmpty()) qolBridgeStatus = st;
-            if (!sm.isEmpty()) chatScrollMethodName = sm;
-        } else {
-            qolBridgeStatus = packed;
-        }
+        String[] parts = packed.split("\\|", -1);
+        if (parts.length >= 1 && !parts[0].isEmpty()) qolBridgeStatus = parts[0];
+        if (parts.length >= 2 && !parts[1].isEmpty()) chatScrollMethodName = parts[1];
+        if (parts.length >= 3 && !parts[2].isEmpty()) updatePinnedMethodName = parts[2];
+        if (parts.length >= 4 && !parts[3].isEmpty()) currentChatFieldName = parts[3];
     }
 
     public static String getQolBridgeStatus() {
@@ -71,6 +82,10 @@ public final class VortexGramInputTools {
 
     public static void setCachedBackAfterPinnedJump(boolean value) {
         cachedBackAfterPinnedJump = value;
+    }
+
+    public static void setCachedFloatingDateFull(boolean value) {
+        cachedFloatingDateFull = value;
     }
 
     public static boolean isNormalPasteActive() {
@@ -110,6 +125,16 @@ public final class VortexGramInputTools {
         if (ctx == null) return false;
         boolean val = VortexGramPrefs.isBackAfterPinnedJump(ctx);
         cachedBackAfterPinnedJump = val;
+        return val;
+    }
+
+    public static boolean isFloatingDateFullActive() {
+        Boolean cached = cachedFloatingDateFull;
+        if (cached != null) return cached;
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null) return false;
+        boolean val = VortexGramPrefs.isFloatingDateFull(ctx);
+        cachedFloatingDateFull = val;
         return val;
     }
 
@@ -173,8 +198,102 @@ public final class VortexGramInputTools {
     }
 
     /**
-     * Hooked at ChatActivity.scrollToMessageId(int id, int fromId, ...).
-     * Records the reading position before jumping to a pinned message (or reply).
+     * Hooked at ChatActionCell.setCustomDate(int date, boolean scheduled, boolean inLayout).
+     * Returns full "day month year, HH:mm" text when floating_date_full is enabled,
+     * or null to let stock formatting run.
+     */
+    public static String formatFloatingDateIfEnabled(int dateSeconds) {
+        if (!isFloatingDateFullActive() || dateSeconds <= 0 || dateSeconds == 0x7ffffffe) {
+            return null;
+        }
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean is24h = ctx == null || DateFormat.is24HourFormat(ctx);
+            Locale loc = Locale.getDefault();
+            synchronized (DATE_FORMAT_LOCK) {
+                if (cachedFloatFormat == null || cachedFloat24h != is24h
+                    || cachedFloatLocale == null || !cachedFloatLocale.equals(loc)) {
+                    String pattern = is24h ? "d MMMM yyyy, HH:mm" : "d MMMM yyyy, h:mm a";
+                    cachedFloatFormat = new SimpleDateFormat(pattern, loc);
+                    cachedFloatLocale = loc;
+                    cachedFloat24h = is24h;
+                }
+                return cachedFloatFormat.format(new Date(dateSeconds * 1000L));
+            }
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Determines whether the pinned message bar should be hidden for a given dialogId.
+     * Per-chat override (from 3-dots menu) takes precedence over the global toggle.
+     */
+    public static boolean shouldHidePinnedForDialog(Context ctx, long dialogId, boolean isGroupOrChannel) {
+        if (ctx != null && dialogId != 0) {
+            int override = VortexGramPrefs.getPinnedOverride(ctx, dialogId);
+            if (override == VortexGramPrefs.PINNED_OVERRIDE_HIDE) return true;
+            if (override == VortexGramPrefs.PINNED_OVERRIDE_SHOW) return false;
+        }
+        return isGroupOrChannel && VortexGramHooks.shouldHidePinnedMessages();
+    }
+
+    /**
+     * Hooked inside ChatActivity.updatePinnedMessageView(int, boolean).
+     * Returns true if the pinned bar should be hidden for this ChatActivity.
+     */
+    public static boolean shouldHidePinnedForChat(Object chatActivity) {
+        if (chatActivity == null) return false;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean isGroupOrChannel = hasCurrentChat(chatActivity);
+            long dialogId = VortexGramMessageMenu.resolveDialogId(chatActivity, null);
+            return shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Triggers ChatActivity.updatePinnedMessageView(0, true) so the pinned bar
+     * hides or reappears immediately with layout & animation updates.
+     */
+    public static void refreshPinnedMessageView(Object chatActivity) {
+        if (chatActivity == null) return;
+        String mName = updatePinnedMethodName;
+        if (mName == null || mName.isEmpty()) return;
+        try {
+            Method m = cachedUpdatePinnedMethod;
+            if (m == null || !m.getDeclaringClass().isInstance(chatActivity)) {
+                m = chatActivity.getClass().getDeclaredMethod(mName, int.class, boolean.class);
+                m.setAccessible(true);
+                cachedUpdatePinnedMethod = m;
+            }
+            m.invoke(chatActivity, 0, true);
+        } catch (Throwable t) {
+            VortexGramLogManager.e(VortexGramPrefs.getAppContext(), "refreshPinnedMessageView failed", t);
+        }
+    }
+
+    private static boolean hasCurrentChat(Object chatActivity) {
+        String fName = currentChatFieldName;
+        if (fName == null || fName.isEmpty()) return false;
+        try {
+            Field f = cachedCurrentChatField;
+            if (f == null || !f.getDeclaringClass().isInstance(chatActivity)) {
+                f = chatActivity.getClass().getDeclaredField(fName);
+                f.setAccessible(true);
+                cachedCurrentChatField = f;
+            }
+            return f.get(chatActivity) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Hooked at ChatActivity.scrollToMessageId main method (9 params).
+     * Records the reading position before jumping to a pinned message, reply, quote, or link.
      */
     public static void onChatScrollToMessage(Object chatActivity, int targetMsgId, int fromMsgId) {
         if (chatActivity == null || targetMsgId <= 0) return;
@@ -185,6 +304,7 @@ public final class VortexGramInputTools {
                 ? fromMsgId
                 : findCurrentVisibleMessageId(chatActivity);
             if (anchorId <= 0 || anchorId == targetMsgId) return;
+            int depth;
             synchronized (returnStacks) {
                 ArrayDeque<Integer> stack = returnStacks.get(chatActivity);
                 if (stack == null) {
@@ -197,7 +317,12 @@ public final class VortexGramInputTools {
                 while (stack.size() > MAX_RETURN_STACK) {
                     stack.removeLast();
                 }
+                depth = stack.size();
             }
+            VortexGramLogManager.d(
+                VortexGramPrefs.getAppContext(),
+                "BackChain: push anchor=" + anchorId + " target=" + targetMsgId + " depth=" + depth
+            );
         } catch (Throwable ignored) {}
     }
 
@@ -211,6 +336,7 @@ public final class VortexGramInputTools {
         if (methodName == null || methodName.isEmpty()) return false;
 
         int returnId = 0;
+        int remaining = 0;
         synchronized (returnStacks) {
             ArrayDeque<Integer> stack = returnStacks.get(chatActivity);
             if (stack == null || stack.isEmpty()) return false;
@@ -221,6 +347,7 @@ public final class VortexGramInputTools {
             Integer popped = stack.pop();
             if (popped == null || popped <= 0) return false;
             returnId = popped;
+            remaining = stack.size();
         }
 
         try {
@@ -233,6 +360,10 @@ public final class VortexGramInputTools {
                 m.setAccessible(true);
                 cachedScrollMethod = m;
             }
+            VortexGramLogManager.d(
+                VortexGramPrefs.getAppContext(),
+                "BackChain: pop returnTo=" + returnId + " remaining=" + remaining
+            );
             returningGuard.set(Boolean.TRUE);
             try {
                 m.invoke(chatActivity, returnId, 0, false, 0, false, 0);

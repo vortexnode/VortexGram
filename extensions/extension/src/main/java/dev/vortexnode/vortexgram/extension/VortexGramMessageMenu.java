@@ -89,6 +89,8 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_HIDE_FOR_ME = 9007;
     // Must fit in signed byte (-128..127): ActionBarMenuItem lazy item stores id as byte
     public static final int OPTION_HEADER_BOOKMARKS = 125;
+    public static final int OPTION_HEADER_TOGGLE_PINNED = 126;
+    private static final java.util.WeakHashMap<Object, Object> sPinnedToggleSubItems = new java.util.WeakHashMap<>();
 
     // Positive non-resource sentinel IDs intercepted in ActionBarMenuSubItem.setTextAndIcon
     private static final int ICON_CUSTOM_COPY_PART = 0x7001;
@@ -2650,7 +2652,7 @@ public final class VortexGramMessageMenu {
     public static void onCreateChatHeaderMenu(Object chatActivity) {
         if (chatActivity == null || sHeaderItemFieldName == null || sAddSubItemMethodName == null) return;
         Context ctx = resolveContext(chatActivity);
-        if (ctx == null || !VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx)) return;
+        if (ctx == null) return;
         try {
             Object headerItem = getObjField(chatActivity, sHeaderItemFieldName);
             if (headerItem == null) return;
@@ -2658,13 +2660,28 @@ public final class VortexGramMessageMenu {
                 headerItem.getClass(), sAddSubItemMethodName, int.class, int.class, String.class);
             if (addSub == null) return;
             addSub.setAccessible(true);
-            int iconRes = resolveDrawableId(ctx, "msg_saved", 0x7f08066c);
-            String label = VortexGramLocales.t(ctx, "msg_menu_bookmarks_menu");
-            addSub.invoke(headerItem, OPTION_HEADER_BOOKMARKS, iconRes, label);
-            VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog="
-                + resolveDialogId(chatActivity, null));
+            long dialogId = resolveDialogId(chatActivity, null);
+            if (VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx)) {
+                int iconRes = resolveDrawableId(ctx, "msg_saved", 0x7f08066c);
+                String label = VortexGramLocales.t(ctx, "msg_menu_bookmarks_menu");
+                addSub.invoke(headerItem, OPTION_HEADER_BOOKMARKS, iconRes, label);
+                VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog=" + dialogId);
+            }
+            if (dialogId != 0) {
+                boolean isGroupOrChannel = resolveCurrentChat(chatActivity) != null;
+                boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
+                int pinIcon = resolveDrawableId(ctx, "msg_pin", 0);
+                String pinLabel = VortexGramLocales.t(
+                    ctx, hidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
+                Object subItem = addSub.invoke(headerItem, OPTION_HEADER_TOGGLE_PINNED, pinIcon, pinLabel);
+                if (subItem != null) {
+                    synchronized (sPinnedToggleSubItems) {
+                        sPinnedToggleSubItems.put(chatActivity, subItem);
+                    }
+                }
+            }
         } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "MessageMenu.bookmark: header inject error: " + t.getMessage());
+            VortexGramLogManager.w(ctx, "MessageMenu.header: inject error: " + t.getMessage());
         }
     }
 
@@ -2672,7 +2689,45 @@ public final class VortexGramMessageMenu {
      * Hooked at index 0 of ChatActivity's ActionBarMenuOnItemClick.onItemClick(I)V.
      */
     public static boolean onHeaderMenuItemClick(Object menuClickListener, int itemId) {
-        if (itemId != OPTION_HEADER_BOOKMARKS || menuClickListener == null) return false;
+        if (menuClickListener == null) return false;
+        if (itemId == OPTION_HEADER_TOGGLE_PINNED) {
+            try {
+                Object chatActivity = extractChatActivityFromListener(menuClickListener);
+                if (chatActivity == null) return true;
+                Context ctx = resolveContext(chatActivity);
+                if (ctx == null) ctx = VortexGramPrefs.getAppContext();
+                if (ctx == null) return true;
+                long dialogId = resolveDialogId(chatActivity, null);
+                if (dialogId == 0) return true;
+                boolean isGroupOrChannel = resolveCurrentChat(chatActivity) != null;
+                boolean currentlyHidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
+                boolean nextHidden = !currentlyHidden;
+                boolean globalHidden = isGroupOrChannel && VortexGramHooks.shouldHidePinnedMessages();
+                int newState = (nextHidden == globalHidden)
+                    ? VortexGramPrefs.PINNED_OVERRIDE_DEFAULT
+                    : (nextHidden ? VortexGramPrefs.PINNED_OVERRIDE_HIDE : VortexGramPrefs.PINNED_OVERRIDE_SHOW);
+                VortexGramPrefs.setPinnedOverride(ctx, dialogId, newState);
+                VortexGramInputTools.refreshPinnedMessageView(chatActivity);
+                String nextLabel = VortexGramLocales.t(
+                    ctx, nextHidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
+                Object subItem;
+                synchronized (sPinnedToggleSubItems) {
+                    subItem = sPinnedToggleSubItems.get(chatActivity);
+                }
+                if (subItem != null) {
+                    try {
+                        Method setText = subItem.getClass().getMethod("setText", CharSequence.class);
+                        setText.invoke(subItem, nextLabel);
+                    } catch (Throwable ignored) {}
+                }
+                VortexGramLogManager.d(ctx, "PinnedToggle: dialog=" + dialogId + " hidden=" + nextHidden);
+            } catch (Throwable t) {
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) VortexGramLogManager.e(ctx, "PinnedToggle: click failed", t);
+            }
+            return true;
+        }
+        if (itemId != OPTION_HEADER_BOOKMARKS) return false;
         try {
             Object chatActivity = extractChatActivityFromListener(menuClickListener);
             if (chatActivity == null) {
@@ -3347,7 +3402,7 @@ public final class VortexGramMessageMenu {
         return getObjField(owner, "action") != null;
     }
 
-    private static long resolveDialogId(Object chatActivity, Object owner) {
+    static long resolveDialogId(Object chatActivity, Object owner) {
         if (owner != null) {
             long d = getLongField(owner, "dialog_id", 0L);
             if (d != 0L) return d;

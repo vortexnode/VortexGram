@@ -736,6 +736,18 @@ public class VortexGramSettingsActivity extends Activity {
         visualCard.addView(VortexGramOneUi.createDivider(this));
         visualCard.addView(VortexGramOneUi.createSwitchRow(
             this,
+            VortexGramLocales.t(this, "floating_date_full"),
+            VortexGramLocales.t(this, "floating_date_full_sub"),
+            VortexGramPrefs.isFloatingDateFull(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063),
+            checked -> {
+                VortexGramPrefs.setFloatingDateFull(this, checked);
+                VortexGramLogManager.i(this, "floating_date_full=" + checked);
+            }
+        ));
+        visualCard.addView(VortexGramOneUi.createDivider(this));
+        visualCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
             VortexGramLocales.t(this, "show_peer_id"),
             VortexGramLocales.t(this, "show_peer_id_sub"),
             VortexGramPrefs.isShowPeerId(this),
@@ -2217,11 +2229,12 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "floating_date_full"), "floating date time scroll year month day hour minute плавающая дата время прокрутка год месяц день часы минуты" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_peer_id"), "peer id user chat channel profile copy айди профиль копировать" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_dc_in_profile"), "dc datacenter server profile датацентр сервер профиль" },
             { PAGE_CHATS, VortexGramLocales.t(this, "normal_paste"), "paste plain text format formatting clipboard вставка обычный текст форматирование буфер" },
             { PAGE_CHATS, VortexGramLocales.t(this, "open_links_no_confirm"), "link url open confirm dialog phishing ссылка открыть подтверждение фишинг" },
-            { PAGE_CHATS, VortexGramLocales.t(this, "back_after_pinned_jump"), "back pinned message jump return назад закреп закрепленное возврат" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "back_after_pinned_jump"), "back pinned message reply quote chain jump return назад закреп закрепленное ответ цитата цепочка возврат" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "hide_camera_tile"), "camera tile gallery attach photo скрыть камера галерея вложения" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "local_premium"), "premium translate autotranslate icons премиум автоперевод иконки" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "translate_own_messages"), "translate own outgoing my messages перевод мои исходящие сообщения автоперевод" },
