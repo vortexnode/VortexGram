@@ -369,6 +369,7 @@ val extendedMessageActionsPatch = bytecodePatch(
             // and its ActionBarMenuOnItemClick handler class.
             var headerItemFieldName: String? = null
             var addSubItemMethodName: String? = null
+            var subItemWrapperType: String? = null
             var headerCreateHooked = false
             var headerClickHooked = false
             var headerClickClassType: String? = null
@@ -408,6 +409,7 @@ val extendedMessageActionsPatch = bytecodePatch(
                                         ) {
                                             headerItemFieldName = fref.name
                                             addSubItemMethodName = mref.name
+                                            subItemWrapperType = mref.returnType
                                             break
                                         }
                                     }
@@ -569,7 +571,37 @@ val extendedMessageActionsPatch = bytecodePatch(
             val ncJavaName = notifCenterType?.removePrefix("L")?.removeSuffix(";")?.replace('/', '.') ?: ""
             val mdlField = messagesDidLoadFieldName ?: ""
             val drnFlag = if (didReceiveHooked) 1 else 0
-            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod|$hdrField|$hdrAddMethod|$scrMethod|$hdrHooks|$rmMethod|$ncJavaName|$mdlField|$drnFlag"
+            var subItemSetTextMethod = ""
+            var subItemSetIconMethod = ""
+            val subWrapType = subItemWrapperType
+            if (subWrapType != null && subWrapType.startsWith("L")) {
+                classDefForEach { cls ->
+                    if (cls.type != subWrapType) return@classDefForEach
+                    for (m in cls.methods) {
+                        if (subItemSetTextMethod.isEmpty() &&
+                            m.parameters.size == 1 &&
+                            m.parameters[0].type == "Ljava/lang/CharSequence;" &&
+                            m.returnType == "V"
+                        ) {
+                            subItemSetTextMethod = m.name
+                        } else if (subItemSetIconMethod.isEmpty() &&
+                            m.parameters.size == 1 &&
+                            m.parameters[0].type == "I" &&
+                            m.returnType == "V"
+                        ) {
+                            val callsSetIcon = m.implementation?.instructions?.any { insn ->
+                                val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                mref != null && mref.name == "setIcon" &&
+                                    mref.parameterTypes.size == 1 && mref.parameterTypes[0] == "I"
+                            } == true
+                            if (callsSetIcon) {
+                                subItemSetIconMethod = m.name
+                            }
+                        }
+                    }
+                }
+            }
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod|$hdrField|$hdrAddMethod|$scrMethod|$hdrHooks|$rmMethod|$ncJavaName|$mdlField|$drnFlag|$subItemSetTextMethod|$subItemSetIconMethod"
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
