@@ -93,6 +93,8 @@ public final class VortexGramPrefs {
     public static final String KEY_MSG_MENU_REPLY_PM = "vg_msg_menu_reply_pm";
     public static final String KEY_MSG_MENU_BOOKMARKS = "vg_msg_menu_bookmarks";
     public static final String KEY_MSG_MENU_HIDE_FOR_ME = "vg_msg_menu_hide_for_me";
+    public static final String KEY_STICKER_SIZE = "vg_sticker_size";
+    public static final String KEY_HIDE_TIME_ON_STICKERS = "vg_hide_time_on_stickers";
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
@@ -130,6 +132,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_MESSAGE_MENU_STAGE1 = "feat_msg_menu_stage1_058";
     public static final String FEATURE_MESSAGE_MENU_STAGE2 = "feat_msg_menu_stage2_059";
     public static final String FEATURE_MESSAGE_MENU_STAGE3 = "feat_msg_menu_stage3_060";
+    public static final String FEATURE_STICKERS_STAGE4 = "feat_stickers_stage4_061";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -167,7 +170,8 @@ public final class VortexGramPrefs {
         FEATURE_COLLAPSE_LONG_POSTS,
         FEATURE_MESSAGE_MENU_STAGE1,
         FEATURE_MESSAGE_MENU_STAGE2,
-        FEATURE_MESSAGE_MENU_STAGE3
+        FEATURE_MESSAGE_MENU_STAGE3,
+        FEATURE_STICKERS_STAGE4
     };
 
     private static volatile Context appContext;
@@ -839,6 +843,34 @@ public final class VortexGramPrefs {
         int clamped = Math.max(5, Math.min(30, lines));
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putInt(KEY_COLLAPSE_LONG_POSTS_LINES, clamped).apply();
+    }
+
+    public static int getStickerSize(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int raw = p != null ? p.getInt(KEY_STICKER_SIZE, 100) : 100;
+        int clamped = Math.max(50, Math.min(150, Math.round(raw / 5.0f) * 5));
+        VortexGramHooks.setCachedStickerSize(clamped);
+        return clamped;
+    }
+
+    public static void setStickerSize(Context ctx, int percent) {
+        int clamped = Math.max(50, Math.min(150, Math.round(percent / 5.0f) * 5));
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_STICKER_SIZE, clamped).apply();
+        VortexGramHooks.setCachedStickerSize(clamped);
+    }
+
+    public static boolean isHideTimeOnStickersEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        boolean v = p != null && p.getBoolean(KEY_HIDE_TIME_ON_STICKERS, false);
+        VortexGramHooks.setCachedHideTimeOnStickers(v);
+        return v;
+    }
+
+    public static void setHideTimeOnStickersEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_TIME_ON_STICKERS, enabled).apply();
+        VortexGramHooks.setCachedHideTimeOnStickers(enabled);
     }
 
     public static boolean isMsgMenuCopyPartEnabled(Context ctx) {

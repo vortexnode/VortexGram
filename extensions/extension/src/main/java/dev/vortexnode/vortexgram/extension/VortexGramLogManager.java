@@ -592,6 +592,8 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuHideForMeEnabled(ctx)
             + " | hidden_msgs=" + VortexGramMessageMenu.getHiddenMessagesCount(ctx)
+            + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
+            + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 

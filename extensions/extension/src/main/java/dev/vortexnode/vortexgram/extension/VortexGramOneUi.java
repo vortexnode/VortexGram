@@ -770,6 +770,19 @@ public final class VortexGramOneUi {
         Context ctx, String title, int min, int max, int current, String unitSuffix,
         boolean isNew, OneUiSlider.OnValueChangeListener listener
     ) {
+        return createSliderRow(ctx, title, min, max, 1, current, unitSuffix, isNew, listener);
+    }
+
+    public static LinearLayout createSliderRow(
+        Context ctx, String title, int min, int max, int step, int current, String unitSuffix,
+        boolean isNew, OneUiSlider.OnValueChangeListener listener
+    ) {
+        final int safeStep = Math.max(1, step);
+        final int steps = Math.max(1, (max - min) / safeStep);
+        final int clamped = Math.max(min, Math.min(max, current));
+        final int currentIdx = Math.max(0, Math.min(steps, Math.round((clamped - min) / (float) safeStep)));
+        final int displayVal = min + currentIdx * safeStep;
+        final boolean tightUnit = "%".equals(unitSuffix);
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(dp(ctx, 20), dp(ctx, 15), dp(ctx, 20), dp(ctx, 12));
@@ -794,7 +807,7 @@ public final class VortexGramOneUi {
         }
 
         final TextView tvVal = new TextView(ctx);
-        tvVal.setText(current + " " + unitSuffix);
+        tvVal.setText(tightUnit ? (displayVal + unitSuffix) : (displayVal + " " + unitSuffix));
         tvVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         tvVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvVal.setTextColor(getAccentColor(ctx));
@@ -803,15 +816,16 @@ public final class VortexGramOneUi {
         top.addView(tvVal);
         wrap.addView(top);
 
-        OneUiSlider slider = new OneUiSlider(ctx, min, max, current);
+        OneUiSlider slider = new OneUiSlider(ctx, 0, steps, currentIdx);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
         sLp.setMargins(0, dp(ctx, 8), 0, 0);
         slider.setLayoutParams(sLp);
-        slider.setOnValueChangeListener(value -> {
-            tvVal.setText(value + " " + unitSuffix);
-            if (listener != null) listener.onChanged(value);
+        slider.setOnValueChangeListener(idx -> {
+            int val = min + idx * safeStep;
+            tvVal.setText(tightUnit ? (val + unitSuffix) : (val + " " + unitSuffix));
+            if (listener != null) listener.onChanged(val);
         });
         wrap.addView(slider);
         return wrap;

@@ -3403,6 +3403,128 @@ val vortexGramCorePatch = bytecodePatch(
                 messagesGroupField,
             ).joinToString("|")
 
+            // 5. Stage 4: Stickers size slider (50%-150%, step 5%) + Hide time on stickers
+            var stickerSizeHooks = 0
+            val setMessageContentM = mutCell.methods
+                .filter { m ->
+                    m.parameters.size == 6 &&
+                        m.parameters[0].type == msgObjType &&
+                        m.parameters[2].type == "Z" &&
+                        m.parameters[3].type == "Z" &&
+                        m.parameters[4].type == "Z" &&
+                        m.parameters[5].type == "Z" &&
+                        m.returnType == "V"
+                }
+                .maxByOrNull { it.implementation?.instructions?.count() ?: 0 }
+            if (setMessageContentM != null) {
+                val insns = setMessageContentM.implementation?.instructions?.toList().orEmpty()
+                val scaleIndices = mutableListOf<Int>()
+                for (i in insns.indices) {
+                    val mref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (mref.definingClass != cellDef.type || mref.name != "getParentWidth" || mref.returnType != "I") continue
+                    var hasPointY = false
+                    var hasMathMin = false
+                    var hasHalfFloat = false
+                    var mulIdx = -1
+                    val limit = minOf(insns.size - 1, i + 24)
+                    for (k in (i + 1)..limit) {
+                        val ins = insns[k]
+                        val fref = (ins as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fref != null && fref.definingClass == "Landroid/graphics/Point;" && fref.name == "y") {
+                            hasPointY = true
+                        }
+                        val kmref = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                        if (hasPointY && kmref != null && kmref.definingClass == "Ljava/lang/Math;" && kmref.name == "min" && kmref.returnType == "I") {
+                            hasMathMin = true
+                        }
+                        if (hasMathMin && ins.opcode == Opcode.CONST_HIGH16 && (ins as? NarrowLiteralInstruction)?.narrowLiteral == 0x3f000000) {
+                            hasHalfFloat = true
+                        }
+                        if (hasHalfFloat && (ins.opcode == Opcode.MUL_FLOAT_2ADDR || ins.opcode == Opcode.MUL_FLOAT)) {
+                            mulIdx = k
+                        }
+                        if (mulIdx >= 0 && k <= mulIdx + 3 && ins.opcode == Opcode.FLOAT_TO_INT) {
+                            scaleIndices.add(k)
+                            break
+                        }
+                    }
+                }
+                for (idx in scaleIndices.distinct().sortedDescending()) {
+                    val reg = (insns[idx] as OneRegisterInstruction).registerA
+                    setMessageContentM.addInstructions(
+                        idx + 1,
+                        """
+                        invoke-static/range {v$reg .. v$reg}, $HOOKS_CLASS->scaleStickerSize(I)I
+                        move-result v$reg
+                        """.trimIndent(),
+                    )
+                    stickerSizeHooks++
+                }
+            }
+
+            var stickerTimeStatus = "none"
+            val drawTimeM = mutCell.methods.firstOrNull { m ->
+                m.parameters.size == 7 &&
+                    m.parameters[0].type == "Landroid/graphics/Canvas;" &&
+                    m.parameters[1].type == "F" &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "F" &&
+                    m.parameters[4].type == "Landroid/text/StaticLayout;" &&
+                    m.parameters[5].type == "F" &&
+                    m.parameters[6].type == "Z" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "paintChatTimeBackground"
+                    } == true
+            }
+            if (drawTimeM != null) {
+                val dtInsns = drawTimeM.implementation?.instructions?.toList().orEmpty()
+                val msgObjField = dtInsns.firstNotNullOfOrNull { insn ->
+                    if (insn.opcode == Opcode.IGET_OBJECT) {
+                        val fref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fref != null && fref.definingClass == cellDef.type && fref.type == msgObjType) fref.name else null
+                    } else null
+                }
+                val shouldDrawBgName = dtInsns.firstNotNullOfOrNull { insn ->
+                    if (insn.opcode == Opcode.INVOKE_VIRTUAL || insn.opcode == Opcode.INVOKE_VIRTUAL_RANGE) {
+                        val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        if (mref != null && mref.definingClass == cellDef.type && mref.parameterTypes.isEmpty() && mref.returnType == "Z") mref.name else null
+                    } else null
+                }
+                val isStickerName = if (shouldDrawBgName != null) {
+                    cellDef.methods.firstOrNull {
+                        it.name == shouldDrawBgName && it.parameters.isEmpty() && it.returnType == "Z"
+                    }?.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                        if (insn.opcode == Opcode.INVOKE_VIRTUAL || insn.opcode == Opcode.INVOKE_VIRTUAL_RANGE) {
+                            val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            if (mref != null && mref.definingClass == msgObjType && mref.parameterTypes.isEmpty() && mref.returnType == "Z") mref.name else null
+                        } else null
+                    }
+                } else null
+
+                if (msgObjField != null && isStickerName != null) {
+                    drawTimeM.addInstructions(
+                        0,
+                        """
+                        invoke-static {}, $HOOKS_CLASS->isHideTimeOnStickersEnabled()Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_sticker_time
+                        move-object/from16 v0, p0
+                        iget-object v0, v0, ${cellDef.type}->$msgObjField:$msgObjType
+                        if-eqz v0, :vg_keep_sticker_time
+                        invoke-virtual {v0}, $msgObjType->$isStickerName()Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_sticker_time
+                        return-void
+                        :vg_keep_sticker_time
+                        """.trimIndent(),
+                    )
+                    stickerTimeStatus = "${drawTimeM.name}/$msgObjField/$isStickerName"
+                }
+            }
+
+            val stickersBridgeStatus = "size=$stickerSizeHooks,time=$stickerTimeStatus"
+
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
@@ -3410,6 +3532,8 @@ val vortexGramCorePatch = bytecodePatch(
                 """
                 const-string v0, "$packedLpBridge"
                 invoke-static {v0}, $LONG_POSTS_CLASS->registerBridge(Ljava/lang/String;)V
+                const-string v0, "$stickersBridgeStatus"
+                invoke-static {v0}, $HOOKS_CLASS->registerStickersBridge(Ljava/lang/String;)V
                 """.trimIndent(),
             )
         }

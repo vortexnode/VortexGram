@@ -602,6 +602,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE3)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STICKERS_STAGE4)
                 || (VortexGramHooks.isExtendedMessageActionsPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1)),
             v -> showPage(PAGE_CHATS, true, false)
         ));
@@ -1011,6 +1012,32 @@ public class VortexGramSettingsActivity extends Activity {
             scSub,
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SEND_CONFIRM),
             v -> showPage(PAGE_SEND_CONFIRM, true, false)
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        boolean isStickersNew = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STICKERS_STAGE4);
+        card.addView(VortexGramOneUi.createSliderRow(
+            this,
+            VortexGramLocales.t(this, "sticker_size"),
+            50, 150, 5,
+            VortexGramPrefs.getStickerSize(this),
+            "%",
+            isStickersNew,
+            val -> {
+                VortexGramPrefs.setStickerSize(this, val);
+                VortexGramLogManager.i(this, "sticker_size=" + val + "%");
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_time_on_stickers"),
+            VortexGramLocales.t(this, "hide_time_on_stickers_sub"),
+            VortexGramPrefs.isHideTimeOnStickersEnabled(this),
+            isStickersNew,
+            checked -> {
+                VortexGramPrefs.setHideTimeOnStickersEnabled(this, checked);
+                VortexGramLogManager.i(this, "hide_time_on_stickers=" + checked);
+            }
         ));
         body.addView(card);
         return wrapScroll(body);
@@ -1998,6 +2025,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_photo"), "confirm photo image picture send подтверждение фото картинка" },
             { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts"), "collapse long posts read more show more fold lines сворачивать длинные посты показать полностью свернуть строки" },
             { PAGE_CHATS, VortexGramLocales.t(this, "collapse_long_posts_lines"), "collapse long posts threshold lines count порог строк сворачивание длинные посты" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "sticker_size"), "sticker size scale percent slider стикер размер масштаб ползунок проценты" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_time_on_stickers"), "hide time stickers date checkmarks views скрыть время стикеры дата галочки просмотры" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },

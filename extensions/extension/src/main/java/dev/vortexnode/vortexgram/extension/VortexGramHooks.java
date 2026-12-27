@@ -3140,6 +3140,53 @@ public final class VortexGramHooks {
         }
     }
 
+    private static volatile int sCachedStickerSize = -1;
+    private static volatile int sCachedHideTimeOnStickers = -1;
+    private static volatile String sStickersBridgeStatus = "none";
+
+    public static void registerStickersBridge(String status) {
+        sStickersBridgeStatus = status != null ? status : "none";
+    }
+
+    public static String getStickersBridgeStatus() {
+        return sStickersBridgeStatus;
+    }
+
+    public static void setCachedStickerSize(int percent) {
+        sCachedStickerSize = Math.max(50, Math.min(150, percent));
+    }
+
+    public static void setCachedHideTimeOnStickers(boolean enabled) {
+        sCachedHideTimeOnStickers = enabled ? 1 : 0;
+    }
+
+    public static int scaleStickerSize(int baseSize) {
+        if (baseSize <= 0) return baseSize;
+        try {
+            int pct = sCachedStickerSize;
+            if (pct < 0) {
+                Context ctx = VortexGramPrefs.getAppContext();
+                pct = ctx != null ? VortexGramPrefs.getStickerSize(ctx) : 100;
+            }
+            if (pct == 100) return baseSize;
+            int scaled = Math.round(baseSize * (pct / 100.0f));
+            return Math.max(1, scaled);
+        } catch (Throwable ignored) {
+            return baseSize;
+        }
+    }
+
+    public static boolean isHideTimeOnStickersEnabled() {
+        try {
+            int cached = sCachedHideTimeOnStickers;
+            if (cached >= 0) return cached == 1;
+            Context ctx = VortexGramPrefs.getAppContext();
+            return ctx != null && VortexGramPrefs.isHideTimeOnStickersEnabled(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean filterAskAboutContacts(boolean orig) {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
