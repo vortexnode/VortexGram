@@ -595,12 +595,13 @@ public final class VortexGramLogManager {
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()
-            + " | qol1(paste/links/cam/dc/pinBack)="
+            + " | qol1(paste/links/cam/dc/pinBack/floatDate)="
             + VortexGramPrefs.isNormalPaste(ctx) + "/"
             + VortexGramPrefs.isOpenLinksNoConfirm(ctx) + "/"
             + VortexGramPrefs.isHideCameraTile(ctx) + "/"
             + VortexGramPrefs.isShowDcInProfile(ctx) + "/"
-            + VortexGramPrefs.isBackAfterPinnedJump(ctx)
+            + VortexGramPrefs.isBackAfterPinnedJump(ctx) + "/"
+            + VortexGramPrefs.isFloatingDateFull(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 

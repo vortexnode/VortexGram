@@ -100,6 +100,8 @@ public final class VortexGramMessageMenu {
     private static final int ICON_CUSTOM_BOOKMARK_ADD = 0x7005;
     private static final int ICON_CUSTOM_BOOKMARK_REMOVE = 0x7006;
     private static final int ICON_CUSTOM_HIDE_FOR_ME = 0x7007;
+    private static final int ICON_CUSTOM_PIN = 0x7008;
+    private static final int ICON_CUSTOM_UNPIN = 0x7009;
 
     private static final String BOOKMARKS_FILE_NAME = "vortexgram_bookmarks.json";
     private static final String HIDDEN_MESSAGES_FILE_NAME = "vortexgram_hidden_messages.json";
@@ -202,7 +204,7 @@ public final class VortexGramMessageMenu {
      * Returns an original 24dp Telegram-style vector Drawable for our sentinel icon IDs.
      */
     public static Drawable resolveCustomIcon(Object target, int iconResId) {
-        if (iconResId < ICON_CUSTOM_COPY_PART || iconResId > ICON_CUSTOM_HIDE_FOR_ME) {
+        if (iconResId < ICON_CUSTOM_COPY_PART || iconResId > ICON_CUSTOM_UNPIN) {
             return null;
         }
         Context ctx = (target instanceof View) ? ((View) target).getContext() : VortexGramPrefs.getAppContext();
@@ -339,6 +341,28 @@ public final class VortexGramMessageMenu {
 
                     canvas.drawCircle(12.0f, 12.0f, 2.7f, strokePaint);
                     canvas.drawLine(4.0f, 4.0f, 20.0f, 20.0f, strokePaint);
+                } else if (which == ICON_CUSTOM_PIN || which == ICON_CUSTOM_UNPIN) {
+                    // Clean Telegram-style 24dp outline diagonal pushpin (plus diagonal slash for unpin/hide)
+                    Path pinHead = new Path();
+                    pinHead.moveTo(14.0f, 4.0f);
+                    pinHead.lineTo(20.0f, 10.0f);
+                    canvas.drawPath(pinHead, strokePaint);
+
+                    Path pinBody = new Path();
+                    pinBody.moveTo(15.0f, 5.0f);
+                    pinBody.lineTo(11.6f, 8.8f);
+                    pinBody.quadTo(9.4f, 8.4f, 7.6f, 9.8f);
+                    pinBody.lineTo(14.2f, 16.4f);
+                    pinBody.quadTo(15.6f, 14.6f, 15.2f, 12.4f);
+                    pinBody.lineTo(19.0f, 9.0f);
+                    canvas.drawPath(pinBody, strokePaint);
+
+                    // Needle pointing bottom-left
+                    canvas.drawLine(10.9f, 13.1f, 4.5f, 19.5f, strokePaint);
+
+                    if (which == ICON_CUSTOM_UNPIN) {
+                        canvas.drawLine(4.0f, 4.0f, 20.0f, 20.0f, strokePaint);
+                    }
                 } else {
                     // Bookmark ribbon (outlined for Add, filled for Remove)
                     Path ribbon = new Path();
@@ -2667,14 +2691,15 @@ public final class VortexGramMessageMenu {
                 addSub.invoke(headerItem, OPTION_HEADER_BOOKMARKS, iconRes, label);
                 VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog=" + dialogId);
             }
-            if (dialogId != 0) {
+            if (dialogId != 0 && VortexGramPrefs.isHidePinnedMessages(ctx)) {
                 boolean isGroupOrChannel = resolveCurrentChat(chatActivity) != null;
                 boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
-                int pinIcon = resolveDrawableId(ctx, "msg_pin", 0);
+                int pinIcon = hidden ? ICON_CUSTOM_PIN : ICON_CUSTOM_UNPIN;
                 String pinLabel = VortexGramLocales.t(
                     ctx, hidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
-                Object subItem = addSub.invoke(headerItem, OPTION_HEADER_TOGGLE_PINNED, pinIcon, pinLabel);
+                Object subItem = addSub.invoke(headerItem, OPTION_HEADER_TOGGLE_PINNED, 0, pinLabel);
                 if (subItem != null) {
+                    applySubItemTextAndIcon(subItem, pinLabel, pinIcon);
                     synchronized (sPinnedToggleSubItems) {
                         sPinnedToggleSubItems.put(chatActivity, subItem);
                     }
@@ -2688,8 +2713,41 @@ public final class VortexGramMessageMenu {
     /**
      * Hooked at index 0 of ChatActivity's ActionBarMenuOnItemClick.onItemClick(I)V.
      */
+    private static void applySubItemTextAndIcon(Object subItem, String label, int customIconId) {
+        if (subItem == null) return;
+        Drawable icon = resolveCustomIcon(subItem, customIconId);
+        try {
+            Class<?> c = subItem.getClass();
+            while (c != null && c != Object.class) {
+                for (Method m : c.getDeclaredMethods()) {
+                    Class<?>[] p = m.getParameterTypes();
+                    if (p.length == 3
+                        && p[0] == CharSequence.class
+                        && p[1] == int.class
+                        && p[2] == Drawable.class) {
+                        m.setAccessible(true);
+                        m.invoke(subItem, label, 0, icon);
+                        return;
+                    }
+                }
+                c = c.getSuperclass();
+            }
+            Method setText = subItem.getClass().getMethod("setText", CharSequence.class);
+            setText.invoke(subItem, label);
+        } catch (Throwable ignored) {}
+    }
+
     public static boolean onHeaderMenuItemClick(Object menuClickListener, int itemId) {
         if (menuClickListener == null) return false;
+        if (itemId == -1) {
+            try {
+                Object chatActivity = extractChatActivityFromListener(menuClickListener);
+                if (chatActivity != null && VortexGramInputTools.handleChatBackPressed(chatActivity, true)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {}
+            return false;
+        }
         if (itemId == OPTION_HEADER_TOGGLE_PINNED) {
             try {
                 Object chatActivity = extractChatActivityFromListener(menuClickListener);
@@ -2708,6 +2766,7 @@ public final class VortexGramMessageMenu {
                     : (nextHidden ? VortexGramPrefs.PINNED_OVERRIDE_HIDE : VortexGramPrefs.PINNED_OVERRIDE_SHOW);
                 VortexGramPrefs.setPinnedOverride(ctx, dialogId, newState);
                 VortexGramInputTools.refreshPinnedMessageView(chatActivity);
+                int nextIcon = nextHidden ? ICON_CUSTOM_PIN : ICON_CUSTOM_UNPIN;
                 String nextLabel = VortexGramLocales.t(
                     ctx, nextHidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
                 Object subItem;
@@ -2715,10 +2774,7 @@ public final class VortexGramMessageMenu {
                     subItem = sPinnedToggleSubItems.get(chatActivity);
                 }
                 if (subItem != null) {
-                    try {
-                        Method setText = subItem.getClass().getMethod("setText", CharSequence.class);
-                        setText.invoke(subItem, nextLabel);
-                    } catch (Throwable ignored) {}
+                    applySubItemTextAndIcon(subItem, nextLabel, nextIcon);
                 }
                 VortexGramLogManager.d(ctx, "PinnedToggle: dialog=" + dialogId + " hidden=" + nextHidden);
             } catch (Throwable t) {

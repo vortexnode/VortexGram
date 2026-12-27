@@ -3311,6 +3311,7 @@ val vortexGramCorePatch = bytecodePatch(
         }
 
         // 40. Chats: Collapse long posts (text + media captions) with gradient fade & Show more / Collapse
+        var chatMessageCellClassName = ""
         run {
             var ccDef: com.android.tools.smali.dexlib2.iface.ClassDef? = null
             classDefForEach { cls ->
@@ -3320,6 +3321,7 @@ val vortexGramCorePatch = bytecodePatch(
                 if (hasGetMsg && hasGetCap) ccDef = cls
             }
             val cellDef = ccDef ?: return@run
+            chatMessageCellClassName = cellDef.type.removePrefix("L").removeSuffix(";").replace('/', '.')
             val msgObjType = cellDef.methods.firstOrNull {
                 it.name == "getMessageObject" && it.parameters.isEmpty()
             }?.returnType ?: return@run
@@ -3944,18 +3946,35 @@ val vortexGramCorePatch = bytecodePatch(
                 if (hookScrollTarget != null && scrollWrapperM != null && backM != null) {
                     val backInsns = backM.implementation?.instructions?.toList()
                     var insertIdx = -1
-                    if (backInsns != null && backInsns.size >= 4) {
+                    var condReg = -1
+                    if (backInsns != null && backInsns.size >= 8) {
+                        var q3IfIdx = -1
                         for (k in backInsns.size - 2 downTo 1) {
                             if (backInsns[k].opcode == Opcode.IF_EQZ && backInsns[k + 1].opcode == Opcode.IGET_OBJECT) {
                                 val fRef = (backInsns[k + 1] as? ReferenceInstruction)?.reference as? FieldReference
                                 if (fRef != null && fRef.definingClass == chatActivityPinnedType) {
-                                    insertIdx = k
+                                    q3IfIdx = k
                                     break
                                 }
                             }
                         }
+                        if (q3IfIdx > 1) {
+                            val minK = maxOf(1, q3IfIdx - 12)
+                            for (k in q3IfIdx - 1 downTo minK) {
+                                if (backInsns[k].opcode == Opcode.IF_EQZ &&
+                                    backInsns[k - 1].opcode == Opcode.IGET_BOOLEAN
+                                ) {
+                                    val r = (backInsns[k] as OneRegisterInstruction).registerA
+                                    if (r < 16) {
+                                        insertIdx = k
+                                        condReg = r
+                                        break
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (insertIdx >= 0) {
+                    if (insertIdx >= 0 && condReg >= 0) {
                         hookScrollTarget.addInstructions(
                             0,
                             """
@@ -3965,12 +3984,16 @@ val vortexGramCorePatch = bytecodePatch(
                         backM.addInstructions(
                             insertIdx,
                             """
+                            if-nez v$condReg, :vg_continue_back
                             invoke-static/range {p0 .. p1}, $INPUT_TOOLS_CLASS->handleChatBackPressed(Ljava/lang/Object;Z)Z
-                            move-result v0
-                            if-eqz v0, :vg_continue_back
-                            const/4 v0, 0x0
-                            return v0
+                            move-result v$condReg
+                            if-eqz v$condReg, :vg_zero_and_continue
+                            const/4 v$condReg, 0x0
+                            return v$condReg
+                            :vg_zero_and_continue
+                            const/4 v$condReg, 0x0
                             :vg_continue_back
+                            nop
                             """.trimIndent(),
                         )
                         chatScrollMethodName = scrollWrapperM.name
@@ -4082,7 +4105,7 @@ val vortexGramCorePatch = bytecodePatch(
             }
 
             val qolBridgeStatus = "paste=$pasteHookStatus,url=$urlHookStatus,cam=$camTileHookStatus,pinBack=$pinBackHookStatus,floatDate=$floatDateHookStatus"
-            val pinnedBridgeExtra = "${updatePinnedMethodName ?: ""}|${currentChatFieldName ?: ""}"
+            val pinnedBridgeExtra = "${updatePinnedMethodName ?: ""}|${currentChatFieldName ?: ""}|$chatMessageCellClassName"
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"

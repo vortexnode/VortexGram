@@ -36,8 +36,11 @@ public final class VortexGramInputTools {
     private static volatile String chatScrollMethodName;
     private static volatile String updatePinnedMethodName;
     private static volatile String currentChatFieldName;
+    private static volatile String chatMessageCellClassName;
+    private static volatile boolean loggedFloatingDateFull;
 
     private static volatile Field fragmentViewField;
+    private static final WeakHashMap<Class<?>, Boolean> messageCellClassCache = new WeakHashMap<>();
     private static volatile Method cellGetMsgObjMethod;
     private static volatile Field msgObjOwnerField;
     private static volatile Field tlMsgIdField;
@@ -62,6 +65,7 @@ public final class VortexGramInputTools {
         if (parts.length >= 2 && !parts[1].isEmpty()) chatScrollMethodName = parts[1];
         if (parts.length >= 3 && !parts[2].isEmpty()) updatePinnedMethodName = parts[2];
         if (parts.length >= 4 && !parts[3].isEmpty()) currentChatFieldName = parts[3];
+        if (parts.length >= 5 && !parts[4].isEmpty()) chatMessageCellClassName = parts[4];
     }
 
     public static String getQolBridgeStatus() {
@@ -217,6 +221,10 @@ public final class VortexGramInputTools {
                     cachedFloatFormat = new SimpleDateFormat(pattern, loc);
                     cachedFloatLocale = loc;
                     cachedFloat24h = is24h;
+                    if (!loggedFloatingDateFull && ctx != null) {
+                        loggedFloatingDateFull = true;
+                        VortexGramLogManager.i(ctx, "Floating date full hook active (pattern=" + pattern + ")");
+                    }
                 }
                 return cachedFloatFormat.format(new Date(dateSeconds * 1000L));
             }
@@ -230,12 +238,13 @@ public final class VortexGramInputTools {
      * Per-chat override (from 3-dots menu) takes precedence over the global toggle.
      */
     public static boolean shouldHidePinnedForDialog(Context ctx, long dialogId, boolean isGroupOrChannel) {
+        if (!VortexGramHooks.shouldHidePinnedMessages()) return false;
         if (ctx != null && dialogId != 0) {
             int override = VortexGramPrefs.getPinnedOverride(ctx, dialogId);
             if (override == VortexGramPrefs.PINNED_OVERRIDE_HIDE) return true;
             if (override == VortexGramPrefs.PINNED_OVERRIDE_SHOW) return false;
         }
-        return isGroupOrChannel && VortexGramHooks.shouldHidePinnedMessages();
+        return isGroupOrChannel;
     }
 
     /**
@@ -424,8 +433,7 @@ public final class VortexGramInputTools {
             for (int i = 0; i < count; i++) {
                 View child = vg.getChildAt(i);
                 if (child == null || child.getVisibility() != View.VISIBLE) continue;
-                String cn = child.getClass().getName();
-                if ("org.telegram.ui.Cells.ChatMessageCell".equals(cn)) {
+                if (isChatMessageCell(child)) {
                     int b = child.getBottom();
                     if (parentH > 0 && child.getTop() < parentH && b > bestBottom) {
                         bestBottom = b;
@@ -438,6 +446,31 @@ public final class VortexGramInputTools {
             if (bestCell != null) return bestCell;
         }
         return null;
+    }
+
+    private static boolean isChatMessageCell(View v) {
+        if (v == null) return false;
+        Class<?> cls = v.getClass();
+        String cn = cls.getName();
+        String expected = chatMessageCellClassName;
+        if (expected != null && !expected.isEmpty()) {
+            return expected.equals(cn);
+        }
+        if ("org.telegram.ui.Cells.ChatMessageCell".equals(cn)) return true;
+        synchronized (messageCellClassCache) {
+            Boolean cached = messageCellClassCache.get(cls);
+            if (cached != null) return cached;
+        }
+        boolean match = false;
+        try {
+            cls.getMethod("getMessageObject");
+            cls.getMethod("getCaptionLayout");
+            match = true;
+        } catch (Throwable ignored) {}
+        synchronized (messageCellClassCache) {
+            messageCellClassCache.put(cls, match);
+        }
+        return match;
     }
 
     private static int extractMessageIdFromCell(View cell) {
