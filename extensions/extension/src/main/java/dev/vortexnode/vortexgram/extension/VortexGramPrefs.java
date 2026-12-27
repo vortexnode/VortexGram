@@ -9,6 +9,8 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.Map;
+import java.util.Collections;
 
 public final class VortexGramPrefs {
     private static final String PREFS_NAME = "vortexgram_prefs";
@@ -133,6 +135,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_MESSAGE_MENU_STAGE2 = "feat_msg_menu_stage2_059";
     public static final String FEATURE_MESSAGE_MENU_STAGE3 = "feat_msg_menu_stage3_060";
     public static final String FEATURE_STICKERS_STAGE4 = "feat_stickers_stage4_061";
+    public static final String FEATURE_MENU_BACKUP_062 = "feat_menu_backup_062";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -171,7 +174,8 @@ public final class VortexGramPrefs {
         FEATURE_MESSAGE_MENU_STAGE1,
         FEATURE_MESSAGE_MENU_STAGE2,
         FEATURE_MESSAGE_MENU_STAGE3,
-        FEATURE_STICKERS_STAGE4
+        FEATURE_STICKERS_STAGE4,
+        FEATURE_MENU_BACKUP_062
     };
 
     private static volatile Context appContext;
@@ -974,5 +978,50 @@ public final class VortexGramPrefs {
         if (isMsgMenuBookmarksEnabled(ctx)) c++;
         if (isMsgMenuHideForMeEnabled(ctx)) c++;
         return c;
+    }
+
+    public static Map<String, ?> getAllPrefsMap(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        if (p == null) return Collections.emptyMap();
+        return p.getAll();
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void applyBackupMap(Context ctx, Map<String, Object> entries) {
+        SharedPreferences p = prefs(ctx);
+        if (p == null || entries == null) return;
+        SharedPreferences.Editor ed = p.edit();
+        Map<String, ?> existing = p.getAll();
+        for (String oldKey : existing.keySet()) {
+            if (oldKey != null && !VortexGramBackup.isTransientPrefKey(oldKey)) {
+                ed.remove(oldKey);
+            }
+        }
+        for (Map.Entry<String, Object> e : entries.entrySet()) {
+            String key = e.getKey();
+            Object val = e.getValue();
+            if (key == null || val == null || VortexGramBackup.isTransientPrefKey(key)) continue;
+            if (val instanceof Boolean) {
+                ed.putBoolean(key, ((Boolean) val).booleanValue());
+            } else if (val instanceof Integer) {
+                ed.putInt(key, ((Integer) val).intValue());
+            } else if (val instanceof Long) {
+                ed.putLong(key, ((Long) val).longValue());
+            } else if (val instanceof Float) {
+                ed.putFloat(key, ((Float) val).floatValue());
+            } else if (val instanceof String) {
+                ed.putString(key, (String) val);
+            } else if (val instanceof Set<?>) {
+                ed.putStringSet(key, (Set<String>) val);
+            }
+        }
+        ed.commit();
+        syncVolatileCaches(ctx);
+    }
+
+    public static void syncVolatileCaches(Context ctx) {
+        VortexGramHooks.setCachedDisablePullToArchive(isDisablePullToArchive(ctx));
+        VortexGramHooks.setCachedStickerSize(getStickerSize(ctx));
+        VortexGramHooks.setCachedHideTimeOnStickers(isHideTimeOnStickersEnabled(ctx));
     }
 }

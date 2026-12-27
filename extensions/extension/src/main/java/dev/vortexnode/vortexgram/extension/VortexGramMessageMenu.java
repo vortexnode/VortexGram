@@ -3713,6 +3713,14 @@ public final class VortexGramMessageMenu {
         return false;
     }
 
+    public static void invalidateHiddenCache() {
+        synchronized (HIDDEN_LOCK) {
+            sHiddenLoaded = false;
+            sHiddenMap.clear();
+            sHiddenTotalCount = 0;
+        }
+    }
+
     private static void ensureHiddenLoaded(Context ctx) {
         synchronized (HIDDEN_LOCK) {
             if (sHiddenLoaded) return;

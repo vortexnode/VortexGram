@@ -42,6 +42,7 @@ public final class VortexGramOneUi {
     public static final int ICON_ABOUT = 5;
     public static final int ICON_CHATS = 6;
     public static final int ICON_MEDIA = 7;
+    public static final int ICON_CHAT_LIST = 8;
 
     private VortexGramOneUi() {}
 
@@ -342,6 +343,18 @@ public final class VortexGramOneUi {
                 path.moveTo(w * 0.43f, h * 0.39f);
                 path.lineTo(w * 0.62f, cy);
                 path.lineTo(w * 0.43f, h * 0.61f);
+                path.close();
+                canvas.drawPath(path, fgPaint);
+            } else if (iconType == ICON_CHAT_LIST) {
+                // Clean rounded folder icon for Chat List & Folders
+                fgPaint.setStyle(Paint.Style.STROKE);
+                path.reset();
+                path.moveTo(w * 0.24f, h * 0.34f);
+                path.lineTo(w * 0.44f, h * 0.34f);
+                path.lineTo(w * 0.50f, h * 0.41f);
+                path.lineTo(w * 0.76f, h * 0.41f);
+                path.lineTo(w * 0.76f, h * 0.70f);
+                path.lineTo(w * 0.24f, h * 0.70f);
                 path.close();
                 canvas.drawPath(path, fgPaint);
             } else {
