@@ -23,7 +23,7 @@ private const val MEDIA_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/Vort
 @Suppress("unused")
 val mediaAndAudioEnhancerPatch = bytecodePatch(
     name = "Media & Audio Enhancer",
-    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause on background & lock (separate Video, Video notes, Voice)\n• Default video quality, HD photo default & faster downloads\n• Rear camera for video notes, original filenames & hide camera tile\n• Voice in full music player, disable auto-next & per-chat auto-download",
+    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (separate Video, Video notes, Voice + triggers for minimize & screen lock; skips PiP & music)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default & faster downloads\n• Rear camera for video notes, keep original filenames & hide camera tile in gallery\n• Open voice messages in full music player, disable auto-next voice & per-chat auto-download whitelist",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)

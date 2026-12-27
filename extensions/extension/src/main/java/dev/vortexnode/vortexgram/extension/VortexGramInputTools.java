@@ -255,8 +255,8 @@ public final class VortexGramInputTools {
         if (chatActivity == null) return false;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            boolean isGroupOrChannel = hasCurrentChat(chatActivity);
             long dialogId = VortexGramMessageMenu.resolveDialogId(chatActivity, null);
+            boolean isGroupOrChannel = (dialogId != 0L) ? (dialogId < 0L) : hasCurrentChat(chatActivity);
             return shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
         } catch (Throwable ignored) {
             return false;

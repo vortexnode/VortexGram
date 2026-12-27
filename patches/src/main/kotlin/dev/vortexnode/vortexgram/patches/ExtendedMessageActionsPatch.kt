@@ -20,7 +20,7 @@ private const val MSG_MENU_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexG
 @Suppress("unused")
 val extendedMessageActionsPatch = bytecodePatch(
     name = "Extended Message Actions",
-    description = "Expanded message actions & sharing (toggles start OFF):\n• Context menu: Copy part, Copy photo, Details, Repeat, Reply in PM\n• Local Bookmarks & Hide for Me (local delete)\n• Quick Save & Quick Share buttons on posts\n• Extended Share Menu with folder tabs & live caption editing",
+    description = "Expanded message actions & sharing (toggles start OFF):\n• Message context menu: Copy part, Copy photo, Details (+ raw JSON), Repeat, Reply in PM\n• Local Bookmarks (per-chat & global) & Hide for Me (local delete with restore)\n• Quick Save to Saved Messages & Quick Share buttons on posts\n• Extended Share Menu with folder tabs, quick search & live caption editing\n• Per-chat 3-dots header menu integration (Bookmarks & Hide/Show pinned)",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)

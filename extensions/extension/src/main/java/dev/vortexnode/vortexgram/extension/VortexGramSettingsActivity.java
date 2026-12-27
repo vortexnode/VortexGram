@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.text.Layout;
 import android.text.TextUtils;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -138,13 +139,16 @@ public class VortexGramSettingsActivity extends Activity {
             return insets;
         });
 
-        // Centered header bar with back chevron on the left
-        FrameLayout topBar = new FrameLayout(this);
+        // One UI 8 header bar with back chevron and multi-line wrapping title
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setMinimumHeight(VortexGramOneUi.dp(this, 56));
         topBar.setPadding(
             VortexGramOneUi.dp(this, 8),
             VortexGramOneUi.dp(this, 10),
-            VortexGramOneUi.dp(this, 8),
-            VortexGramOneUi.dp(this, 8)
+            VortexGramOneUi.dp(this, 16),
+            VortexGramOneUi.dp(this, 10)
         );
 
         LinearLayout backWrap = new LinearLayout(this);
@@ -160,24 +164,37 @@ public class VortexGramSettingsActivity extends Activity {
         );
         backWrap.addView(new VortexGramOneUi.VectorChevron(this, true, VortexGramOneUi.textPrimary(this)));
         backWrap.setOnClickListener(v -> navigateBack());
-        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.CENTER_VERTICAL
+        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         );
+        backLp.gravity = Gravity.CENTER_VERTICAL;
         topBar.addView(backWrap, backLp);
 
         headerTitleTv = new TextView(this);
         headerTitleTv.setText(VortexGramLocales.t(this, "title_settings"));
-        headerTitleTv.setGravity(Gravity.CENTER);
+        headerTitleTv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        headerTitleTv.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
         headerTitleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
         headerTitleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         headerTitleTv.setTextColor(VortexGramOneUi.textPrimary(this));
-        headerTitleTv.setSingleLine(true);
-        headerTitleTv.setPadding(VortexGramOneUi.dp(this, 48), 0, VortexGramOneUi.dp(this, 48), 0);
-        FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        headerTitleTv.setSingleLine(false);
+        headerTitleTv.setMaxLines(3);
+        headerTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        headerTitleTv.setLineSpacing(VortexGramOneUi.dpf(this, 2f), 1.0f);
+        if (Build.VERSION.SDK_INT >= 23) {
+            headerTitleTv.setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED);
+            headerTitleTv.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
+        }
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         );
+        titleLp.gravity = Gravity.CENTER_VERTICAL;
+        titleLp.setMarginStart(VortexGramOneUi.dp(this, 4));
+        titleLp.setMarginEnd(VortexGramOneUi.dp(this, 4));
         topBar.addView(headerTitleTv, titleLp);
-        root.addView(topBar);
+        root.addView(topBar, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
 
         // Search bar with visible accent cursor
         searchEt = new EditText(this);
@@ -1588,6 +1605,9 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private String formatAutoPauseSummary() {
+        if (!VortexGramPrefs.isAutoPauseOnBg(this) && !VortexGramPrefs.isAutoPauseOnLock(this)) {
+            return VortexGramLocales.t(this, "autopause_media_off");
+        }
         java.util.ArrayList<String> active = new java.util.ArrayList<>();
         if (VortexGramPrefs.isAutoPauseVideo(this)) active.add(VortexGramLocales.t(this, "autopause_video"));
         if (VortexGramPrefs.isAutoPauseRound(this)) active.add(VortexGramLocales.t(this, "autopause_round"));
@@ -1606,8 +1626,9 @@ public class VortexGramSettingsActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
 
-        LinearLayout card = VortexGramOneUi.createCard(this);
-        card.addView(VortexGramOneUi.createSwitchRow(
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "autopause_grp_what")));
+        LinearLayout whatCard = VortexGramOneUi.createCard(this);
+        whatCard.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "autopause_video"),
             VortexGramLocales.t(this, "autopause_video_sub"),
@@ -1618,8 +1639,8 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "autopause_video=" + checked);
             }
         ));
-        card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createSwitchRow(
+        whatCard.addView(VortexGramOneUi.createDivider(this));
+        whatCard.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "autopause_round"),
             VortexGramLocales.t(this, "autopause_round_sub"),
@@ -1630,8 +1651,8 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "autopause_round=" + checked);
             }
         ));
-        card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createSwitchRow(
+        whatCard.addView(VortexGramOneUi.createDivider(this));
+        whatCard.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "autopause_voice"),
             VortexGramLocales.t(this, "autopause_voice_sub"),
@@ -1642,7 +1663,35 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "autopause_voice=" + checked);
             }
         ));
-        body.addView(card);
+        body.addView(whatCard);
+
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "autopause_grp_when")));
+        LinearLayout whenCard = VortexGramOneUi.createCard(this);
+        whenCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_on_bg"),
+            VortexGramLocales.t(this, "autopause_on_bg_sub"),
+            VortexGramPrefs.isAutoPauseOnBg(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            checked -> {
+                VortexGramPrefs.setAutoPauseOnBg(this, checked);
+                VortexGramLogManager.i(this, "autopause_on_bg=" + checked);
+            }
+        ));
+        whenCard.addView(VortexGramOneUi.createDivider(this));
+        whenCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_on_lock"),
+            VortexGramLocales.t(this, "autopause_on_lock_sub"),
+            VortexGramPrefs.isAutoPauseOnLock(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            checked -> {
+                VortexGramPrefs.setAutoPauseOnLock(this, checked);
+                VortexGramLogManager.i(this, "autopause_on_lock=" + checked);
+            }
+        ));
+        body.addView(whenCard);
+
         TextView noteTv = new TextView(this);
         noteTv.setText(VortexGramLocales.t(this, "autopause_media_note"));
         noteTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
@@ -2442,6 +2491,8 @@ public class VortexGramSettingsActivity extends Activity {
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_video"), "autopause video pip viewer автопауза видео" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_round"), "autopause round video note кружок кружки видеосообщения автопауза" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_voice"), "autopause voice audio голосовые сообщения автопауза" },
+                { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_on_bg"), "autopause minimize background home switch app сворачивание фон выход" },
+                { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_on_lock"), "autopause screen lock off power button блокировка экран выключение" },
             };
             for (final String[] it : mediaEnhItems) {
                 if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {

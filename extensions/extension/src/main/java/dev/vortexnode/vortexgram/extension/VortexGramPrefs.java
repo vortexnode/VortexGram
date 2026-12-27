@@ -108,6 +108,8 @@ public final class VortexGramPrefs {
     public static final String KEY_AUTOPAUSE_VIDEO = "vg_autopause_video";
     public static final String KEY_AUTOPAUSE_ROUND = "vg_autopause_round";
     public static final String KEY_AUTOPAUSE_VOICE = "vg_autopause_voice";
+    public static final String KEY_AUTOPAUSE_ON_BG = "vg_autopause_on_bg";
+    public static final String KEY_AUTOPAUSE_ON_LOCK = "vg_autopause_on_lock";
     public static final int PINNED_OVERRIDE_DEFAULT = 0;
     public static final int PINNED_OVERRIDE_HIDE = 1;
     public static final int PINNED_OVERRIDE_SHOW = 2;
@@ -1191,5 +1193,25 @@ public final class VortexGramPrefs {
     public static void setAutoPauseVoice(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_VOICE, enabled).apply();
+    }
+
+    public static boolean isAutoPauseOnBg(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p == null || p.getBoolean(KEY_AUTOPAUSE_ON_BG, true);
+    }
+
+    public static void setAutoPauseOnBg(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_ON_BG, enabled).apply();
+    }
+
+    public static boolean isAutoPauseOnLock(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p == null || p.getBoolean(KEY_AUTOPAUSE_ON_LOCK, true);
+    }
+
+    public static void setAutoPauseOnLock(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_ON_LOCK, enabled).apply();
     }
 }

@@ -1,9 +1,11 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.Context;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.PowerManager;
 import android.view.KeyEvent;
 
 import java.lang.ref.WeakReference;
@@ -350,10 +352,22 @@ public final class VortexGramMediaTools {
         return false;
     }
 
+    private static boolean isScreenOffOrLocked(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) return true;
+        } catch (Throwable ignored) {}
+        try {
+            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km != null && km.isKeyguardLocked()) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     /**
      * Hooked right after super.onPause() in LaunchActivity.onPause().
-     * Independently pauses fullscreen video, video notes, and/or voice messages
-     * according to user preferences. Skips PiP mode for video and never touches music.
+     * Distinguishes app minimize vs screen lock using PowerManager/KeyguardManager.
      */
     public static void onLaunchActivityPause(Activity activity) {
         if (activity == null) return;
@@ -361,13 +375,35 @@ public final class VortexGramMediaTools {
         if (ctx == null) ctx = VortexGramPrefs.getAppContext();
         if (ctx == null) return;
 
+        boolean onBg = VortexGramPrefs.isAutoPauseOnBg(ctx);
+        boolean onLock = VortexGramPrefs.isAutoPauseOnLock(ctx);
+        if (!onBg && !onLock) return;
+
+        boolean screenLocked = isScreenOffOrLocked(ctx);
+        if (screenLocked ? !onLock : !onBg) return;
+
+        boolean inPip = Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode();
+        pauseEnabledMedia(ctx, activity.getClass().getClassLoader(), inPip, screenLocked ? "lock" : "bg");
+    }
+
+    /**
+     * Called from VortexGramLogManager's ACTION_SCREEN_OFF BroadcastReceiver.
+     * Catches both foreground screen-off (if isInteractive() was still true during onPause)
+     * and locking the screen while Telegram is already running in the background.
+     */
+    public static void onScreenOff(Context ctx) {
+        if (ctx == null) return;
+        if (!VortexGramPrefs.isAutoPauseOnLock(ctx)) return;
+        pauseEnabledMedia(ctx, ctx.getClassLoader(), false, "screen_off");
+    }
+
+    private static void pauseEnabledMedia(Context ctx, ClassLoader cl, boolean inPip, String trigger) {
         boolean pauseVideo = VortexGramPrefs.isAutoPauseVideo(ctx);
         boolean pauseRound = VortexGramPrefs.isAutoPauseRound(ctx);
         boolean pauseVoice = VortexGramPrefs.isAutoPauseVoice(ctx);
         if (!pauseVideo && !pauseRound && !pauseVoice) return;
 
-        boolean inPip = Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode();
-        ensureReflection(activity.getClass().getClassLoader());
+        ensureReflection(cl);
 
         // 1. Pause fullscreen PhotoViewer video (skip PiP)
         if (pauseVideo && !inPip) {
@@ -383,7 +419,7 @@ public final class VortexGramMediaTools {
                                 boolean playing = mVpIsPlaying == null || Boolean.TRUE.equals(mVpIsPlaying.invoke(vp));
                                 if (playing) {
                                     mPvPauseVideo.invoke(pv);
-                                    VortexGramLogManager.i(ctx, "[MediaTools] AutoPause: paused PhotoViewer video");
+                                    VortexGramLogManager.i(ctx, "[MediaTools] AutoPause(" + trigger + "): paused PhotoViewer video");
                                 }
                             }
                         }
@@ -408,7 +444,7 @@ public final class VortexGramMediaTools {
                                 && Boolean.TRUE.equals(mMsgIsVoice.invoke(msgObj));
                             if (isRound || isVoice) {
                                 mMcPauseMessage.invoke(mc, msgObj, Boolean.FALSE);
-                                VortexGramLogManager.i(ctx, "[MediaTools] AutoPause: paused " + (isRound ? "video note" : "voice message"));
+                                VortexGramLogManager.i(ctx, "[MediaTools] AutoPause(" + trigger + "): paused " + (isRound ? "video note" : "voice message"));
                             }
                         }
                     }

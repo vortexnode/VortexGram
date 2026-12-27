@@ -91,6 +91,8 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_HEADER_BOOKMARKS = 125;
     public static final int OPTION_HEADER_TOGGLE_PINNED = 126;
     private static final java.util.WeakHashMap<Object, Object> sPinnedToggleSubItems = new java.util.WeakHashMap<>();
+    private static volatile Method sGetDialogIdMethod;
+    private static volatile boolean sDialogIdMethodResolved;
 
     // Positive non-resource sentinel IDs intercepted in ActionBarMenuSubItem.setTextAndIcon
     private static final int ICON_CUSTOM_COPY_PART = 0x7001;
@@ -2674,7 +2676,7 @@ public final class VortexGramMessageMenu {
                 VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog=" + dialogId);
             }
             if (dialogId != 0 && VortexGramPrefs.isHidePinnedMessages(ctx)) {
-                boolean isGroupOrChannel = resolveCurrentChat(chatActivity) != null;
+                boolean isGroupOrChannel = dialogId < 0L;
                 boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
                 int pinIcon = hidden
                     ? resolveDrawableId(ctx, "msg_pin", 0x7f080632)
@@ -2761,7 +2763,7 @@ public final class VortexGramMessageMenu {
                 if (ctx == null) return true;
                 long dialogId = resolveDialogId(chatActivity, null);
                 if (dialogId == 0) return true;
-                boolean isGroupOrChannel = resolveCurrentChat(chatActivity) != null;
+                boolean isGroupOrChannel = dialogId < 0L;
                 boolean currentlyHidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
                 boolean nextHidden = !currentlyHidden;
                 boolean globalHidden = isGroupOrChannel && VortexGramHooks.shouldHidePinnedMessages();
@@ -2782,7 +2784,7 @@ public final class VortexGramMessageMenu {
                 if (subItem != null) {
                     applySubItemTextAndIcon(subItem, nextLabel, nextIcon);
                 }
-                VortexGramLogManager.d(ctx, "PinnedToggle: dialog=" + dialogId + " hidden=" + nextHidden);
+                VortexGramLogManager.d(ctx, "PinnedToggle: dialog=" + dialogId + " group=" + isGroupOrChannel + " hidden=" + nextHidden + " state=" + newState);
             } catch (Throwable t) {
                 Context ctx = VortexGramPrefs.getAppContext();
                 if (ctx != null) VortexGramLogManager.e(ctx, "PinnedToggle: click failed", t);
@@ -3477,6 +3479,33 @@ public final class VortexGramMessageMenu {
                 long u = getLongField(peer, "user_id", 0L);
                 if (u != 0L) return u;
             }
+        }
+        if (chatActivity != null) {
+            try {
+                if (!sDialogIdMethodResolved) {
+                    sDialogIdMethodResolved = true;
+                    Class<?> c = chatActivity.getClass();
+                    while (c != null && c != Object.class) {
+                        try {
+                            Method gm = c.getDeclaredMethod("getDialogId");
+                            if (gm.getReturnType() == long.class) {
+                                gm.setAccessible(true);
+                                sGetDialogIdMethod = gm;
+                                break;
+                            }
+                        } catch (NoSuchMethodException ignored) {}
+                        c = c.getSuperclass();
+                    }
+                }
+                Method gm = sGetDialogIdMethod;
+                if (gm != null) {
+                    Object res = gm.invoke(chatActivity);
+                    if (res instanceof Long) {
+                        long did = ((Long) res).longValue();
+                        if (did != 0L) return did;
+                    }
+                }
+            } catch (Throwable ignored) {}
         }
         Object chat = resolveCurrentChat(chatActivity);
         if (chat != null) {

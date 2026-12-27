@@ -18,7 +18,7 @@ private const val LOCAL_PREMIUM_HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extens
 @Suppress("unused")
 val localTelegramPremiumPatch = bytecodePatch(
     name = "Local Telegram Premium",
-    description = "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat/channel translation bar with fast staged batching\n• Optional translation of own outgoing messages\n• Premium app icons & local UI options\nNote: Server-side limits (4 GB, voice transcription, badge, >10 folders) stay enforced by Telegram.",
+    description = "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar with fast staged batching\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram.",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)

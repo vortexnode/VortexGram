@@ -35,7 +35,7 @@ private object VortexGramPackageRenameTarget {
 }
 
 private val changePackageAndAppNameResourcePatch = resourcePatch(
-    description = "Rewrites AndroidManifest.xml package, permissions, provider authorities, task affinities, XML configs, and app display name.",
+    description = "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, FileProvider authorities, deep links & internal content:// URIs\n• Preserves Firebase push notifications (FCM) & full isolation from stock Telegram",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
 

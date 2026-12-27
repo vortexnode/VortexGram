@@ -5,28 +5,28 @@
   "patches": [
     {
       "name": "VortexGram Core",
-      "description": "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup)\n• AMOLED Black theme, chat ergonomics & long-post folding\n• Ad, analytics, upsell, stories & auto-update controls\n• Built-in About updater, diagnostic logs & cert spoof"
+      "description": "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof"
     },
     {
       "name": "Extended Message Actions",
-      "description": "Expanded message actions & sharing (toggles start OFF):\n• Context menu: Copy part, Copy photo, Details, Repeat, Reply in PM\n• Local Bookmarks & Hide for Me (local delete)\n• Quick Save & Quick Share buttons on posts\n• Extended Share Menu with folder tabs & live caption editing"
+      "description": "Expanded message actions & sharing (toggles start OFF):\n• Message context menu: Copy part, Copy photo, Details (+ raw JSON), Repeat, Reply in PM\n• Local Bookmarks (per-chat & global) & Hide for Me (local delete with restore)\n• Quick Save to Saved Messages & Quick Share buttons on posts\n• Extended Share Menu with folder tabs, quick search & live caption editing\n• Per-chat 3-dots header menu integration (Bookmarks & Hide/Show pinned)"
     },
     {
       "name": "Local Telegram Premium",
-      "description": "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat/channel translation bar with fast staged batching\n• Optional translation of own outgoing messages\n• Premium app icons & local UI options\nNote: Server-side limits (4 GB, voice transcription, badge, >10 folders) stay enforced by Telegram."
+      "description": "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar with fast staged batching\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram."
     },
     {
       "name": "Restrictions & Anti-Delete",
-      "description": "Content freedom & message preservation (toggles start OFF):\n• Bypass channel and group copy, save media & forward restrictions\n• Allow screenshots everywhere (strips FLAG_SECURE)\n• Disable screenshot notifications in secret chats & media\n• Keep deleted messages with a localized deleted mark"
+      "description": "Content freedom & message preservation (toggles start OFF):\n• Bypass copy, save media & forward restrictions in protected channels and groups\n• Allow screenshots & screen recording everywhere (strips FLAG_SECURE)\n• Disable screenshot notifications in secret chats & self-destructing media\n• Anti-Delete: keep deleted messages in chats & channels with a localized deleted mark"
     },
     {
       "name": "Media & Audio Enhancer",
-      "description": "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause on background & lock (separate Video, Video notes, Voice)\n• Default video quality, HD photo default & faster downloads\n• Rear camera for video notes, original filenames & hide camera tile\n• Voice in full music player, disable auto-next & per-chat auto-download"
+      "description": "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (separate Video, Video notes, Voice + triggers for minimize & screen lock; skips PiP & music)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default & faster downloads\n• Rear camera for video notes, keep original filenames & hide camera tile in gallery\n• Open voice messages in full music player, disable auto-next voice & per-chat auto-download whitelist"
     },
     {
       "name": "Change package and app name",
-      "description": "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, provider authorities & internal content:// URIs"
+      "description": "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, FileProvider authorities, deep links & internal content:// URIs\n• Preserves Firebase push notifications (FCM) & full isolation from stock Telegram"
     }
   ],
-  "version": "0.1.0-test64-fix3"
+  "version": "0.1.0-test64-fix4"
 }

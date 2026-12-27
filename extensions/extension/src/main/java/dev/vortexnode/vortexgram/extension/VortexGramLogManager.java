@@ -231,6 +231,7 @@ public final class VortexGramLogManager {
                     } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                         screenOn = false;
                         int n = screenOffCount.incrementAndGet();
+                        VortexGramMediaTools.onScreenOff(app);
                         d(app, "Screen -> OFF (count=" + n + ") | " + buildTelemetrySnapshot(app));
                     }
                 }
@@ -604,11 +605,13 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isFloatingDateFull(ctx)
             + " | media_enhancer_patch=" + VortexGramMediaTools.isMediaEnhancerPatched()
             + " | media_bridge=" + VortexGramMediaTools.getMediaBridgeStatus()
-            + " | media_enh(mute/apVid/apRnd/apVce)="
+            + " | media_enh(mute/apVid/apRnd/apVce/bg/lock)="
             + VortexGramPrefs.isKeepVideosMuted(ctx) + "/"
             + VortexGramPrefs.isAutoPauseVideo(ctx) + "/"
             + VortexGramPrefs.isAutoPauseRound(ctx) + "/"
-            + VortexGramPrefs.isAutoPauseVoice(ctx)
+            + VortexGramPrefs.isAutoPauseVoice(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseOnBg(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseOnLock(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 
