@@ -504,7 +504,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "В сообщении нет текста",
             "msg_menu_photo_copied", "Фото скопировано в буфер обмена",
             "msg_menu_photo_not_loaded", "Фото еще не загружено",
-            "page_message_menu", "Контекстное меню сообщения",
+            "page_message_menu", "Контекстное меню сообщения"
         );
     }
 
@@ -904,7 +904,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "У повідомленні немає тексту",
             "msg_menu_photo_copied", "Фото скопійовано в буфер обміну",
             "msg_menu_photo_not_loaded", "Фото ще не завантажено",
-            "page_message_menu", "Контекстне меню повідомлення",
+            "page_message_menu", "Контекстне меню повідомлення"
         );
     }
 
@@ -1304,7 +1304,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "El mensaje no tiene texto",
             "msg_menu_photo_copied", "Foto copiada al portapapeles",
             "msg_menu_photo_not_loaded", "La foto aún no se ha descargado",
-            "page_message_menu", "Menú contextual del mensaje",
+            "page_message_menu", "Menú contextual del mensaje"
         );
     }
 
@@ -1704,7 +1704,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "A mensagem não tem texto",
             "msg_menu_photo_copied", "Foto copiada para a área de transferência",
             "msg_menu_photo_not_loaded", "A foto ainda não foi baixada",
-            "page_message_menu", "Menu de contexto da mensagem",
+            "page_message_menu", "Menu de contexto da mensagem"
         );
     }
 
@@ -2104,7 +2104,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Nachricht enthält keinen Text",
             "msg_menu_photo_copied", "Foto in Zwischenablage kopiert",
             "msg_menu_photo_not_loaded", "Foto ist noch nicht heruntergeladen",
-            "page_message_menu", "Nachrichten-Kontextmenü",
+            "page_message_menu", "Nachrichten-Kontextmenü"
         );
     }
 
@@ -2504,7 +2504,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Le message ne contient aucun texte",
             "msg_menu_photo_copied", "Photo copiée dans le presse-papiers",
             "msg_menu_photo_not_loaded", "La photo n'est pas encore téléchargée",
-            "page_message_menu", "Menu contextuel du message",
+            "page_message_menu", "Menu contextuel du message"
         );
     }
 
@@ -2904,7 +2904,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Il messaggio non contiene testo",
             "msg_menu_photo_copied", "Foto copiata negli appunti",
             "msg_menu_photo_not_loaded", "La foto non è ancora stata scaricata",
-            "page_message_menu", "Menu contestuale del messaggio",
+            "page_message_menu", "Menu contestuale del messaggio"
         );
     }
 
@@ -3304,7 +3304,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Wiadomość nie zawiera tekstu",
             "msg_menu_photo_copied", "Zdjęcie skopiowano do schowka",
             "msg_menu_photo_not_loaded", "Zdjęcie nie zostało jeszcze pobrane",
-            "page_message_menu", "Menu kontekstowe wiadomości",
+            "page_message_menu", "Menu kontekstowe wiadomości"
         );
     }
 
@@ -3704,7 +3704,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Mesajda metin yok",
             "msg_menu_photo_copied", "Fotoğraf panoya kopyalandı",
             "msg_menu_photo_not_loaded", "Fotoğraf henüz indirilmedi",
-            "page_message_menu", "Mesaj bağlam menüsü",
+            "page_message_menu", "Mesaj bağlam menüsü"
         );
     }
 
@@ -4104,7 +4104,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "لا يوجد نص في الرسالة",
             "msg_menu_photo_copied", "تم نسخ الصورة إلى الحافظة",
             "msg_menu_photo_not_loaded", "لم يتم تنزيل الصورة بعد",
-            "page_message_menu", "قائمة سياق الرسالة",
+            "page_message_menu", "قائمة سياق الرسالة"
         );
     }
 
@@ -4504,7 +4504,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "پیام متنی ندارد",
             "msg_menu_photo_copied", "عکس در کلیپ بورد کپی شد",
             "msg_menu_photo_not_loaded", "عکس هنوز دانلود نشده است",
-            "page_message_menu", "منوی زمینه پیام",
+            "page_message_menu", "منوی زمینه پیام"
         );
     }
 
@@ -4904,7 +4904,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "संदेश में कोई टेक्स्ट नहीं है",
             "msg_menu_photo_copied", "फ़ोटो क्लिपबोर्ड पर कॉपी हो गई",
             "msg_menu_photo_not_loaded", "फ़ोटो अभी डाउनलोड नहीं हुई है",
-            "page_message_menu", "संदेश संदर्भ मेनू",
+            "page_message_menu", "संदेश संदर्भ मेनू"
         );
     }
 
@@ -5304,7 +5304,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "消息中没有文本",
             "msg_menu_photo_copied", "图片已复制到剪贴板",
             "msg_menu_photo_not_loaded", "图片尚未下载",
-            "page_message_menu", "消息上下文菜单",
+            "page_message_menu", "消息上下文菜单"
         );
     }
 
@@ -5704,7 +5704,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "メッセージにテキストがありません",
             "msg_menu_photo_copied", "写真をクリップボードにコピーしました",
             "msg_menu_photo_not_loaded", "写真はまだダウンロードされていません",
-            "page_message_menu", "メッセージコンテキストメニュー",
+            "page_message_menu", "メッセージコンテキストメニュー"
         );
     }
 
@@ -6104,7 +6104,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "메시지에 텍스트가 없습니다",
             "msg_menu_photo_copied", "사진을 클립보드에 복사했습니다",
             "msg_menu_photo_not_loaded", "사진이 아직 다운로드되지 않았습니다",
-            "page_message_menu", "메시지 컨텍스트 메뉴",
+            "page_message_menu", "메시지 컨텍스트 메뉴"
         );
     }
 
@@ -6504,7 +6504,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Pesan tidak memiliki teks",
             "msg_menu_photo_copied", "Foto disalin ke papan klip",
             "msg_menu_photo_not_loaded", "Foto belum diunduh",
-            "page_message_menu", "Menu konteks pesan",
+            "page_message_menu", "Menu konteks pesan"
         );
     }
 
@@ -6904,7 +6904,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Tin nhắn không có văn bản",
             "msg_menu_photo_copied", "Đã sao chép ảnh vào khay nhớ tạm",
             "msg_menu_photo_not_loaded", "Ảnh chưa được tải xuống",
-            "page_message_menu", "Menu ngữ cảnh tin nhắn",
+            "page_message_menu", "Menu ngữ cảnh tin nhắn"
         );
     }
 
@@ -7304,7 +7304,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Bericht bevat geen tekst",
             "msg_menu_photo_copied", "Foto gekopieerd naar klembord",
             "msg_menu_photo_not_loaded", "Foto is nog niet gedownload",
-            "page_message_menu", "Contextmenu voor berichten",
+            "page_message_menu", "Contextmenu voor berichten"
         );
     }
 
@@ -7704,7 +7704,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Ujumbe hauna maandishi",
             "msg_menu_photo_copied", "Picha imenakiliwa kwenye ubao wa kunakili",
             "msg_menu_photo_not_loaded", "Picha bado haijapakuliwa",
-            "page_message_menu", "Menyu ya muktadha wa ujumbe",
+            "page_message_menu", "Menyu ya muktadha wa ujumbe"
         );
     }
 
@@ -8104,7 +8104,7 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Message has no text",
             "msg_menu_photo_copied", "Photo copied to clipboard",
             "msg_menu_photo_not_loaded", "Photo is not downloaded yet",
-            "page_message_menu", "Message context menu",
+            "page_message_menu", "Message context menu"
         );
     }
 

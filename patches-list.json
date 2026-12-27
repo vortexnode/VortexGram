@@ -28,5 +28,5 @@
       "description": "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, provider authorities & internal content:// URIs"
     }
   ],
-  "version": "0.1.0-test64-fix2"
+  "version": "0.1.0-test64-fix3"
 }
