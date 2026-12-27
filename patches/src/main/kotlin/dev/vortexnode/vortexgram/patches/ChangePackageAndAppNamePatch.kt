@@ -147,7 +147,7 @@ private val changePackageAndAppNameResourcePatch = resourcePatch(
 @Suppress("unused")
 val changePackageAndAppNamePatch = bytecodePatch(
     name = "Change package and app name",
-    description = "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, provider authorities & internal content:// URIs",
+    description = "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, FileProvider authorities, deep links & internal content:// URIs\n• Preserves Firebase push notifications (FCM) & full isolation from stock Telegram",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)

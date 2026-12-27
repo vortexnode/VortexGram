@@ -2675,7 +2675,7 @@ public final class VortexGramMessageMenu {
                 addSub.invoke(headerItem, OPTION_HEADER_BOOKMARKS, iconRes, label);
                 VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog=" + dialogId);
             }
-            if (dialogId != 0 && VortexGramPrefs.isHidePinnedMessages(ctx)) {
+            if (dialogId != 0) {
                 boolean isGroupOrChannel = dialogId < 0L;
                 boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId, isGroupOrChannel);
                 int pinIcon = hidden

@@ -75,7 +75,7 @@ private val vortexGramResourcePatch = resourcePatch(
 @Suppress("unused")
 val vortexGramCorePatch = bytecodePatch(
     name = "VortexGram Core",
-    description = "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup)\n• AMOLED Black theme, chat ergonomics & long-post folding\n• Ad, analytics, upsell, stories & auto-update controls\n• Built-in About updater, diagnostic logs & cert spoof",
+    description = "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
     extendWith("extensions/vortexgram.rve")

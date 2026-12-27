@@ -1605,13 +1605,16 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private String formatAutoPauseSummary() {
-        if (!VortexGramPrefs.isAutoPauseOnBg(this) && !VortexGramPrefs.isAutoPauseOnLock(this)) {
-            return VortexGramLocales.t(this, "autopause_media_off");
-        }
         java.util.ArrayList<String> active = new java.util.ArrayList<>();
-        if (VortexGramPrefs.isAutoPauseVideo(this)) active.add(VortexGramLocales.t(this, "autopause_video"));
-        if (VortexGramPrefs.isAutoPauseRound(this)) active.add(VortexGramLocales.t(this, "autopause_round"));
-        if (VortexGramPrefs.isAutoPauseVoice(this)) active.add(VortexGramLocales.t(this, "autopause_voice"));
+        if (VortexGramPrefs.isAutoPauseVideoBg(this) || VortexGramPrefs.isAutoPauseVideoLock(this)) {
+            active.add(VortexGramLocales.t(this, "autopause_video"));
+        }
+        if (VortexGramPrefs.isAutoPauseRoundBg(this) || VortexGramPrefs.isAutoPauseRoundLock(this)) {
+            active.add(VortexGramLocales.t(this, "autopause_round"));
+        }
+        if (VortexGramPrefs.isAutoPauseVoiceBg(this) || VortexGramPrefs.isAutoPauseVoiceLock(this)) {
+            active.add(VortexGramLocales.t(this, "autopause_voice"));
+        }
         if (active.isEmpty()) return VortexGramLocales.t(this, "autopause_media_off");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < active.size(); i++) {
@@ -1625,72 +1628,91 @@ public class VortexGramSettingsActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+        boolean isNew = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064);
 
-        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "autopause_grp_what")));
-        LinearLayout whatCard = VortexGramOneUi.createCard(this);
-        whatCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
-            VortexGramLocales.t(this, "autopause_video"),
-            VortexGramLocales.t(this, "autopause_video_sub"),
-            VortexGramPrefs.isAutoPauseVideo(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
-            checked -> {
-                VortexGramPrefs.setAutoPauseVideo(this, checked);
-                VortexGramLogManager.i(this, "autopause_video=" + checked);
-            }
-        ));
-        whatCard.addView(VortexGramOneUi.createDivider(this));
-        whatCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
-            VortexGramLocales.t(this, "autopause_round"),
-            VortexGramLocales.t(this, "autopause_round_sub"),
-            VortexGramPrefs.isAutoPauseRound(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
-            checked -> {
-                VortexGramPrefs.setAutoPauseRound(this, checked);
-                VortexGramLogManager.i(this, "autopause_round=" + checked);
-            }
-        ));
-        whatCard.addView(VortexGramOneUi.createDivider(this));
-        whatCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
-            VortexGramLocales.t(this, "autopause_voice"),
-            VortexGramLocales.t(this, "autopause_voice_sub"),
-            VortexGramPrefs.isAutoPauseVoice(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
-            checked -> {
-                VortexGramPrefs.setAutoPauseVoice(this, checked);
-                VortexGramLogManager.i(this, "autopause_voice=" + checked);
-            }
-        ));
-        body.addView(whatCard);
-
-        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "autopause_grp_when")));
-        LinearLayout whenCard = VortexGramOneUi.createCard(this);
-        whenCard.addView(VortexGramOneUi.createSwitchRow(
+        // 1. Videos card
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "autopause_video")));
+        LinearLayout vidCard = VortexGramOneUi.createCard(this);
+        vidCard.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "autopause_on_bg"),
             VortexGramLocales.t(this, "autopause_on_bg_sub"),
-            VortexGramPrefs.isAutoPauseOnBg(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            VortexGramPrefs.isAutoPauseVideoBg(this),
+            isNew,
             checked -> {
-                VortexGramPrefs.setAutoPauseOnBg(this, checked);
-                VortexGramLogManager.i(this, "autopause_on_bg=" + checked);
+                VortexGramPrefs.setAutoPauseVideoBg(this, checked);
+                VortexGramLogManager.i(this, "autopause_video_bg=" + checked);
             }
         ));
-        whenCard.addView(VortexGramOneUi.createDivider(this));
-        whenCard.addView(VortexGramOneUi.createSwitchRow(
+        vidCard.addView(VortexGramOneUi.createDivider(this));
+        vidCard.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "autopause_on_lock"),
             VortexGramLocales.t(this, "autopause_on_lock_sub"),
-            VortexGramPrefs.isAutoPauseOnLock(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            VortexGramPrefs.isAutoPauseVideoLock(this),
+            isNew,
             checked -> {
-                VortexGramPrefs.setAutoPauseOnLock(this, checked);
-                VortexGramLogManager.i(this, "autopause_on_lock=" + checked);
+                VortexGramPrefs.setAutoPauseVideoLock(this, checked);
+                VortexGramLogManager.i(this, "autopause_video_lock=" + checked);
             }
         ));
-        body.addView(whenCard);
+        body.addView(vidCard);
+
+        // 2. Video notes card
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "autopause_round")));
+        LinearLayout rndCard = VortexGramOneUi.createCard(this);
+        rndCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_on_bg"),
+            VortexGramLocales.t(this, "autopause_on_bg_sub"),
+            VortexGramPrefs.isAutoPauseRoundBg(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setAutoPauseRoundBg(this, checked);
+                VortexGramLogManager.i(this, "autopause_round_bg=" + checked);
+            }
+        ));
+        rndCard.addView(VortexGramOneUi.createDivider(this));
+        rndCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_on_lock"),
+            VortexGramLocales.t(this, "autopause_on_lock_sub"),
+            VortexGramPrefs.isAutoPauseRoundLock(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setAutoPauseRoundLock(this, checked);
+                VortexGramLogManager.i(this, "autopause_round_lock=" + checked);
+            }
+        ));
+        body.addView(rndCard);
+
+        // 3. Voice messages card
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "autopause_voice")));
+        LinearLayout vceCard = VortexGramOneUi.createCard(this);
+        vceCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_on_bg"),
+            VortexGramLocales.t(this, "autopause_on_bg_sub"),
+            VortexGramPrefs.isAutoPauseVoiceBg(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setAutoPauseVoiceBg(this, checked);
+                VortexGramLogManager.i(this, "autopause_voice_bg=" + checked);
+            }
+        ));
+        vceCard.addView(VortexGramOneUi.createDivider(this));
+        vceCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_on_lock"),
+            VortexGramLocales.t(this, "autopause_on_lock_sub"),
+            VortexGramPrefs.isAutoPauseVoiceLock(this),
+            isNew,
+            checked -> {
+                VortexGramPrefs.setAutoPauseVoiceLock(this, checked);
+                VortexGramLogManager.i(this, "autopause_voice_lock=" + checked);
+            }
+        ));
+        body.addView(vceCard);
 
         TextView noteTv = new TextView(this);
         noteTv.setText(VortexGramLocales.t(this, "autopause_media_note"));

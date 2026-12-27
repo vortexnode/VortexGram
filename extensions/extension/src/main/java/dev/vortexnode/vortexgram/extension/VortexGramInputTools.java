@@ -238,13 +238,12 @@ public final class VortexGramInputTools {
      * Per-chat override (from 3-dots menu) takes precedence over the global toggle.
      */
     public static boolean shouldHidePinnedForDialog(Context ctx, long dialogId, boolean isGroupOrChannel) {
-        if (!VortexGramHooks.shouldHidePinnedMessages()) return false;
         if (ctx != null && dialogId != 0) {
             int override = VortexGramPrefs.getPinnedOverride(ctx, dialogId);
             if (override == VortexGramPrefs.PINNED_OVERRIDE_HIDE) return true;
             if (override == VortexGramPrefs.PINNED_OVERRIDE_SHOW) return false;
         }
-        return isGroupOrChannel;
+        return isGroupOrChannel && VortexGramHooks.shouldHidePinnedMessages();
     }
 
     /**

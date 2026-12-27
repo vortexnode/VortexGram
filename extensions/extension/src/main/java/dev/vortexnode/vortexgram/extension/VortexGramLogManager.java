@@ -605,13 +605,14 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isFloatingDateFull(ctx)
             + " | media_enhancer_patch=" + VortexGramMediaTools.isMediaEnhancerPatched()
             + " | media_bridge=" + VortexGramMediaTools.getMediaBridgeStatus()
-            + " | media_enh(mute/apVid/apRnd/apVce/bg/lock)="
+            + " | media_enh(mute/vidBg/vidLk/rndBg/rndLk/vceBg/vceLk)="
             + VortexGramPrefs.isKeepVideosMuted(ctx) + "/"
-            + VortexGramPrefs.isAutoPauseVideo(ctx) + "/"
-            + VortexGramPrefs.isAutoPauseRound(ctx) + "/"
-            + VortexGramPrefs.isAutoPauseVoice(ctx) + "/"
-            + VortexGramPrefs.isAutoPauseOnBg(ctx) + "/"
-            + VortexGramPrefs.isAutoPauseOnLock(ctx)
+            + VortexGramPrefs.isAutoPauseVideoBg(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseVideoLock(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseRoundBg(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseRoundLock(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseVoiceBg(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseVoiceLock(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 

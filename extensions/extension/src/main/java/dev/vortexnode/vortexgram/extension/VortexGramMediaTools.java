@@ -375,15 +375,14 @@ public final class VortexGramMediaTools {
         if (ctx == null) ctx = VortexGramPrefs.getAppContext();
         if (ctx == null) return;
 
-        boolean onBg = VortexGramPrefs.isAutoPauseOnBg(ctx);
-        boolean onLock = VortexGramPrefs.isAutoPauseOnLock(ctx);
-        if (!onBg && !onLock) return;
-
         boolean screenLocked = isScreenOffOrLocked(ctx);
-        if (screenLocked ? !onLock : !onBg) return;
+        boolean pauseVideo = screenLocked ? VortexGramPrefs.isAutoPauseVideoLock(ctx) : VortexGramPrefs.isAutoPauseVideoBg(ctx);
+        boolean pauseRound = screenLocked ? VortexGramPrefs.isAutoPauseRoundLock(ctx) : VortexGramPrefs.isAutoPauseRoundBg(ctx);
+        boolean pauseVoice = screenLocked ? VortexGramPrefs.isAutoPauseVoiceLock(ctx) : VortexGramPrefs.isAutoPauseVoiceBg(ctx);
+        if (!pauseVideo && !pauseRound && !pauseVoice) return;
 
         boolean inPip = Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode();
-        pauseEnabledMedia(ctx, activity.getClass().getClassLoader(), inPip, screenLocked ? "lock" : "bg");
+        pauseEnabledMedia(ctx, activity.getClass().getClassLoader(), inPip, pauseVideo, pauseRound, pauseVoice, screenLocked ? "lock" : "bg");
     }
 
     /**
@@ -393,14 +392,17 @@ public final class VortexGramMediaTools {
      */
     public static void onScreenOff(Context ctx) {
         if (ctx == null) return;
-        if (!VortexGramPrefs.isAutoPauseOnLock(ctx)) return;
-        pauseEnabledMedia(ctx, ctx.getClassLoader(), false, "screen_off");
+        boolean pauseVideo = VortexGramPrefs.isAutoPauseVideoLock(ctx);
+        boolean pauseRound = VortexGramPrefs.isAutoPauseRoundLock(ctx);
+        boolean pauseVoice = VortexGramPrefs.isAutoPauseVoiceLock(ctx);
+        if (!pauseVideo && !pauseRound && !pauseVoice) return;
+        pauseEnabledMedia(ctx, ctx.getClassLoader(), false, pauseVideo, pauseRound, pauseVoice, "screen_off");
     }
 
-    private static void pauseEnabledMedia(Context ctx, ClassLoader cl, boolean inPip, String trigger) {
-        boolean pauseVideo = VortexGramPrefs.isAutoPauseVideo(ctx);
-        boolean pauseRound = VortexGramPrefs.isAutoPauseRound(ctx);
-        boolean pauseVoice = VortexGramPrefs.isAutoPauseVoice(ctx);
+    private static void pauseEnabledMedia(
+        Context ctx, ClassLoader cl, boolean inPip,
+        boolean pauseVideo, boolean pauseRound, boolean pauseVoice, String trigger
+    ) {
         if (!pauseVideo && !pauseRound && !pauseVoice) return;
 
         ensureReflection(cl);
