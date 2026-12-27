@@ -2396,7 +2396,10 @@ public final class VortexGramHooks {
         if (fragment == null || !(rootView instanceof FrameLayout)) return;
         try {
             Context ctx = rootView.getContext();
-            if (ctx == null || !VortexGramPrefs.isShowPeerId(ctx)) return;
+            if (ctx == null) return;
+            boolean showPeerId = VortexGramPrefs.isShowPeerId(ctx);
+            boolean showDc = VortexGramPrefs.isShowDcInProfile(ctx);
+            if (!showPeerId && !showDc) return;
             FrameLayout root = (FrameLayout) rootView;
             if (root.findViewWithTag(PEER_ID_BADGE_TAG) != null) return;
 
@@ -2423,12 +2426,17 @@ public final class VortexGramHooks {
 
             final String displayId;
             final String altId;
+            int resolvedDcId = 0;
             if (userId != 0L) {
                 displayId = String.valueOf(userId);
                 altId = null;
+                if (showDc) {
+                    resolvedDcId = resolveProfileDcId(fragment, userId, 0L, null);
+                }
             } else {
                 boolean isChannel = false;
                 boolean resolvedChat = false;
+                Object resolvedChatObj = null;
                 try {
                     if (pfGetMessagesControllerMethod == null) {
                         pfGetMessagesControllerMethod = fragment.getClass().getMethod("getMessagesController");
@@ -2448,6 +2456,7 @@ public final class VortexGramHooks {
                         if (pfGetChatMethod != null) {
                             Object chat = pfGetChatMethod.invoke(mc, Long.valueOf(chatId));
                             if (chat != null) {
+                                resolvedChatObj = chat;
                                 resolvedChat = true;
                                 String cn = chat.getClass().getSimpleName().toLowerCase(Locale.ROOT);
                                 isChannel = cn.contains("channel");
@@ -2460,6 +2469,27 @@ public final class VortexGramHooks {
                 }
                 displayId = (isChannel ? "-100" : "-") + chatId;
                 altId = String.valueOf(chatId);
+                if (showDc) {
+                    resolvedDcId = resolveProfileDcId(fragment, 0L, chatId, resolvedChatObj);
+                }
+            }
+
+            if (!showPeerId && resolvedDcId <= 0) return;
+            final String badgeText;
+            final String primaryCopy;
+            final String secondaryCopy;
+            if (showPeerId && showDc && resolvedDcId > 0) {
+                badgeText = "ID: " + displayId + " \u00B7 DC " + resolvedDcId;
+                primaryCopy = displayId;
+                secondaryCopy = altId;
+            } else if (showPeerId) {
+                badgeText = "ID: " + displayId;
+                primaryCopy = displayId;
+                secondaryCopy = altId;
+            } else {
+                badgeText = "DC " + resolvedDcId;
+                primaryCopy = badgeText;
+                secondaryCopy = null;
             }
 
             final float d = ctx.getResources().getDisplayMetrics().density;
@@ -2511,7 +2541,7 @@ public final class VortexGramHooks {
             badge.addView(copyIcon, iconLp);
 
             TextView tv = new TextView(ctx);
-            tv.setText("ID: " + displayId);
+            tv.setText(badgeText);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
             tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
             tv.setTextColor(textColor);
@@ -2521,10 +2551,10 @@ public final class VortexGramHooks {
 
             badge.setClickable(true);
             badge.setFocusable(true);
-            badge.setOnClickListener(v -> copyPeerIdToClipboard(v, displayId));
-            if (altId != null) {
+            badge.setOnClickListener(v -> copyPeerIdToClipboard(v, primaryCopy));
+            if (secondaryCopy != null) {
                 badge.setOnLongClickListener(v -> {
-                    copyPeerIdToClipboard(v, altId);
+                    copyPeerIdToClipboard(v, secondaryCopy);
                     return true;
                 });
             }
@@ -2643,6 +2673,66 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
         return Math.round(24f * density);
+    }
+
+    private static int resolveProfileDcId(Object fragment, long userId, long chatId, Object chatObj) {
+        try {
+            if (chatObj != null) {
+                int dc = extractPhotoDcId(chatObj);
+                if (dc > 0) return dc;
+            }
+            if (userId != 0L) {
+                if (pfGetMessagesControllerMethod == null) {
+                    pfGetMessagesControllerMethod = fragment.getClass().getMethod("getMessagesController");
+                }
+                Object mc = pfGetMessagesControllerMethod.invoke(fragment);
+                if (mc != null) {
+                    for (Method m : mc.getClass().getMethods()) {
+                        Class<?>[] pts = m.getParameterTypes();
+                        if (pts.length == 1 && pts[0] == Long.class
+                                && m.getReturnType().getName().endsWith("TLRPC$User")) {
+                            Object user = m.invoke(mc, Long.valueOf(userId));
+                            int dc = extractPhotoDcId(user);
+                            if (dc > 0) return dc;
+                            break;
+                        }
+                    }
+                }
+                try {
+                    Method getUc = fragment.getClass().getMethod("getUserConfig");
+                    Object uc = getUc.invoke(fragment);
+                    if (uc != null) {
+                        Method getClientId = uc.getClass().getMethod("getClientUserId");
+                        Object cid = getClientId.invoke(uc);
+                        if (cid instanceof Long && ((Long) cid) == userId) {
+                            Method getCurAcc = fragment.getClass().getMethod("getCurrentAccount");
+                            int acc = (Integer) getCurAcc.invoke(fragment);
+                            Class<?> cmCls = Class.forName("org.telegram.tgnet.ConnectionsManager");
+                            Object cm = cmCls.getMethod("getInstance", int.class).invoke(null, acc);
+                            if (cm != null) {
+                                int dc = (Integer) cmCls.getMethod("getCurrentDatacenterId").invoke(cm);
+                                if (dc > 0) return dc;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
+    private static int extractPhotoDcId(Object peerObj) {
+        if (peerObj == null) return 0;
+        try {
+            Field photoF = peerObj.getClass().getField("photo");
+            Object photo = photoF.get(peerObj);
+            if (photo == null) return 0;
+            Field dcF = photo.getClass().getField("dc_id");
+            int dc = dcF.getInt(photo);
+            return dc > 0 ? dc : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
     }
 
     private static void copyPeerIdToClipboard(View v, String idStr) {

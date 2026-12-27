@@ -594,6 +594,13 @@ public final class VortexGramLogManager {
             + " | hidden_msgs=" + VortexGramMessageMenu.getHiddenMessagesCount(ctx)
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
+            + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()
+            + " | qol1(paste/links/cam/dc/pinBack)="
+            + VortexGramPrefs.isNormalPaste(ctx) + "/"
+            + VortexGramPrefs.isOpenLinksNoConfirm(ctx) + "/"
+            + VortexGramPrefs.isHideCameraTile(ctx) + "/"
+            + VortexGramPrefs.isShowDcInProfile(ctx) + "/"
+            + VortexGramPrefs.isBackAfterPinnedJump(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 

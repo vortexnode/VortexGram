@@ -6,6 +6,7 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
@@ -23,6 +24,7 @@ internal const val TARGET_PACKAGE = "org.telegram.messenger.web"
 internal const val TARGET_VERSION = "13.4.6"
 private const val HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramHooks;"
 private const val LONG_POSTS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramLongPosts;"
+private const val INPUT_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramInputTools;"
 private const val SETTINGS_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramSettingsActivity"
 private const val ABOUT_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramAboutActivity"
 
@@ -3701,6 +3703,192 @@ val vortexGramCorePatch = bytecodePatch(
 
             val stickersBridgeStatus = "size=$stickerSizeHooks,time=$stickerTimeStatus"
 
+            // 40. Chats (QoL Pack #1): Plain text paste (EditTextCaption.onTextContextMenuItem)
+            var pasteHookStatus = "miss"
+            var editTextCaptionType: String? = null
+            classDefForEach { cls ->
+                if (editTextCaptionType != null) return@classDefForEach
+                if (cls.superclass != "Lorg/telegram/ui/Components/EditTextBoldCursor;") return@classDefForEach
+                val m = cls.methods.firstOrNull { method ->
+                    method.name == "onTextContextMenuItem" &&
+                        method.parameters.size == 1 &&
+                        method.parameters[0].type == "I" &&
+                        method.returnType == "Z"
+                } ?: return@classDefForEach
+                val insns = m.implementation?.instructions ?: return@classDefForEach
+                val hasHtml = insns.any {
+                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "text/html"
+                }
+                val hasClip = insns.any {
+                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "clipboard"
+                }
+                if (hasHtml && hasClip) {
+                    editTextCaptionType = cls.type
+                }
+            }
+            if (editTextCaptionType != null) {
+                val mPaste = mutableClassDefBy(editTextCaptionType!!).methods.firstOrNull {
+                    it.name == "onTextContextMenuItem" &&
+                        it.parameters.size == 1 &&
+                        it.parameters[0].type == "I" &&
+                        it.returnType == "Z"
+                }
+                if (mPaste != null) {
+                    mPaste.addInstructions(
+                        0,
+                        """
+                        invoke-static/range {p1 .. p1}, $INPUT_TOOLS_CLASS->remapTextContextMenuItem(I)I
+                        move-result p1
+                        """.trimIndent(),
+                    )
+                    pasteHookStatus = "ok"
+                }
+            }
+
+            // 41. Chats (QoL Pack #1): Open links without confirmation (AlertsCreator.showOpenUrlAlert inner)
+            var urlHookStatus = "miss"
+            var openUrlClsType: String? = null
+            var openUrlMethodName: String? = null
+            classDefForEach { cls ->
+                if (openUrlClsType != null) return@classDefForEach
+                for (method in cls.methods) {
+                    if ((method.accessFlags and AccessFlags.STATIC.value) == 0) continue
+                    if (method.returnType != "V" || method.parameters.size != 10) continue
+                    if (method.parameters[0].type != "Landroid/content/Context;" ||
+                        method.parameters[1].type != "Ljava/lang/String;" ||
+                        method.parameters[2].type != "Z" ||
+                        method.parameters[3].type != "Z" ||
+                        method.parameters[4].type != "Z" ||
+                        method.parameters[5].type != "Z" ||
+                        method.parameters[6].type != "J" ||
+                        method.parameters[8].type != "Lorg/telegram/tgnet/TLRPC${'$'}WebPage;"
+                    ) continue
+                    val insns = method.implementation?.instructions ?: continue
+                    val hasMailto = insns.any {
+                        ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "mailto"
+                    }
+                    val hasUriParse = insns.any {
+                        val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.definingClass == "Landroid/net/Uri;" && ref.name == "parse"
+                    }
+                    if (hasMailto && hasUriParse) {
+                        openUrlClsType = cls.type
+                        openUrlMethodName = method.name
+                        break
+                    }
+                }
+            }
+            if (openUrlClsType != null && openUrlMethodName != null) {
+                val mUrl = mutableClassDefBy(openUrlClsType!!).methods.firstOrNull {
+                    it.name == openUrlMethodName &&
+                        it.parameters.size == 10 &&
+                        it.returnType == "V"
+                }
+                if (mUrl != null) {
+                    mUrl.addInstructions(
+                        0,
+                        """
+                        invoke-static/range {p1 .. p1}, $INPUT_TOOLS_CLASS->shouldBypassOpenUrlConfirm(Ljava/lang/String;)Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_url_ask
+                        const/4 v0, 0x0
+                        move/from16 p4, v0
+                        :vg_keep_url_ask
+                        """.trimIndent(),
+                    )
+                    urlHookStatus = "ok"
+                }
+            }
+
+            // 42. Media (QoL Pack #1): Hide camera tile in attachment gallery (ChatAttachAlertPhotoLayout.<init>)
+            var camTileHookStatus = "miss"
+            val photoLayoutDef = classDefByOrNull("Lorg/telegram/ui/Components/ChatAttachAlertPhotoLayout;")
+            if (photoLayoutDef != null) {
+                val mPhotoLayout = mutableClassDefBy(photoLayoutDef)
+                val ctor = mPhotoLayout.methods.firstOrNull {
+                    it.name == "<init>" &&
+                        it.parameters.size == 5 &&
+                        it.parameters[1].type == "Landroid/content/Context;" &&
+                        it.parameters[2].type == "Z" &&
+                        it.parameters[3].type == "Z"
+                }
+                if (ctor != null) {
+                    ctor.addInstructions(
+                        0,
+                        """
+                        invoke-static {}, $INPUT_TOOLS_CLASS->shouldHideCameraTile()Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_cam_tile
+                        const/4 v0, 0x0
+                        move/from16 p4, v0
+                        :vg_keep_cam_tile
+                        """.trimIndent(),
+                    )
+                    camTileHookStatus = "ok"
+                }
+            }
+
+            // 43. Chats (QoL Pack #1): Back button return after jumping to pinned message (ChatActivity)
+            var pinBackHookStatus = "miss"
+            var chatScrollMethodName = ""
+            if (chatActivityPinnedType != null) {
+                val mChatAct = mutableClassDefBy(chatActivityPinnedType!!)
+                val scrollM = mChatAct.methods.firstOrNull {
+                    it.parameters.size == 6 &&
+                        it.parameters[0].type == "I" &&
+                        it.parameters[1].type == "I" &&
+                        it.parameters[2].type == "Z" &&
+                        it.parameters[3].type == "I" &&
+                        it.parameters[4].type == "Z" &&
+                        it.parameters[5].type == "I" &&
+                        it.returnType == "V"
+                }
+                val backM = mChatAct.methods.firstOrNull {
+                    it.name == "onBackPressed" &&
+                        it.parameters.size == 1 &&
+                        it.parameters[0].type == "Z" &&
+                        it.returnType == "Z"
+                }
+                if (scrollM != null && backM != null) {
+                    val backInsns = backM.implementation?.instructions?.toList()
+                    var insertIdx = -1
+                    if (backInsns != null && backInsns.size >= 4) {
+                        for (k in backInsns.size - 2 downTo 1) {
+                            if (backInsns[k].opcode == Opcode.IF_EQZ && backInsns[k + 1].opcode == Opcode.IGET_OBJECT) {
+                                val fRef = (backInsns[k + 1] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass == chatActivityPinnedType) {
+                                    insertIdx = k
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if (insertIdx >= 0) {
+                        scrollM.addInstructions(
+                            0,
+                            """
+                            invoke-static/range {p0 .. p2}, $INPUT_TOOLS_CLASS->onChatScrollToMessage(Ljava/lang/Object;II)V
+                            """.trimIndent(),
+                        )
+                        backM.addInstructions(
+                            insertIdx,
+                            """
+                            invoke-static/range {p0 .. p1}, $INPUT_TOOLS_CLASS->handleChatBackPressed(Ljava/lang/Object;Z)Z
+                            move-result v0
+                            if-eqz v0, :vg_continue_back
+                            const/4 v0, 0x0
+                            return v0
+                            :vg_continue_back
+                            """.trimIndent(),
+                        )
+                        chatScrollMethodName = scrollM.name
+                        pinBackHookStatus = "ok"
+                    }
+                }
+            }
+
+            val qolBridgeStatus = "paste=$pasteHookStatus,url=$urlHookStatus,cam=$camTileHookStatus,pinBack=$pinBackHookStatus"
+
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
@@ -3710,6 +3898,8 @@ val vortexGramCorePatch = bytecodePatch(
                 invoke-static {v0}, $LONG_POSTS_CLASS->registerBridge(Ljava/lang/String;)V
                 const-string v0, "$stickersBridgeStatus"
                 invoke-static {v0}, $HOOKS_CLASS->registerStickersBridge(Ljava/lang/String;)V
+                const-string v0, "$qolBridgeStatus|$chatScrollMethodName"
+                invoke-static {v0}, $INPUT_TOOLS_CLASS->registerQolBridge(Ljava/lang/String;)V
                 """.trimIndent(),
             )
         }

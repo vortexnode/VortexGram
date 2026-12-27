@@ -97,6 +97,12 @@ public final class VortexGramPrefs {
     public static final String KEY_MSG_MENU_HIDE_FOR_ME = "vg_msg_menu_hide_for_me";
     public static final String KEY_STICKER_SIZE = "vg_sticker_size";
     public static final String KEY_HIDE_TIME_ON_STICKERS = "vg_hide_time_on_stickers";
+    public static final String KEY_NORMAL_PASTE = "vg_normal_paste";
+    public static final String KEY_OPEN_LINKS_NO_CONFIRM = "vg_open_links_no_confirm";
+    public static final String KEY_HIDE_CAMERA_TILE = "vg_hide_camera_tile";
+    public static final String KEY_SHOW_DC_IN_PROFILE = "vg_show_dc_in_profile";
+    public static final String KEY_BACK_AFTER_PINNED_JUMP = "vg_back_after_pinned_jump";
+    public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
@@ -136,6 +142,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_MESSAGE_MENU_STAGE3 = "feat_msg_menu_stage3_060";
     public static final String FEATURE_STICKERS_STAGE4 = "feat_stickers_stage4_061";
     public static final String FEATURE_MENU_BACKUP_062 = "feat_menu_backup_062";
+    public static final String FEATURE_QOL_PACK1_063 = "feat_qol_pack1_063";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -175,7 +182,8 @@ public final class VortexGramPrefs {
         FEATURE_MESSAGE_MENU_STAGE2,
         FEATURE_MESSAGE_MENU_STAGE3,
         FEATURE_STICKERS_STAGE4,
-        FEATURE_MENU_BACKUP_062
+        FEATURE_MENU_BACKUP_062,
+        FEATURE_QOL_PACK1_063
     };
 
     private static volatile Context appContext;
@@ -1023,5 +1031,63 @@ public final class VortexGramPrefs {
         VortexGramHooks.setCachedDisablePullToArchive(isDisablePullToArchive(ctx));
         VortexGramHooks.setCachedStickerSize(getStickerSize(ctx));
         VortexGramHooks.setCachedHideTimeOnStickers(isHideTimeOnStickersEnabled(ctx));
+        VortexGramInputTools.setCachedNormalPaste(isNormalPaste(ctx));
+        VortexGramInputTools.setCachedOpenLinksNoConfirm(isOpenLinksNoConfirm(ctx));
+        VortexGramInputTools.setCachedHideCameraTile(isHideCameraTile(ctx));
+        VortexGramInputTools.setCachedBackAfterPinnedJump(isBackAfterPinnedJump(ctx));
+    }
+
+    public static boolean isNormalPaste(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_NORMAL_PASTE, false);
+    }
+
+    public static void setNormalPaste(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_NORMAL_PASTE, enabled).apply();
+        VortexGramInputTools.setCachedNormalPaste(enabled);
+    }
+
+    public static boolean isOpenLinksNoConfirm(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_OPEN_LINKS_NO_CONFIRM, false);
+    }
+
+    public static void setOpenLinksNoConfirm(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_OPEN_LINKS_NO_CONFIRM, enabled).apply();
+        VortexGramInputTools.setCachedOpenLinksNoConfirm(enabled);
+    }
+
+    public static boolean isHideCameraTile(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HIDE_CAMERA_TILE, false);
+    }
+
+    public static void setHideCameraTile(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_CAMERA_TILE, enabled).apply();
+        VortexGramInputTools.setCachedHideCameraTile(enabled);
+    }
+
+    public static boolean isShowDcInProfile(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_SHOW_DC_IN_PROFILE, false);
+    }
+
+    public static void setShowDcInProfile(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_SHOW_DC_IN_PROFILE, enabled).apply();
+    }
+
+    public static boolean isBackAfterPinnedJump(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_BACK_AFTER_PINNED_JUMP, false);
+    }
+
+    public static void setBackAfterPinnedJump(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_BACK_AFTER_PINNED_JUMP, enabled).apply();
+        VortexGramInputTools.setCachedBackAfterPinnedJump(enabled);
     }
 }
