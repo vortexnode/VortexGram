@@ -573,6 +573,7 @@ val extendedMessageActionsPatch = bytecodePatch(
             val drnFlag = if (didReceiveHooked) 1 else 0
             var subItemSetTextMethod = ""
             var subItemSetIconMethod = ""
+            var subItemSetVisMethod = ""
             val subWrapType = subItemWrapperType
             if (subWrapType != null && subWrapType.startsWith("L")) {
                 classDefForEach { cls ->
@@ -584,8 +585,7 @@ val extendedMessageActionsPatch = bytecodePatch(
                             m.returnType == "V"
                         ) {
                             subItemSetTextMethod = m.name
-                        } else if (subItemSetIconMethod.isEmpty() &&
-                            m.parameters.size == 1 &&
+                        } else if (m.parameters.size == 1 &&
                             m.parameters[0].type == "I" &&
                             m.returnType == "V"
                         ) {
@@ -594,14 +594,22 @@ val extendedMessageActionsPatch = bytecodePatch(
                                 mref != null && mref.name == "setIcon" &&
                                     mref.parameterTypes.size == 1 && mref.parameterTypes[0] == "I"
                             } == true
-                            if (callsSetIcon) {
+                            if (subItemSetIconMethod.isEmpty() && callsSetIcon) {
                                 subItemSetIconMethod = m.name
+                            }
+                            val callsSetVis = m.implementation?.instructions?.any { insn ->
+                                val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                mref != null && mref.name == "setVisibility" &&
+                                    mref.parameterTypes.size == 1 && mref.parameterTypes[0] == "I"
+                            } == true
+                            if (subItemSetVisMethod.isEmpty() && callsSetVis) {
+                                subItemSetVisMethod = m.name
                             }
                         }
                     }
                 }
             }
-            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod|$hdrField|$hdrAddMethod|$scrMethod|$hdrHooks|$rmMethod|$ncJavaName|$mdlField|$drnFlag|$subItemSetTextMethod|$subItemSetIconMethod"
+            val packedMenuBridge = "$selField|$ownField|$cmFlag|$poFlag|$grpField|$grpListField|$customIconHookCount|$chatActJavaName|$rpMethod|$fwdMethod|$hdrField|$hdrAddMethod|$scrMethod|$hdrHooks|$rmMethod|$ncJavaName|$mdlField|$drnFlag|$subItemSetTextMethod|$subItemSetIconMethod|$subItemSetVisMethod"
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(

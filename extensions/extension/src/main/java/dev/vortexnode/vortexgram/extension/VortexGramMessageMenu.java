@@ -122,6 +122,7 @@ public final class VortexGramMessageMenu {
     private static volatile String sAddSubItemMethodName;
     private static volatile String sSubItemSetTextMethodName;
     private static volatile String sSubItemSetIconMethodName;
+    private static volatile String sSubItemSetVisMethodName;
     private static volatile String sScrollToMsgMethodName;
     private static volatile int sHeaderMenuHooks;
     private static volatile String sRemoveMsgsMethodName;
@@ -180,6 +181,7 @@ public final class VortexGramMessageMenu {
         if (parts.length >= 18) sDidReceiveHooked = "1".equals(parts[17]);
         if (parts.length >= 19 && !parts[18].isEmpty()) sSubItemSetTextMethodName = parts[18];
         if (parts.length >= 20 && !parts[19].isEmpty()) sSubItemSetIconMethodName = parts[19];
+        if (parts.length >= 21 && !parts[20].isEmpty()) sSubItemSetVisMethodName = parts[20];
     }
 
     public static String getBridgeStatus() {
@@ -194,7 +196,8 @@ public final class VortexGramMessageMenu {
             + "/" + (sScrollToMsgMethodName != null ? sScrollToMsgMethodName : "null")
             + ":" + sHeaderMenuHooks + "/2"
             + "(" + (sSubItemSetTextMethodName != null ? sSubItemSetTextMethodName : "null")
-            + "/" + (sSubItemSetIconMethodName != null ? sSubItemSetIconMethodName : "null") + ")";
+            + "/" + (sSubItemSetIconMethodName != null ? sSubItemSetIconMethodName : "null")
+            + "/" + (sSubItemSetVisMethodName != null ? sSubItemSetVisMethodName : "null") + ")";
         String hide = (sRemoveMsgsMethodName != null ? sRemoveMsgsMethodName : "null")
             + "/" + (sNotifCenterClassName != null ? sNotifCenterClassName : "null")
             + "." + (sMessagesDidLoadFieldName != null ? sMessagesDidLoadFieldName : "null")
@@ -2690,10 +2693,7 @@ public final class VortexGramMessageMenu {
                         sPinnedToggleSubItems.put(chatActivity, subItem);
                         knownHasPinned = Boolean.TRUE.equals(sChatHasPinned.get(chatActivity));
                     }
-                    if (subItem instanceof android.view.View) {
-                        ((android.view.View) subItem).setVisibility(
-                            knownHasPinned ? android.view.View.VISIBLE : android.view.View.GONE);
-                    }
+                    applySubItemVisibility(subItem, knownHasPinned);
                 }
             }
         } catch (Throwable t) {
@@ -2723,10 +2723,7 @@ public final class VortexGramMessageMenu {
             boolean featureEnabled = VortexGramPrefs.isPinnedMenuEnabled(ctx)
                 || VortexGramPrefs.isHidePinnedMessages(ctx);
             boolean visible = hasPinned && featureEnabled;
-            if (subItem instanceof android.view.View) {
-                ((android.view.View) subItem).setVisibility(
-                    visible ? android.view.View.VISIBLE : android.view.View.GONE);
-            }
+            applySubItemVisibility(subItem, visible);
             if (visible) {
                 long dialogId = resolveDialogId(chatActivity, null);
                 boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId);
@@ -2736,6 +2733,29 @@ public final class VortexGramMessageMenu {
                 String pinLabel = VortexGramLocales.t(
                     ctx, hidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
                 applySubItemTextAndIcon(subItem, pinLabel, pinIcon);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void applySubItemVisibility(Object subItem, boolean visible) {
+        if (subItem == null) return;
+        int vis = visible ? android.view.View.VISIBLE : android.view.View.GONE;
+        try {
+            if (subItem instanceof android.view.View) {
+                ((android.view.View) subItem).setVisibility(vis);
+                return;
+            }
+            Class<?> cls = subItem.getClass();
+            Method visMethod = null;
+            if (sSubItemSetVisMethodName != null) {
+                visMethod = findMethodByNameAndParams(cls, sSubItemSetVisMethodName, int.class);
+            }
+            if (visMethod == null) {
+                visMethod = findMethodByNameAndParams(cls, "setVisibility", int.class);
+            }
+            if (visMethod != null) {
+                visMethod.setAccessible(true);
+                visMethod.invoke(subItem, vis);
             }
         } catch (Throwable ignored) {}
     }

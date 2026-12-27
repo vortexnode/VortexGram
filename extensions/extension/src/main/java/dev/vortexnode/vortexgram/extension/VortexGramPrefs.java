@@ -479,7 +479,10 @@ public final class VortexGramPrefs {
         return prefs(ctx).getBoolean(KEY_HIDE_PINNED_MESSAGES, false);
     }
     public static void setHidePinnedMessages(Context ctx, boolean v) {
-        prefs(ctx).edit().putBoolean(KEY_HIDE_PINNED_MESSAGES, v).apply();
+        prefs(ctx).edit()
+            .putBoolean(KEY_HIDE_PINNED_MESSAGES, v)
+            .putString(KEY_PINNED_GLOBAL_SHOW, "")
+            .apply();
     }
 
     public static boolean isHideKeyboardOnScroll(Context ctx) {
