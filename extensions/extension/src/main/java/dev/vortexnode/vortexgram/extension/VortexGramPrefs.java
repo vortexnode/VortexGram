@@ -104,6 +104,10 @@ public final class VortexGramPrefs {
     public static final String KEY_BACK_AFTER_PINNED_JUMP = "vg_back_after_pinned_jump";
     public static final String KEY_FLOATING_DATE_FULL = "vg_floating_date_full";
     public static final String KEY_PINNED_OVERRIDES = "vg_pinned_overrides";
+    public static final String KEY_KEEP_VIDEOS_MUTED = "vg_keep_videos_muted";
+    public static final String KEY_VOLUME_BUTTONS_VIDEO_CONTROL = "vg_volume_buttons_video_control";
+    public static final String KEY_AUTOPAUSE_VIDEO_ON_BG = "vg_autopause_video_on_bg";
+    public static final String KEY_LOCKED_VOICE_GUARD = "vg_locked_voice_guard";
     public static final int PINNED_OVERRIDE_DEFAULT = 0;
     public static final int PINNED_OVERRIDE_HIDE = 1;
     public static final int PINNED_OVERRIDE_SHOW = 2;
@@ -148,6 +152,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_STICKERS_STAGE4 = "feat_stickers_stage4_061";
     public static final String FEATURE_MENU_BACKUP_062 = "feat_menu_backup_062";
     public static final String FEATURE_QOL_PACK1_063 = "feat_qol_pack1_063";
+    public static final String FEATURE_MEDIA_ENHANCER_064 = "feat_media_enhancer_064";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -188,7 +193,8 @@ public final class VortexGramPrefs {
         FEATURE_MESSAGE_MENU_STAGE3,
         FEATURE_STICKERS_STAGE4,
         FEATURE_MENU_BACKUP_062,
-        FEATURE_QOL_PACK1_063
+        FEATURE_QOL_PACK1_063,
+        FEATURE_MEDIA_ENHANCER_064
     };
 
     private static volatile Context appContext;
@@ -1145,5 +1151,45 @@ public final class VortexGramPrefs {
             sb.append(dialogId).append(':').append(state);
         }
         p.edit().putString(KEY_PINNED_OVERRIDES, sb.toString()).apply();
+    }
+
+    public static boolean isKeepVideosMuted(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_KEEP_VIDEOS_MUTED, false);
+    }
+
+    public static void setKeepVideosMuted(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_KEEP_VIDEOS_MUTED, enabled).apply();
+    }
+
+    public static boolean isVolumeButtonsVideoControl(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_VOLUME_BUTTONS_VIDEO_CONTROL, false);
+    }
+
+    public static void setVolumeButtonsVideoControl(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_VOLUME_BUTTONS_VIDEO_CONTROL, enabled).apply();
+    }
+
+    public static boolean isAutoPauseVideoOnBg(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_AUTOPAUSE_VIDEO_ON_BG, false);
+    }
+
+    public static void setAutoPauseVideoOnBg(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_VIDEO_ON_BG, enabled).apply();
+    }
+
+    public static boolean isLockedVoiceGuard(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_LOCKED_VOICE_GUARD, false);
+    }
+
+    public static void setLockedVoiceGuard(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_LOCKED_VOICE_GUARD, enabled).apply();
     }
 }

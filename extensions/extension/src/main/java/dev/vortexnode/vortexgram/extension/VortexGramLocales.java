@@ -493,7 +493,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "В сообщении нет текста",
             "msg_menu_photo_copied", "Фото скопировано в буфер обмена",
             "msg_menu_photo_not_loaded", "Фото еще не загружено",
-            "page_message_menu", "Контекстное меню сообщения"
+            "page_message_menu", "Контекстное меню сообщения",
+            "keep_videos_muted", "Старт видео без звука",
+            "keep_videos_muted_sub", "Видео в просмотрщике запускаются без звука; кнопка громкости + включает звук",
+            "volume_buttons_video_control", "Звук видео кнопками громкости",
+            "volume_buttons_video_control_sub", "Громкость + включает звук видео, а убавление до минимума выключает его",
+            "autopause_video_on_bg", "Автопауза видео при сворачивании",
+            "autopause_video_on_bg_sub", "Ставить на паузу видео и видеокружки при сворачивании приложения (кроме PiP)",
+            "locked_voice_guard", "Защита голосовых при блокировке",
+            "locked_voice_guard_sub", "Блокировать случайный запуск голосовых и видеокружков при заблокированном экране (музыка работает)"
         );
     }
 
@@ -882,7 +890,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "У повідомленні немає тексту",
             "msg_menu_photo_copied", "Фото скопійовано в буфер обміну",
             "msg_menu_photo_not_loaded", "Фото ще не завантажено",
-            "page_message_menu", "Контекстне меню повідомлення"
+            "page_message_menu", "Контекстне меню повідомлення",
+            "keep_videos_muted", "Старт відео без звуку",
+            "keep_videos_muted_sub", "Відео у переглядачі запускаються без звуку; кнопка гучності + вмикає звук",
+            "volume_buttons_video_control", "Звук відео кнопками гучності",
+            "volume_buttons_video_control_sub", "Гучність + вмикає звук відео, а зменшення до мінімуму вимикає його",
+            "autopause_video_on_bg", "Автопауза відео при згортанні",
+            "autopause_video_on_bg_sub", "Ставити на паузу відео та відеоповідомлення при згортанні додатку (крім PiP)",
+            "locked_voice_guard", "Захист голосових при блокуванні",
+            "locked_voice_guard_sub", "Блокувати випадковий запуск голосових і кружечків на заблокованому екрані (музика працює)"
         );
     }
 
@@ -1271,7 +1287,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "El mensaje no tiene texto",
             "msg_menu_photo_copied", "Foto copiada al portapapeles",
             "msg_menu_photo_not_loaded", "La foto aún no se ha descargado",
-            "page_message_menu", "Menú contextual del mensaje"
+            "page_message_menu", "Menú contextual del mensaje",
+            "keep_videos_muted", "Iniciar videos silenciados",
+            "keep_videos_muted_sub", "Los videos se abren sin sonido en el visor; pulsa Volumen + para activar el audio",
+            "volume_buttons_video_control", "Controlar sonido de video con botones de volumen",
+            "volume_buttons_video_control_sub", "Volumen + activa el sonido del video y bajar al minimo lo silencia",
+            "autopause_video_on_bg", "Pausar video al minimizar",
+            "autopause_video_on_bg_sub", "Pausa videos y videomensajes al pasar la app a segundo plano (excepto PiP)",
+            "locked_voice_guard", "Proteccion de notas de voz en pantalla bloqueada",
+            "locked_voice_guard_sub", "Bloquea la reproduccion accidental de notas de voz y video con la pantalla bloqueada (la musica sigue funcionando)"
         );
     }
 
@@ -1660,7 +1684,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "A mensagem não tem texto",
             "msg_menu_photo_copied", "Foto copiada para a área de transferência",
             "msg_menu_photo_not_loaded", "A foto ainda não foi baixada",
-            "page_message_menu", "Menu de contexto da mensagem"
+            "page_message_menu", "Menu de contexto da mensagem",
+            "keep_videos_muted", "Iniciar videos sem som",
+            "keep_videos_muted_sub", "Abre videos silenciados no visualizador; pressione Volume + para ativar o som",
+            "volume_buttons_video_control", "Controlar som do video pelos botoes de volume",
+            "volume_buttons_video_control_sub", "Volume + ativa o som do video e diminuir ate o minimo silencia",
+            "autopause_video_on_bg", "Pausar video em segundo plano",
+            "autopause_video_on_bg_sub", "Pausa videos e recados de video ao minimizar o app (exceto Picture-in-Picture)",
+            "locked_voice_guard", "Protecao de audios na tela bloqueada",
+            "locked_voice_guard_sub", "Bloqueia reproducao acidental de audios e recados de video com a tela bloqueada (musica continua normal)"
         );
     }
 
@@ -2049,7 +2081,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Nachricht enthält keinen Text",
             "msg_menu_photo_copied", "Foto in Zwischenablage kopiert",
             "msg_menu_photo_not_loaded", "Foto ist noch nicht heruntergeladen",
-            "page_message_menu", "Nachrichten-Kontextmenü"
+            "page_message_menu", "Nachrichten-Kontextmenü",
+            "keep_videos_muted", "Videos stumm starten",
+            "keep_videos_muted_sub", "Videos im Viewer ohne Ton starten; Lauter-Taste schaltet den Ton ein",
+            "volume_buttons_video_control", "Videoton mit Lautstaerketasten steuern",
+            "volume_buttons_video_control_sub", "Lauter aktiviert den Videoton, Leiser bis zum Minimum schaltet stumm",
+            "autopause_video_on_bg", "Video im Hintergrund pausieren",
+            "autopause_video_on_bg_sub", "Videos und Videonachrichten beim Minimieren pausieren (ausser Bild-in-Bild)",
+            "locked_voice_guard", "Sprachnachrichten-Schutz bei Sperrbildschirm",
+            "locked_voice_guard_sub", "Versehentliches Abspielen von Sprach- und Videonachrichten bei gesperrtem Bildschirm blockieren (Musik bleibt erlaubt)"
         );
     }
 
@@ -2438,7 +2478,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Le message ne contient aucun texte",
             "msg_menu_photo_copied", "Photo copiée dans le presse-papiers",
             "msg_menu_photo_not_loaded", "La photo n'est pas encore téléchargée",
-            "page_message_menu", "Menu contextuel du message"
+            "page_message_menu", "Menu contextuel du message",
+            "keep_videos_muted", "Demarrer les videos en muet",
+            "keep_videos_muted_sub", "Ouvre les videos sans son dans la visionneuse; appuyez sur Volume + pour retablir le son",
+            "volume_buttons_video_control", "Controler le son video avec les touches de volume",
+            "volume_buttons_video_control_sub", "Volume + reactive le son de la video et baisser au minimum coupe le son",
+            "autopause_video_on_bg", "Pause auto des videos en arriere-plan",
+            "autopause_video_on_bg_sub", "Met en pause les videos et notes video lors de la reduction de l'app (sauf PiP)",
+            "locked_voice_guard", "Protection des vocaux ecran verrouille",
+            "locked_voice_guard_sub", "Bloque la lecture accidentelle des vocaux et notes video sur ecran verrouille (la musique reste autorisee)"
         );
     }
 
@@ -2827,7 +2875,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Il messaggio non contiene testo",
             "msg_menu_photo_copied", "Foto copiata negli appunti",
             "msg_menu_photo_not_loaded", "La foto non è ancora stata scaricata",
-            "page_message_menu", "Menu contestuale del messaggio"
+            "page_message_menu", "Menu contestuale del messaggio",
+            "keep_videos_muted", "Avvia video senza audio",
+            "keep_videos_muted_sub", "Apre i video muti nel visualizzatore; premi Volume + per attivare l'audio",
+            "volume_buttons_video_control", "Controlla audio video con i tasti volume",
+            "volume_buttons_video_control_sub", "Volume + riattiva l'audio del video e abbassare al minimo lo silenzia",
+            "autopause_video_on_bg", "Pausa automatica video in background",
+            "autopause_video_on_bg_sub", "Mette in pausa video e videomessaggi quando riduci l'app (tranne PiP)",
+            "locked_voice_guard", "Protezione vocali a schermo bloccato",
+            "locked_voice_guard_sub", "Blocca la riproduzione accidentale di vocali e videomessaggi a schermo bloccato (la musica resta attiva)"
         );
     }
 
@@ -3216,7 +3272,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Wiadomość nie zawiera tekstu",
             "msg_menu_photo_copied", "Zdjęcie skopiowano do schowka",
             "msg_menu_photo_not_loaded", "Zdjęcie nie zostało jeszcze pobrane",
-            "page_message_menu", "Menu kontekstowe wiadomości"
+            "page_message_menu", "Menu kontekstowe wiadomości",
+            "keep_videos_muted", "Uruchamiaj wideo wyciszone",
+            "keep_videos_muted_sub", "Otwiera wideo bez dzwieku w przegladarce; przycisk Glosnosc + wlacza dzwiek",
+            "volume_buttons_video_control", "Steruj dzwiekiem wideo przyciskami glosnosci",
+            "volume_buttons_video_control_sub", "Glosnosc + wlacza dzwiek wideo, a sciszenie do minimum wycisza go",
+            "autopause_video_on_bg", "Autopauza wideo w tle",
+            "autopause_video_on_bg_sub", "Wstrzymuje wideo i wiadomosci wideo przy minimalizacji aplikacji (poza PiP)",
+            "locked_voice_guard", "Ochrona glosowek na zablokowanym ekranie",
+            "locked_voice_guard_sub", "Blokuje przypadkowe odtwarzanie glosowek i wiadomosci wideo na zablokowanym ekranie (muzyka dziala)"
         );
     }
 
@@ -3605,7 +3669,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Mesajda metin yok",
             "msg_menu_photo_copied", "Fotoğraf panoya kopyalandı",
             "msg_menu_photo_not_loaded", "Fotoğraf henüz indirilmedi",
-            "page_message_menu", "Mesaj bağlam menüsü"
+            "page_message_menu", "Mesaj bağlam menüsü",
+            "keep_videos_muted", "Videolari sessiz baslat",
+            "keep_videos_muted_sub", "Videolar goruntuleyicide sessiz acilir; sesi acmak icin Ses + tusuna basin",
+            "volume_buttons_video_control", "Video sesini ses tuslariyla kontrol et",
+            "volume_buttons_video_control_sub", "Ses + video sesini acar, en dusuge indirmek sesi kapatir",
+            "autopause_video_on_bg", "Arka planda videoyu otomatik duraklat",
+            "autopause_video_on_bg_sub", "Uygulama kucultuldugunde videolari ve video mesajlarini duraklatir (PiP haric)",
+            "locked_voice_guard", "Kilitli ekranda sesli mesaj korumasi",
+            "locked_voice_guard_sub", "Ekran kilitliyken sesli mesaj ve video mesajlarinin yanlislikla calinmasini engeller (muzik calismaya devam eder)"
         );
     }
 
@@ -3994,7 +4066,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "لا يوجد نص في الرسالة",
             "msg_menu_photo_copied", "تم نسخ الصورة إلى الحافظة",
             "msg_menu_photo_not_loaded", "لم يتم تنزيل الصورة بعد",
-            "page_message_menu", "قائمة سياق الرسالة"
+            "page_message_menu", "قائمة سياق الرسالة",
+            "keep_videos_muted", "بدء تشغيل الفيديو بدون صوت",
+            "keep_videos_muted_sub", "تفتح الفيديوهات مكتومة في العارض; زر رفع الصوت + يعيد الصوت",
+            "volume_buttons_video_control", "التحكم بصوت الفيديو بازرار الصوت",
+            "volume_buttons_video_control_sub", "زر رفع الصوت + يفعل الصوت وخفضه للحد الادنى يكتمه",
+            "autopause_video_on_bg", "ايقاف الفيديو تلقائيا في الخلفية",
+            "autopause_video_on_bg_sub", "ايقاف الفيديوهات ورسائل الفيديو مؤقتا عند تصغير التطبيق (باستثناء PiP)",
+            "locked_voice_guard", "حماية الرسائل الصوتية عند قفل الشاشة",
+            "locked_voice_guard_sub", "منع التشغيل العرضي للرسائل الصوتية ورسائل الفيديو اثناء قفل الشاشة (الموسيقى تعمل كالمعتاد)"
         );
     }
 
@@ -4383,7 +4463,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "پیام متنی ندارد",
             "msg_menu_photo_copied", "عکس در کلیپ بورد کپی شد",
             "msg_menu_photo_not_loaded", "عکس هنوز دانلود نشده است",
-            "page_message_menu", "منوی زمینه پیام"
+            "page_message_menu", "منوی زمینه پیام",
+            "keep_videos_muted", "شروع ویدیوها بدون صدا",
+            "keep_videos_muted_sub", "ویدیوها در نمایشگر بی صدا باز می شوند; دکمه افزایش صدا + صدا را فعال می کند",
+            "volume_buttons_video_control", "کنترل صدای ویدیو با دکمه های صدا",
+            "volume_buttons_video_control_sub", "افزایش صدا + صدای ویدیو را باز می کند و کاهش تا حداقل آن را قطع می کند",
+            "autopause_video_on_bg", "توقف خودکار ویدیو در پس زمینه",
+            "autopause_video_on_bg_sub", "متوقف کردن ویدیوها و پیام های ویدیویی هنگام کوچک کردن برنامه (به جز PiP)",
+            "locked_voice_guard", "محافظت از پیام صوتی در صفحه قفل",
+            "locked_voice_guard_sub", "جلوگیری از پخش تصادفی پیام های صوتی و ویدیویی هنگام قفل بودن صفحه (موسیقی فعال می ماند)"
         );
     }
 
@@ -4772,7 +4860,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "संदेश में कोई टेक्स्ट नहीं है",
             "msg_menu_photo_copied", "फ़ोटो क्लिपबोर्ड पर कॉपी हो गई",
             "msg_menu_photo_not_loaded", "फ़ोटो अभी डाउनलोड नहीं हुई है",
-            "page_message_menu", "संदेश संदर्भ मेनू"
+            "page_message_menu", "संदेश संदर्भ मेनू",
+            "keep_videos_muted", "वीडियो म्यूट शुरू करें",
+            "keep_videos_muted_sub", "व्यूअर में वीडियो बिना आवाज के शुरू होते हैं; आवाज चालू करने के लिए वॉल्यूम + दबाएं",
+            "volume_buttons_video_control", "वॉल्यूम बटन से वीडियो ध्वनि नियंत्रण",
+            "volume_buttons_video_control_sub", "वॉल्यूम + वीडियो की आवाज चालू करता है और न्यूनतम करने पर म्यूट हो जाता है",
+            "autopause_video_on_bg", "बैकग्राउंड में वीडियो ऑटो-पॉज",
+            "autopause_video_on_bg_sub", "ऐप मिनिमाइज करने पर वीडियो और वीडियो नोट्स पॉज करें (PiP को छोड़कर)",
+            "locked_voice_guard", "लॉक स्क्रीन वॉइस सुरक्षा",
+            "locked_voice_guard_sub", "स्क्रीन लॉक होने पर वॉइस और वीडियो नोट्स के गलती से चलने को रोकें (संगीत चलता रहेगा)"
         );
     }
 
@@ -5161,7 +5257,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "消息中没有文本",
             "msg_menu_photo_copied", "图片已复制到剪贴板",
             "msg_menu_photo_not_loaded", "图片尚未下载",
-            "page_message_menu", "消息上下文菜单"
+            "page_message_menu", "消息上下文菜单",
+            "keep_videos_muted", "视频默认静音播放",
+            "keep_videos_muted_sub", "在查看器中静音打开视频; 按音量+键恢复声音",
+            "volume_buttons_video_control", "使用音量键控制视频声音",
+            "volume_buttons_video_control_sub", "按音量+取消静音, 调至最低音量时自动静音",
+            "autopause_video_on_bg", "切到后台自动暂停视频",
+            "autopause_video_on_bg_sub", "最小化应用时暂停视频和圆形视频消息 (画中画模式除外)",
+            "locked_voice_guard", "锁屏防误触语音播放",
+            "locked_voice_guard_sub", "锁屏时阻止意外播放语音和圆形视频消息 (不影响音乐播放)"
         );
     }
 
@@ -5550,7 +5654,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "メッセージにテキストがありません",
             "msg_menu_photo_copied", "写真をクリップボードにコピーしました",
             "msg_menu_photo_not_loaded", "写真はまだダウンロードされていません",
-            "page_message_menu", "メッセージコンテキストメニュー"
+            "page_message_menu", "メッセージコンテキストメニュー",
+            "keep_videos_muted", "動画をミュートで開始",
+            "keep_videos_muted_sub", "ビューアーで動画を無音で開始します; 音量+ボタンで音をオンにできます",
+            "volume_buttons_video_control", "音量ボタンで動画の音声を操作",
+            "volume_buttons_video_control_sub", "音量+でミュート解除、最小まで下げるとミュートにします",
+            "autopause_video_on_bg", "バックグラウンド時に動画を自動一時停止",
+            "autopause_video_on_bg_sub", "アプリを最小化したときに動画とビデオメッセージを一時停止します (PiPを除く)",
+            "locked_voice_guard", "ロック画面でのボイス誤再生防止",
+            "locked_voice_guard_sub", "画面ロック中のボイスやビデオメッセージの誤再生をブロックします (音楽は再生可能)"
         );
     }
 
@@ -5939,7 +6051,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "메시지에 텍스트가 없습니다",
             "msg_menu_photo_copied", "사진을 클립보드에 복사했습니다",
             "msg_menu_photo_not_loaded", "사진이 아직 다운로드되지 않았습니다",
-            "page_message_menu", "메시지 컨텍스트 메뉴"
+            "page_message_menu", "메시지 컨텍스트 메뉴",
+            "keep_videos_muted", "동영상 음소거로 시작",
+            "keep_videos_muted_sub", "뷰어에서 동영상을 음소거로 시작하며 볼륨+ 버튼으로 소리를 켭니다",
+            "volume_buttons_video_control", "볼륨 버튼으로 동영상 소리 제어",
+            "volume_buttons_video_control_sub", "볼륨+로 동영상 음소거를 해제하고 최소로 내리면 음소거합니다",
+            "autopause_video_on_bg", "백그라운드 전환 시 동영상 자동 일시정지",
+            "autopause_video_on_bg_sub", "앱을 최소화하면 동영상과 영상 메시지를 일시정지합니다 (PiP 제외)",
+            "locked_voice_guard", "잠금 화면 음성 오작동 방지",
+            "locked_voice_guard_sub", "화면이 잠겨 있을 때 음성 및 영상 메시지의 실수 재생을 차단합니다 (음악 재생은 유지)"
         );
     }
 
@@ -6328,7 +6448,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Pesan tidak memiliki teks",
             "msg_menu_photo_copied", "Foto disalin ke papan klip",
             "msg_menu_photo_not_loaded", "Foto belum diunduh",
-            "page_message_menu", "Menu konteks pesan"
+            "page_message_menu", "Menu konteks pesan",
+            "keep_videos_muted", "Mulai video dalam keadaan bisu",
+            "keep_videos_muted_sub", "Buka video tanpa suara di penampil; tekan Volume + untuk menyalakan suara",
+            "volume_buttons_video_control", "Kontrol suara video dengan tombol volume",
+            "volume_buttons_video_control_sub", "Volume + menyalakan suara video dan menurunkan ke minimum membisukannya",
+            "autopause_video_on_bg", "Jeda otomatis video di latar belakang",
+            "autopause_video_on_bg_sub", "Jeda video dan pesan video saat aplikasi diminimalkan (kecuali PiP)",
+            "locked_voice_guard", "Perlindungan pesan suara saat layar terkunci",
+            "locked_voice_guard_sub", "Blokir pemutaran tidak sengaja pesan suara dan video saat layar terkunci (musik tetap berjalan)"
         );
     }
 
@@ -6717,7 +6845,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Tin nhắn không có văn bản",
             "msg_menu_photo_copied", "Đã sao chép ảnh vào khay nhớ tạm",
             "msg_menu_photo_not_loaded", "Ảnh chưa được tải xuống",
-            "page_message_menu", "Menu ngữ cảnh tin nhắn"
+            "page_message_menu", "Menu ngữ cảnh tin nhắn",
+            "keep_videos_muted", "Bat dau video o che do tat tieng",
+            "keep_videos_muted_sub", "Mo video khong tieng trong trinh xem; nhan Am luong + de bat tieng",
+            "volume_buttons_video_control", "Dieu khien am thanh video bang phim am luong",
+            "volume_buttons_video_control_sub", "Am luong + bat tieng video va giam ve muc thap nhat se tat tieng",
+            "autopause_video_on_bg", "Tu dong tam dung video khi thu nho",
+            "autopause_video_on_bg_sub", "Tam dung video va tin nhan video khi thu nho ung dung (tru PiP)",
+            "locked_voice_guard", "Chong phat nham tin nhan thoai khi khoa man hinh",
+            "locked_voice_guard_sub", "Chan phat nham tin nhan thoai va video tron khi man hinh dang khoa (nhac van phat binh thuong)"
         );
     }
 
@@ -7106,7 +7242,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Bericht bevat geen tekst",
             "msg_menu_photo_copied", "Foto gekopieerd naar klembord",
             "msg_menu_photo_not_loaded", "Foto is nog niet gedownload",
-            "page_message_menu", "Contextmenu voor berichten"
+            "page_message_menu", "Contextmenu voor berichten",
+            "keep_videos_muted", "Video's gedempt starten",
+            "keep_videos_muted_sub", "Open video's zonder geluid in de viewer; druk op Volume + om geluid in te schakelen",
+            "volume_buttons_video_control", "Videogeluid regelen met volumeknoppen",
+            "volume_buttons_video_control_sub", "Volume + schakelt videogeluid in en verlagen naar minimum dempt het",
+            "autopause_video_on_bg", "Video pauzeren op achtergrond",
+            "autopause_video_on_bg_sub", "Pauzeer video's en videoberichten bij minimaliseren van de app (behalve PiP)",
+            "locked_voice_guard", "Spraakbericht-beveiliging bij vergrendeld scherm",
+            "locked_voice_guard_sub", "Blokkeer per ongeluk afspelen van spraak- en videoberichten bij vergrendeld scherm (muziek blijft werken)"
         );
     }
 
@@ -7495,7 +7639,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Ujumbe hauna maandishi",
             "msg_menu_photo_copied", "Picha imenakiliwa kwenye ubao wa kunakili",
             "msg_menu_photo_not_loaded", "Picha bado haijapakuliwa",
-            "page_message_menu", "Menyu ya muktadha wa ujumbe"
+            "page_message_menu", "Menyu ya muktadha wa ujumbe",
+            "keep_videos_muted", "Anza video bila sauti",
+            "keep_videos_muted_sub", "Fungua video bila sauti kwenye kitazamaji; bonyeza Sauti + kuwasha sauti",
+            "volume_buttons_video_control", "Dhibiti sauti ya video kwa vitufe vya sauti",
+            "volume_buttons_video_control_sub", "Sauti + huwasha sauti ya video na kupunguza hadi chini kabisa huizima",
+            "autopause_video_on_bg", "Sitisha video kiotomatiki nyuma",
+            "autopause_video_on_bg_sub", "Sitisha video na ujumbe wa video unapopunguza programu (isipokuwa PiP)",
+            "locked_voice_guard", "Ulinzi wa sauti skrini ikiwa imefungwa",
+            "locked_voice_guard_sub", "Zuia uchezaji wa bahati mbaya wa ujumbe wa sauti na video skrini ikiwa imefungwa (muziki unaendelea)"
         );
     }
 
@@ -7884,7 +8036,15 @@ public final class VortexGramLocales {
             "msg_menu_no_text", "Message has no text",
             "msg_menu_photo_copied", "Photo copied to clipboard",
             "msg_menu_photo_not_loaded", "Photo is not downloaded yet",
-            "page_message_menu", "Message context menu"
+            "page_message_menu", "Message context menu",
+            "keep_videos_muted", "Start videos muted",
+            "keep_videos_muted_sub", "Open videos in the viewer muted; press Volume + to unmute",
+            "volume_buttons_video_control", "Control video sound with volume keys",
+            "volume_buttons_video_control_sub", "Volume + unmutes video playback and lowering to minimum mutes it",
+            "autopause_video_on_bg", "Auto-pause video in background",
+            "autopause_video_on_bg_sub", "Pause videos and video notes when minimizing the app (except Picture-in-Picture)",
+            "locked_voice_guard", "Locked-screen voice guard",
+            "locked_voice_guard_sub", "Block accidental voice and video-note playback while the screen is locked (music stays allowed)"
         );
     }
 

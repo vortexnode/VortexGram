@@ -5,7 +5,7 @@
   "patches": [
     {
       "name": "VortexGram Core",
-      "description": "Dedicated VortexGram Settings (20 locales, live search, AMOLED Black, chat ergonomics, media controls, long-post folding), About updater, diagnostic logs, cert spoof, ad/analytics/upsell/stories/update controls."
+      "description": "Dedicated VortexGram Settings (20 locales, live search, AMOLED Black, chat ergonomics), About updater, diagnostic logs, cert spoof, ad/analytics/upsell/stories/update controls."
     },
     {
       "name": "Extended Message Actions",
@@ -20,9 +20,13 @@
       "description": "Bypasses channel and group content restrictions (copy, save media, forward), allows screenshots everywhere (strips FLAG_SECURE), disables screenshot notifications, and keeps deleted messages with a localized deleted mark. Enabled by default when patching; individual toggles start OFF in VortexGram Settings."
     },
     {
+      "name": "Media & Audio Enhancer",
+      "description": "Media, video player, and voice controls: start videos muted, volume button video sound control, auto-pause video on background, locked-screen voice guard, rear camera for video notes, original filenames, voice in full music player, faster downloads, disable auto-next, HD photo default, per-chat auto-download override, default video quality, and hide gallery camera tile. Enabled by default when patching; individual toggles start OFF in VortexGram Settings."
+    },
+    {
       "name": "Change package and app name",
       "description": "Enabled by default (dev.vortexnode.gram / VortexGram): changes the package name, app display name, permissions, provider authorities, and internal references so VortexGram can be installed alongside official Telegram."
     }
   ],
-  "version": "0.1.0-test63-fix4"
+  "version": "0.1.0-test64"
 }

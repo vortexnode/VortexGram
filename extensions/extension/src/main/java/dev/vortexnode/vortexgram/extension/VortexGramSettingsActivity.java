@@ -627,18 +627,21 @@ public class VortexGramSettingsActivity extends Activity {
                 || (VortexGramHooks.isExtendedMessageActionsPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1)),
             v -> showPage(PAGE_CHATS, true, false)
         ));
-        featuresCard.addView(VortexGramOneUi.createDivider(this));
-        featuresCard.addView(VortexGramOneUi.createNavRow(
-            this, VortexGramOneUi.ICON_MEDIA, 0xFFE91E63,
-            VortexGramLocales.t(this, "sec_media"),
-            VortexGramLocales.t(this, "sec_media_sub"),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_BLOCK3)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_MEDIA)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_VIDEO_QUALITY)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063),
-            v -> showPage(PAGE_MEDIA, true, false)
-        ));
+        if (VortexGramMediaTools.isMediaEnhancerPatched()) {
+            featuresCard.addView(VortexGramOneUi.createDivider(this));
+            featuresCard.addView(VortexGramOneUi.createNavRow(
+                this, VortexGramOneUi.ICON_MEDIA, 0xFFE91E63,
+                VortexGramLocales.t(this, "sec_media"),
+                VortexGramLocales.t(this, "sec_media_sub"),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_BLOCK3)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_MEDIA)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_VIDEO_QUALITY)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+                v -> showPage(PAGE_MEDIA, true, false)
+            ));
+        }
         featuresCard.addView(VortexGramOneUi.createDivider(this));
         featuresCard.addView(VortexGramOneUi.createNavRow(
             this, VortexGramOneUi.ICON_PRIVACY, 0xFF00A884,
@@ -1130,6 +1133,19 @@ public class VortexGramSettingsActivity extends Activity {
         body.addView(inputCard);
 
         // Card 3: Message menu & quick actions
+        if (VortexGramMediaTools.isMediaEnhancerPatched()) {
+            String[][] mediaEnhItems = new String[][] {
+                { PAGE_MEDIA, VortexGramLocales.t(this, "keep_videos_muted"), "mute video silent start muted photo viewer без звука старт видео" },
+                { PAGE_MEDIA, VortexGramLocales.t(this, "volume_buttons_video_control"), "volume buttons keys unmute mute video sound кнопки громкости звук видео" },
+                { PAGE_MEDIA, VortexGramLocales.t(this, "autopause_video_on_bg"), "autopause pause video background minimize round кружок автопауза сворачивание" },
+                { PAGE_MEDIA, VortexGramLocales.t(this, "locked_voice_guard"), "locked screen keyguard voice audio pocket guard защита голосовые заблокирован экран" },
+            };
+            for (String[] row : mediaEnhItems) {
+                if ((row[1] + " " + row[2]).toLowerCase(java.util.Locale.ROOT).contains(q)) {
+                    results.add(row);
+                }
+            }
+        }
         if (VortexGramHooks.isExtendedMessageActionsPatched()) {
             body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_msg_actions")));
             LinearLayout msgCard = VortexGramOneUi.createCard(this);
@@ -1545,6 +1561,56 @@ public class VortexGramSettingsActivity extends Activity {
             v -> showPage(PAGE_AUTODL_WHITELIST, true, false)
         ));
         card.addView(VortexGramOneUi.createDivider(this));
+        if (VortexGramMediaTools.isMediaEnhancerPatched()) {
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "keep_videos_muted"),
+                VortexGramLocales.t(this, "keep_videos_muted_sub"),
+                VortexGramPrefs.isKeepVideosMuted(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+                checked -> {
+                    VortexGramPrefs.setKeepVideosMuted(this, checked);
+                    VortexGramLogManager.i(this, "keep_videos_muted=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "volume_buttons_video_control"),
+                VortexGramLocales.t(this, "volume_buttons_video_control_sub"),
+                VortexGramPrefs.isVolumeButtonsVideoControl(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+                checked -> {
+                    VortexGramPrefs.setVolumeButtonsVideoControl(this, checked);
+                    VortexGramLogManager.i(this, "volume_buttons_video_control=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "autopause_video_on_bg"),
+                VortexGramLocales.t(this, "autopause_video_on_bg_sub"),
+                VortexGramPrefs.isAutoPauseVideoOnBg(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+                checked -> {
+                    VortexGramPrefs.setAutoPauseVideoOnBg(this, checked);
+                    VortexGramLogManager.i(this, "autopause_video_on_bg=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "locked_voice_guard"),
+                VortexGramLocales.t(this, "locked_voice_guard_sub"),
+                VortexGramPrefs.isLockedVoiceGuard(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+                checked -> {
+                    VortexGramPrefs.setLockedVoiceGuard(this, checked);
+                    VortexGramLogManager.i(this, "locked_voice_guard=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+        }
         card.addView(VortexGramOneUi.createSubNavRow(
             this,
             VortexGramLocales.t(this, "default_video_quality"),
