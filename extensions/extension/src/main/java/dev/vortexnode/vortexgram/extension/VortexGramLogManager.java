@@ -604,11 +604,11 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isFloatingDateFull(ctx)
             + " | media_enhancer_patch=" + VortexGramMediaTools.isMediaEnhancerPatched()
             + " | media_bridge=" + VortexGramMediaTools.getMediaBridgeStatus()
-            + " | media_enh(mute/vol/bgPause/lockVoice)="
+            + " | media_enh(mute/apVid/apRnd/apVce)="
             + VortexGramPrefs.isKeepVideosMuted(ctx) + "/"
-            + VortexGramPrefs.isVolumeButtonsVideoControl(ctx) + "/"
-            + VortexGramPrefs.isAutoPauseVideoOnBg(ctx) + "/"
-            + VortexGramPrefs.isLockedVoiceGuard(ctx)
+            + VortexGramPrefs.isAutoPauseVideo(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseRound(ctx) + "/"
+            + VortexGramPrefs.isAutoPauseVoice(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 

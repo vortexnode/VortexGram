@@ -42,6 +42,7 @@ public class VortexGramSettingsActivity extends Activity {
     private static final String PAGE_MEDIA = "media";
     private static final String PAGE_AUTODL_WHITELIST = "autodl_whitelist";
     private static final String PAGE_VIDEO_QUALITY = "video_quality";
+    private static final String PAGE_AUTOPAUSE_MEDIA = "autopause_media";
     private static final String PAGE_PRIVACY = "privacy";
     private static final String PAGE_CLEANUP = "cleanup";
     private static final String PAGE_SEND_CONFIRM = "send_confirm";
@@ -83,7 +84,7 @@ public class VortexGramSettingsActivity extends Activity {
                 if (openedFromSearch && !PAGE_HUB.equals(currentPage)) {
                     openedFromSearch = false;
                     showPage(PAGE_HUB, true, true);
-                } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
+                } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage) || PAGE_AUTOPAUSE_MEDIA.equals(currentPage)) {
                     showPage(PAGE_MEDIA, true, true);
                 } else if (PAGE_CLEANUP.equals(currentPage)) {
                     showPage(PAGE_APPEARANCE, true, true);
@@ -333,7 +334,7 @@ public class VortexGramSettingsActivity extends Activity {
         if (openedFromSearch && !PAGE_HUB.equals(currentPage)) {
             openedFromSearch = false;
             showPage(PAGE_HUB, true, true);
-        } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
+        } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage) || PAGE_AUTOPAUSE_MEDIA.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_APPEARANCE, true, true);
@@ -351,7 +352,7 @@ public class VortexGramSettingsActivity extends Activity {
         if (openedFromSearch && !PAGE_HUB.equals(currentPage)) {
             openedFromSearch = false;
             showPage(PAGE_HUB, true, true);
-        } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage)) {
+        } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage) || PAGE_AUTOPAUSE_MEDIA.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_APPEARANCE, true, true);
@@ -404,6 +405,10 @@ public class VortexGramSettingsActivity extends Activity {
             case PAGE_VIDEO_QUALITY:
                 headerTitleTv.setText(VortexGramLocales.t(this, "default_video_quality"));
                 content = buildVideoQualityPage();
+                break;
+            case PAGE_AUTOPAUSE_MEDIA:
+                headerTitleTv.setText(VortexGramLocales.t(this, "autopause_media"));
+                content = buildAutoPauseMediaPage();
                 break;
             case PAGE_PRIVACY:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_privacy"));
@@ -530,6 +535,7 @@ public class VortexGramSettingsActivity extends Activity {
         if (PAGE_MEDIA.equals(page)) return VortexGramLocales.t(this, "sec_media");
         if (PAGE_AUTODL_WHITELIST.equals(page)) return VortexGramLocales.t(this, "autodownload_whitelist");
         if (PAGE_VIDEO_QUALITY.equals(page)) return VortexGramLocales.t(this, "default_video_quality");
+        if (PAGE_AUTOPAUSE_MEDIA.equals(page)) return VortexGramLocales.t(this, "autopause_media");
         if (PAGE_PRIVACY.equals(page)) return VortexGramLocales.t(this, "sec_privacy");
         if (PAGE_CLEANUP.equals(page)) return VortexGramLocales.t(this, "page_cleanup");
         if (PAGE_SEND_CONFIRM.equals(page)) return VortexGramLocales.t(this, "page_send_confirm");
@@ -1561,40 +1567,12 @@ public class VortexGramSettingsActivity extends Activity {
                 }
             ));
             card.addView(VortexGramOneUi.createDivider(this));
-            card.addView(VortexGramOneUi.createSwitchRow(
+            card.addView(VortexGramOneUi.createSubNavRow(
                 this,
-                VortexGramLocales.t(this, "volume_buttons_video_control"),
-                VortexGramLocales.t(this, "volume_buttons_video_control_sub"),
-                VortexGramPrefs.isVolumeButtonsVideoControl(this),
+                VortexGramLocales.t(this, "autopause_media"),
+                formatAutoPauseSummary(),
                 VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
-                checked -> {
-                    VortexGramPrefs.setVolumeButtonsVideoControl(this, checked);
-                    VortexGramLogManager.i(this, "volume_buttons_video_control=" + checked);
-                }
-            ));
-            card.addView(VortexGramOneUi.createDivider(this));
-            card.addView(VortexGramOneUi.createSwitchRow(
-                this,
-                VortexGramLocales.t(this, "autopause_video_on_bg"),
-                VortexGramLocales.t(this, "autopause_video_on_bg_sub"),
-                VortexGramPrefs.isAutoPauseVideoOnBg(this),
-                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
-                checked -> {
-                    VortexGramPrefs.setAutoPauseVideoOnBg(this, checked);
-                    VortexGramLogManager.i(this, "autopause_video_on_bg=" + checked);
-                }
-            ));
-            card.addView(VortexGramOneUi.createDivider(this));
-            card.addView(VortexGramOneUi.createSwitchRow(
-                this,
-                VortexGramLocales.t(this, "locked_voice_guard"),
-                VortexGramLocales.t(this, "locked_voice_guard_sub"),
-                VortexGramPrefs.isLockedVoiceGuard(this),
-                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
-                checked -> {
-                    VortexGramPrefs.setLockedVoiceGuard(this, checked);
-                    VortexGramLogManager.i(this, "locked_voice_guard=" + checked);
-                }
+                v -> showPage(PAGE_AUTOPAUSE_MEDIA, true, false)
             ));
             card.addView(VortexGramOneUi.createDivider(this));
         }
@@ -1606,6 +1584,71 @@ public class VortexGramSettingsActivity extends Activity {
             v -> showPage(PAGE_VIDEO_QUALITY, true, false)
         ));
         body.addView(card);
+        return wrapScroll(body);
+    }
+
+    private String formatAutoPauseSummary() {
+        java.util.ArrayList<String> active = new java.util.ArrayList<>();
+        if (VortexGramPrefs.isAutoPauseVideo(this)) active.add(VortexGramLocales.t(this, "autopause_video"));
+        if (VortexGramPrefs.isAutoPauseRound(this)) active.add(VortexGramLocales.t(this, "autopause_round"));
+        if (VortexGramPrefs.isAutoPauseVoice(this)) active.add(VortexGramLocales.t(this, "autopause_voice"));
+        if (active.isEmpty()) return VortexGramLocales.t(this, "autopause_media_off");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < active.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(active.get(i));
+        }
+        return sb.toString();
+    }
+
+    private View buildAutoPauseMediaPage() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        LinearLayout card = VortexGramOneUi.createCard(this);
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_video"),
+            VortexGramLocales.t(this, "autopause_video_sub"),
+            VortexGramPrefs.isAutoPauseVideo(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            checked -> {
+                VortexGramPrefs.setAutoPauseVideo(this, checked);
+                VortexGramLogManager.i(this, "autopause_video=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_round"),
+            VortexGramLocales.t(this, "autopause_round_sub"),
+            VortexGramPrefs.isAutoPauseRound(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            checked -> {
+                VortexGramPrefs.setAutoPauseRound(this, checked);
+                VortexGramLogManager.i(this, "autopause_round=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "autopause_voice"),
+            VortexGramLocales.t(this, "autopause_voice_sub"),
+            VortexGramPrefs.isAutoPauseVoice(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+            checked -> {
+                VortexGramPrefs.setAutoPauseVoice(this, checked);
+                VortexGramLogManager.i(this, "autopause_voice=" + checked);
+            }
+        ));
+        body.addView(card);
+        TextView noteTv = new TextView(this);
+        noteTv.setText(VortexGramLocales.t(this, "autopause_media_note"));
+        noteTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        noteTv.setTextColor(VortexGramOneUi.textSecondary(this));
+        noteTv.setPadding(VortexGramOneUi.dp(this, 24), VortexGramOneUi.dp(this, 12), VortexGramOneUi.dp(this, 24), VortexGramOneUi.dp(this, 8));
+        body.addView(noteTv);
         return wrapScroll(body);
     }
 
@@ -2394,10 +2437,11 @@ public class VortexGramSettingsActivity extends Activity {
 
         if (VortexGramMediaTools.isMediaEnhancerPatched()) {
             String[][] mediaEnhItems = new String[][] {
-                { PAGE_MEDIA, VortexGramLocales.t(this, "keep_videos_muted"), "mute video silent start muted photo viewer без звука старт видео" },
-                { PAGE_MEDIA, VortexGramLocales.t(this, "volume_buttons_video_control"), "volume buttons keys unmute mute video sound кнопки громкости звук видео" },
-                { PAGE_MEDIA, VortexGramLocales.t(this, "autopause_video_on_bg"), "autopause pause video background minimize round кружок автопауза сворачивание" },
-                { PAGE_MEDIA, VortexGramLocales.t(this, "locked_voice_guard"), "locked screen keyguard voice audio pocket guard защита голосовые заблокирован экран" },
+                { PAGE_MEDIA, VortexGramLocales.t(this, "keep_videos_muted"), "mute video silent start muted volume photo viewer без звука открывать видео громкость" },
+                { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_media"), "autopause pause background lock minimize автопауза сворачивание блокировка выход" },
+                { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_video"), "autopause video pip viewer автопауза видео" },
+                { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_round"), "autopause round video note кружок кружки видеосообщения автопауза" },
+                { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_voice"), "autopause voice audio голосовые сообщения автопауза" },
             };
             for (final String[] it : mediaEnhItems) {
                 if ((it[1] + " " + it[2]).toLowerCase(Locale.ROOT).contains(q)) {

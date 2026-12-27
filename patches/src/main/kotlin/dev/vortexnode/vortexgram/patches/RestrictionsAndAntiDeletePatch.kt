@@ -17,7 +17,7 @@ private const val RESTRICTIONS_HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extensi
 @Suppress("unused")
 val restrictionsAndAntiDeletePatch = bytecodePatch(
     name = "Restrictions & Anti-Delete",
-    description = "Bypasses channel and group content restrictions (copy, save media, forward), allows screenshots everywhere (strips FLAG_SECURE), disables screenshot notifications, and keeps deleted messages with a localized deleted mark. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
+    description = "Content freedom & message preservation (toggles start OFF):\n• Bypass channel and group copy, save media & forward restrictions\n• Allow screenshots everywhere (strips FLAG_SECURE)\n• Disable screenshot notifications in secret chats & media\n• Keep deleted messages with a localized deleted mark",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)

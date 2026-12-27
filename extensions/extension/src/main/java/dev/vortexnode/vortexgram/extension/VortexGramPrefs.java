@@ -105,9 +105,9 @@ public final class VortexGramPrefs {
     public static final String KEY_FLOATING_DATE_FULL = "vg_floating_date_full";
     public static final String KEY_PINNED_OVERRIDES = "vg_pinned_overrides";
     public static final String KEY_KEEP_VIDEOS_MUTED = "vg_keep_videos_muted";
-    public static final String KEY_VOLUME_BUTTONS_VIDEO_CONTROL = "vg_volume_buttons_video_control";
-    public static final String KEY_AUTOPAUSE_VIDEO_ON_BG = "vg_autopause_video_on_bg";
-    public static final String KEY_LOCKED_VOICE_GUARD = "vg_locked_voice_guard";
+    public static final String KEY_AUTOPAUSE_VIDEO = "vg_autopause_video";
+    public static final String KEY_AUTOPAUSE_ROUND = "vg_autopause_round";
+    public static final String KEY_AUTOPAUSE_VOICE = "vg_autopause_voice";
     public static final int PINNED_OVERRIDE_DEFAULT = 0;
     public static final int PINNED_OVERRIDE_HIDE = 1;
     public static final int PINNED_OVERRIDE_SHOW = 2;
@@ -1163,33 +1163,33 @@ public final class VortexGramPrefs {
         if (p != null) p.edit().putBoolean(KEY_KEEP_VIDEOS_MUTED, enabled).apply();
     }
 
-    public static boolean isVolumeButtonsVideoControl(Context ctx) {
+    public static boolean isAutoPauseVideo(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return p != null && p.getBoolean(KEY_VOLUME_BUTTONS_VIDEO_CONTROL, false);
+        return p != null && p.getBoolean(KEY_AUTOPAUSE_VIDEO, false);
     }
 
-    public static void setVolumeButtonsVideoControl(Context ctx, boolean enabled) {
+    public static void setAutoPauseVideo(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putBoolean(KEY_VOLUME_BUTTONS_VIDEO_CONTROL, enabled).apply();
+        if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_VIDEO, enabled).apply();
     }
 
-    public static boolean isAutoPauseVideoOnBg(Context ctx) {
+    public static boolean isAutoPauseRound(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return p != null && p.getBoolean(KEY_AUTOPAUSE_VIDEO_ON_BG, false);
+        return p != null && p.getBoolean(KEY_AUTOPAUSE_ROUND, false);
     }
 
-    public static void setAutoPauseVideoOnBg(Context ctx, boolean enabled) {
+    public static void setAutoPauseRound(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_VIDEO_ON_BG, enabled).apply();
+        if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_ROUND, enabled).apply();
     }
 
-    public static boolean isLockedVoiceGuard(Context ctx) {
+    public static boolean isAutoPauseVoice(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return p != null && p.getBoolean(KEY_LOCKED_VOICE_GUARD, false);
+        return p != null && p.getBoolean(KEY_AUTOPAUSE_VOICE, false);
     }
 
-    public static void setLockedVoiceGuard(Context ctx, boolean enabled) {
+    public static void setAutoPauseVoice(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putBoolean(KEY_LOCKED_VOICE_GUARD, enabled).apply();
+        if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_VOICE, enabled).apply();
     }
 }

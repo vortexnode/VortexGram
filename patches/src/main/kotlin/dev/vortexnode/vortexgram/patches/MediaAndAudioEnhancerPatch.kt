@@ -23,7 +23,7 @@ private const val MEDIA_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/Vort
 @Suppress("unused")
 val mediaAndAudioEnhancerPatch = bytecodePatch(
     name = "Media & Audio Enhancer",
-    description = "Media, video player, and voice controls: start videos muted, volume button video sound control, auto-pause video on background, locked-screen voice guard, rear camera for video notes, original filenames, voice in full music player, faster downloads, disable auto-next, HD photo default, per-chat auto-download override, default video quality, and hide gallery camera tile. Enabled by default when patching; individual toggles start OFF in VortexGram Settings.",
+    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause on background & lock (separate Video, Video notes, Voice)\n• Default video quality, HD photo default & faster downloads\n• Rear camera for video notes, original filenames & hide camera tile\n• Voice in full music player, disable auto-next & per-chat auto-download",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -803,6 +803,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
+        var exoMuteHookStatus = "miss"
         if (vpType.isNotEmpty()) {
             val vpDef = classDefByOrNull(vpType)
             if (vpDef != null) {
@@ -810,6 +811,77 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     m.parameters.isEmpty() && m.returnType == "Z" &&
                         (m.accessFlags and AccessFlags.STATIC.value) == 0
                 }?.name ?: ""
+
+                // Discover ExoPlayer field type from setVolume(F)V (A0)
+                val setVolDef = vpDef.methods.firstOrNull { m ->
+                    m.name == vpSetVolumeName && m.parameters.size == 1 && m.parameters[0].type == "F" && m.returnType == "V"
+                }
+                val exoFieldType = setVolDef?.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                    val r = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (insn.opcode == Opcode.IGET_OBJECT && r != null && r.definingClass == vpType) r.type else null
+                } ?: ""
+
+                val mVp = mutableClassDefBy(vpDef)
+                var hookedSetVol = false
+                var hookedSetMute = false
+                var hookedEnsure = false
+
+                // Hook setVolume(F)V at index 0 to filter auto-unmute while muted by keep_videos_muted
+                mVp.methods.firstOrNull { m ->
+                    m.name == vpSetVolumeName && m.parameters.size == 1 && m.parameters[0].type == "F" && m.returnType == "V"
+                }?.let { mSetVol ->
+                    mSetVol.addInstructions(
+                        0,
+                        """
+                        invoke-static {p0, p1}, $MEDIA_TOOLS_CLASS->filterVideoPlayerVolume(Ljava/lang/Object;F)F
+                        move-result p1
+                        """.trimIndent(),
+                    )
+                    hookedSetVol = true
+                }
+
+                // Hook setMute(Z)V (unique (Z)V referencing 0x3f800000 / 1.0f) at index 0
+                mVp.methods.firstOrNull { m ->
+                    m.parameters.size == 1 && m.parameters[0].type == "Z" && m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x3f800000
+                        } == true
+                }?.let { mSetMute ->
+                    mSetMute.addInstructions(
+                        0,
+                        """
+                        invoke-static {p0, p1}, $MEDIA_TOOLS_CLASS->filterVideoPlayerMute(Ljava/lang/Object;Z)Z
+                        move-result p1
+                        """.trimIndent(),
+                    )
+                    hookedSetMute = true
+                }
+
+                // Hook ensurePlayerCreated()V (unique ()V referencing 0x8980000) right after ExoPlayer field assignment
+                if (exoFieldType.isNotEmpty()) {
+                    mVp.methods.firstOrNull { m ->
+                        m.parameters.isEmpty() && m.returnType == "V" &&
+                            m.implementation?.instructions?.any { insn ->
+                                (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x8980000
+                            } == true
+                    }?.let { mEnsure ->
+                        val eInsns = mEnsure.implementation?.instructions?.toList().orEmpty()
+                        val iputIndices = eInsns.indices.filter { idx ->
+                            val insn = eInsns[idx]
+                            val r = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            insn.opcode == Opcode.IPUT_OBJECT && r != null && r.definingClass == vpType && r.type == exoFieldType
+                        }
+                        for (idx in iputIndices.reversed()) {
+                            mEnsure.addInstructions(
+                                idx + 1,
+                                "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onVideoPlayerExoCreated(Ljava/lang/Object;)V",
+                            )
+                        }
+                        if (iputIndices.isNotEmpty()) hookedEnsure = true
+                    }
+                }
+
+                exoMuteHookStatus = if (hookedSetVol && hookedSetMute && hookedEnsure) "ok" else "part($hookedSetVol/$hookedSetMute/$hookedEnsure)"
             }
         }
 
@@ -932,7 +1004,6 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var msgObjBridgeType = msgObjType ?: ""
         var msgIsVoiceBridgeName = isVoiceMethodName ?: ""
         var msgIsRoundVideoBridgeName = ""
-        var lockVoiceHookStatus = "miss"
 
         val mcClsDef = classDefByOrNull("Lorg/telegram/messenger/MediaController;")
         if (mcClsDef != null) {
@@ -1025,35 +1096,12 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     }
                 }
 
-                // Hook MediaController.playMessage(MessageObject)Z (largest (msgObjBridgeType)Z method)
-                val mMc = mutableClassDefBy(mcClsDef)
-                val playMsgM = mMc.methods.filter { m ->
-                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
-                        m.parameters.size == 1 &&
-                        m.parameters[0].type == msgObjBridgeType &&
-                        m.returnType == "Z"
-                }.maxByOrNull { it.implementation?.instructions?.count() ?: 0 }
-                if (playMsgM != null) {
-                    playMsgM.addInstructions(
-                        0,
-                        """
-                        invoke-static/range {p1 .. p1}, $MEDIA_TOOLS_CLASS->shouldBlockLockedVoicePlayback(Ljava/lang/Object;)Z
-                        move-result v0
-                        if-eqz v0, :vg_allow_play_msg
-                        const/4 v0, 0x0
-                        return v0
-                        :vg_allow_play_msg
-                        nop
-                        """.trimIndent(),
-                    )
-                    lockVoiceHookStatus = "ok"
-                }
             }
         }
 
         val vpJavaClass = vpType.removePrefix("L").removeSuffix(";").replace('/', '.')
         val msgObjJavaClass = msgObjBridgeType.removePrefix("L").removeSuffix(";").replace('/', '.')
-        val mediaStatus = "mute=$keepMutedHookStatus,vol=$volKeyHookStatus,bgPause=$bgPauseHookStatus,lockVoice=$lockVoiceHookStatus,cam=$camTileHookStatus"
+        val mediaStatus = "mute=$keepMutedHookStatus,exo=$exoMuteHookStatus,vol=$volKeyHookStatus,bgPause=$bgPauseHookStatus,cam=$camTileHookStatus"
         val packedMediaBridge = listOf(
             mediaStatus,
             pvHasInstanceName,

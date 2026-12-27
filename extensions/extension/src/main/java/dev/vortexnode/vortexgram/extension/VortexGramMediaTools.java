@@ -1,7 +1,6 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
-import android.app.KeyguardManager;
 import android.content.Context;
 import android.media.AudioManager;
 import android.os.Build;
@@ -14,10 +13,12 @@ import java.lang.reflect.Method;
 /**
  * Runtime hooks for Media & Audio Enhancer patch (6th patch).
  * Handles:
- *  - Start videos muted in PhotoViewer (keep_videos_muted)
- *  - Volume buttons unmute/mute control in PhotoViewer (volume_buttons_video_control)
- *  - Auto-pause video and video notes when app goes to background (autopause_video_on_bg)
- *  - Locked-screen guard against accidental voice / video-note playback (locked_voice_guard)
+ *  - Start fullscreen videos muted in PhotoViewer (keep_videos_muted):
+ *    mutes VideoPlayer on prepare + async ExoPlayer creation, blocks automatic unmute
+ *    until Volume + is pressed, and keeps Volume - from unmuting.
+ *  - Auto-pause on background & lock screen (autopause_video, autopause_round, autopause_voice):
+ *    uses stock PhotoViewer.pauseVideo() and MediaController.pauseMessage() so One UI MediaSession
+ *    transitions cleanly to PAUSED without hanging. Skips PiP mode and never touches music.
  */
 public final class VortexGramMediaTools {
 
@@ -67,6 +68,7 @@ public final class VortexGramMediaTools {
     private static volatile boolean currentPlayerMutedByHook = false;
     private static volatile boolean consumeNextVolumeUpKeyUp = false;
     private static volatile boolean consumeNextVolumeDownKeyUp = false;
+    private static final ThreadLocal<Boolean> allowVolumeBypass = new ThreadLocal<>();
 
     private VortexGramMediaTools() {}
 
@@ -207,11 +209,15 @@ public final class VortexGramMediaTools {
         return ref != null && ref.get() == player;
     }
 
-    private static void setPlayerVolume(Object player, float volume) {
+    private static void setPlayerVolumeInternal(Object player, float volume) {
         if (player == null || mVpSetVolume == null) return;
+        allowVolumeBypass.set(Boolean.TRUE);
         try {
             mVpSetVolume.invoke(player, volume);
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        } finally {
+            allowVolumeBypass.remove();
+        }
     }
 
     /**
@@ -235,9 +241,9 @@ public final class VortexGramMediaTools {
         try {
             Object videoPlayer = fPvVideoPlayer.get(photoViewer);
             if (videoPlayer == null) return;
-            setPlayerVolume(videoPlayer, 0.0f);
             lastMutedPlayerRef = new WeakReference<>(videoPlayer);
             currentPlayerMutedByHook = true;
+            setPlayerVolumeInternal(videoPlayer, 0.0f);
             VortexGramLogManager.i(ctx, "[MediaTools] KeepVideosMuted: muted PhotoViewer video");
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "[MediaTools] KeepVideosMuted error: " + t.getMessage());
@@ -245,8 +251,44 @@ public final class VortexGramMediaTools {
     }
 
     /**
+     * Hooked inside VideoPlayer.ensurePlayerCreated (obc.I) right after ExoPlayer field assignment.
+     * Catches async HLS/multi-quality ExoPlayer creation that finishes after PhotoViewer.preparePlayer returns.
+     */
+    public static void onVideoPlayerExoCreated(Object videoPlayer) {
+        if (!isPlayerMutedByUs(videoPlayer)) return;
+        ensureReflection(videoPlayer.getClass().getClassLoader());
+        setPlayerVolumeInternal(videoPlayer, 0.0f);
+    }
+
+    /**
+     * Hooked at index 0 of VideoPlayer.setVolume(float) (obc.A0).
+     * Prevents stock PhotoViewer transitions from silently unmuting a video muted by keep_videos_muted.
+     */
+    public static float filterVideoPlayerVolume(Object videoPlayer, float volume) {
+        if (Boolean.TRUE.equals(allowVolumeBypass.get())) return volume;
+        if (volume > 0.0f && isPlayerMutedByUs(videoPlayer)) {
+            return 0.0f;
+        }
+        return volume;
+    }
+
+    /**
+     * Hooked at index 0 of VideoPlayer.setMute(boolean) (obc.s0).
+     * Prevents stock PhotoViewer.J2/s2 from unmuting a video muted by keep_videos_muted.
+     */
+    public static boolean filterVideoPlayerMute(Object videoPlayer, boolean mute) {
+        if (Boolean.TRUE.equals(allowVolumeBypass.get())) return mute;
+        if (!mute && isPlayerMutedByUs(videoPlayer)) {
+            return true;
+        }
+        return mute;
+    }
+
+    /**
      * Hooked at the start of PhotoViewer$WindowView.dispatchKeyEvent(KeyEvent).
-     * Returns true if the key event was consumed.
+     * When keep_videos_muted is active and the current video is muted by us:
+     *  - Volume + unmutes cleanly.
+     *  - Volume - adjusts system volume down and stays muted (blocks stock unmute).
      */
     public static boolean onPhotoViewerDispatchKeyEvent(Object photoViewer, KeyEvent event) {
         if (photoViewer == null || event == null) return false;
@@ -272,58 +314,35 @@ public final class VortexGramMediaTools {
         }
 
         Context ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null) return false;
-
-        boolean keepMuted = VortexGramPrefs.isKeepVideosMuted(ctx);
-        boolean volCtrl = VortexGramPrefs.isVolumeButtonsVideoControl(ctx);
-        if (!keepMuted && !volCtrl) return false;
+        if (ctx == null || !VortexGramPrefs.isKeepVideosMuted(ctx)) return false;
 
         ensureReflection(photoViewer.getClass().getClassLoader());
         if (fPvVideoPlayer == null || mVpSetVolume == null) return false;
 
         try {
             Object videoPlayer = fPvVideoPlayer.get(photoViewer);
-            if (videoPlayer == null) return false;
+            if (!isPlayerMutedByUs(videoPlayer)) return false;
 
-            boolean mutedByUs = isPlayerMutedByUs(videoPlayer);
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             int streamVol = am != null ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 1;
 
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                if (mutedByUs) {
-                    setPlayerVolume(videoPlayer, 1.0f);
-                    currentPlayerMutedByHook = false;
-                    lastMutedPlayerRef = null;
-                    if (streamVol > 0) {
-                        consumeNextVolumeUpKeyUp = true;
-                        VortexGramLogManager.i(ctx, "[MediaTools] VolumeKey: unmuted PhotoViewer video (vol=" + streamVol + ")");
-                        return true;
-                    }
-                    VortexGramLogManager.i(ctx, "[MediaTools] VolumeKey: unmuted PhotoViewer video from vol=0");
-                    return false;
-                } else if (volCtrl) {
-                    setPlayerVolume(videoPlayer, 1.0f);
-                    return false;
-                }
-            } else if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-                if (mutedByUs) {
-                    if (am != null) {
-                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
-                    }
-                    consumeNextVolumeDownKeyUp = true;
+                currentPlayerMutedByHook = false;
+                lastMutedPlayerRef = null;
+                setPlayerVolumeInternal(videoPlayer, 1.0f);
+                if (streamVol > 0) {
+                    consumeNextVolumeUpKeyUp = true;
+                    VortexGramLogManager.i(ctx, "[MediaTools] KeepVideosMuted: unmuted via Volume + (vol=" + streamVol + ")");
                     return true;
                 }
-                if (volCtrl && streamVol <= 1) {
-                    setPlayerVolume(videoPlayer, 0.0f);
-                    lastMutedPlayerRef = new WeakReference<>(videoPlayer);
-                    currentPlayerMutedByHook = true;
-                    if (am != null) {
-                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
-                    }
-                    consumeNextVolumeDownKeyUp = true;
-                    VortexGramLogManager.i(ctx, "[MediaTools] VolumeKey: muted PhotoViewer video at min volume");
-                    return true;
+                VortexGramLogManager.i(ctx, "[MediaTools] KeepVideosMuted: unmuted via Volume + from vol=0");
+                return false;
+            } else {
+                if (am != null) {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
                 }
+                consumeNextVolumeDownKeyUp = true;
+                return true;
             }
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "[MediaTools] VolumeKey error: " + t.getMessage());
@@ -333,91 +352,70 @@ public final class VortexGramMediaTools {
 
     /**
      * Hooked right after super.onPause() in LaunchActivity.onPause().
-     * Pauses fullscreen PhotoViewer video and playing video notes (round videos),
-     * skipping Picture-in-Picture mode and never touching music or voice messages.
+     * Independently pauses fullscreen video, video notes, and/or voice messages
+     * according to user preferences. Skips PiP mode for video and never touches music.
      */
     public static void onLaunchActivityPause(Activity activity) {
         if (activity == null) return;
         Context ctx = activity.getApplicationContext();
         if (ctx == null) ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null || !VortexGramPrefs.isAutoPauseVideoOnBg(ctx)) return;
+        if (ctx == null) return;
 
-        if (Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode()) {
-            return;
-        }
+        boolean pauseVideo = VortexGramPrefs.isAutoPauseVideo(ctx);
+        boolean pauseRound = VortexGramPrefs.isAutoPauseRound(ctx);
+        boolean pauseVoice = VortexGramPrefs.isAutoPauseVoice(ctx);
+        if (!pauseVideo && !pauseRound && !pauseVoice) return;
 
+        boolean inPip = Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode();
         ensureReflection(activity.getClass().getClassLoader());
 
-        // 1. Pause PhotoViewer video if visible and playing
-        try {
-            if (mPvHasInstance != null && mPvGetInstance != null && mPvIsVisible != null
-                    && mPvPauseVideo != null && fPvVideoPlayer != null) {
-                Object hasInst = mPvHasInstance.invoke(null);
-                if (Boolean.TRUE.equals(hasInst)) {
-                    Object pv = mPvGetInstance.invoke(null);
-                    if (pv != null && Boolean.TRUE.equals(mPvIsVisible.invoke(pv))) {
-                        Object vp = fPvVideoPlayer.get(pv);
-                        if (vp != null) {
-                            boolean playing = mVpIsPlaying == null || Boolean.TRUE.equals(mVpIsPlaying.invoke(vp));
-                            if (playing) {
-                                mPvPauseVideo.invoke(pv);
-                                VortexGramLogManager.i(ctx, "[MediaTools] AutoPauseBg: paused PhotoViewer video");
+        // 1. Pause fullscreen PhotoViewer video (skip PiP)
+        if (pauseVideo && !inPip) {
+            try {
+                if (mPvHasInstance != null && mPvGetInstance != null && mPvIsVisible != null
+                        && mPvPauseVideo != null && fPvVideoPlayer != null) {
+                    Object hasInst = mPvHasInstance.invoke(null);
+                    if (Boolean.TRUE.equals(hasInst)) {
+                        Object pv = mPvGetInstance.invoke(null);
+                        if (pv != null && Boolean.TRUE.equals(mPvIsVisible.invoke(pv))) {
+                            Object vp = fPvVideoPlayer.get(pv);
+                            if (vp != null) {
+                                boolean playing = mVpIsPlaying == null || Boolean.TRUE.equals(mVpIsPlaying.invoke(vp));
+                                if (playing) {
+                                    mPvPauseVideo.invoke(pv);
+                                    VortexGramLogManager.i(ctx, "[MediaTools] AutoPause: paused PhotoViewer video");
+                                }
                             }
                         }
                     }
                 }
+            } catch (Throwable t) {
+                VortexGramLogManager.w(ctx, "[MediaTools] AutoPause(Video) error: " + t.getMessage());
             }
-        } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "[MediaTools] AutoPauseBg(PhotoViewer) error: " + t.getMessage());
         }
 
-        // 2. Pause playing round video note in MediaController (never touch voice/music)
-        try {
-            if (mMcGetInstance != null && fMcPlayingMsg != null && mMcPauseMessage != null && mMsgIsRoundVideo != null) {
-                Object mc = mMcGetInstance.invoke(null);
-                if (mc != null) {
-                    Object msgObj = fMcPlayingMsg.get(mc);
-                    if (msgObj != null && Boolean.TRUE.equals(mMsgIsRoundVideo.invoke(msgObj))) {
-                        mMcPauseMessage.invoke(mc, msgObj, Boolean.FALSE);
-                        VortexGramLogManager.i(ctx, "[MediaTools] AutoPauseBg: paused playing video note");
+        // 2. Pause playing video note and/or voice message in MediaController (never touches music)
+        if (pauseRound || pauseVoice) {
+            try {
+                if (mMcGetInstance != null && fMcPlayingMsg != null && mMcPauseMessage != null) {
+                    Object mc = mMcGetInstance.invoke(null);
+                    if (mc != null) {
+                        Object msgObj = fMcPlayingMsg.get(mc);
+                        if (msgObj != null) {
+                            boolean isRound = pauseRound && mMsgIsRoundVideo != null
+                                && Boolean.TRUE.equals(mMsgIsRoundVideo.invoke(msgObj));
+                            boolean isVoice = !isRound && pauseVoice && mMsgIsVoice != null
+                                && Boolean.TRUE.equals(mMsgIsVoice.invoke(msgObj));
+                            if (isRound || isVoice) {
+                                mMcPauseMessage.invoke(mc, msgObj, Boolean.FALSE);
+                                VortexGramLogManager.i(ctx, "[MediaTools] AutoPause: paused " + (isRound ? "video note" : "voice message"));
+                            }
+                        }
                     }
                 }
+            } catch (Throwable t) {
+                VortexGramLogManager.w(ctx, "[MediaTools] AutoPause(MediaController) error: " + t.getMessage());
             }
-        } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "[MediaTools] AutoPauseBg(RoundVideo) error: " + t.getMessage());
         }
-    }
-
-    /**
-     * Hooked at the start of MediaController.playMessage(MessageObject)Z.
-     * Blocks voice messages and video notes when the device screen is locked (keyguard active).
-     * Never blocks regular music/audio tracks.
-     */
-    public static boolean shouldBlockLockedVoicePlayback(Object messageObject) {
-        if (messageObject == null) return false;
-        Context ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null || !VortexGramPrefs.isLockedVoiceGuard(ctx)) return false;
-
-        ensureReflection(messageObject.getClass().getClassLoader());
-        boolean isVoiceOrRound = false;
-        try {
-            if (mMsgIsVoice != null && Boolean.TRUE.equals(mMsgIsVoice.invoke(messageObject))) {
-                isVoiceOrRound = true;
-            } else if (mMsgIsRoundVideo != null && Boolean.TRUE.equals(mMsgIsRoundVideo.invoke(messageObject))) {
-                isVoiceOrRound = true;
-            }
-        } catch (Throwable ignored) {}
-
-        if (!isVoiceOrRound) return false;
-
-        try {
-            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) {
-                VortexGramLogManager.i(ctx, "[MediaTools] LockedVoiceGuard: blocked voice/video-note playback while screen locked");
-                return true;
-            }
-        } catch (Throwable ignored) {}
-
-        return false;
     }
 }
