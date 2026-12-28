@@ -113,6 +113,8 @@ public final class VortexGramPrefs {
     public static final String KEY_AUTOPAUSE_ROUND_LOCK = "vg_autopause_round_lock";
     public static final String KEY_AUTOPAUSE_VOICE_BG = "vg_autopause_voice_bg";
     public static final String KEY_AUTOPAUSE_VOICE_LOCK = "vg_autopause_voice_lock";
+    public static final String KEY_SEND_VIDEO_AS_ROUND = "vg_send_video_as_round";
+    public static final String KEY_CLEAR_CHAT_CACHE_PROFILE = "vg_clear_chat_cache_profile";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -155,6 +157,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_MENU_BACKUP_062 = "feat_menu_backup_062";
     public static final String FEATURE_QOL_PACK1_063 = "feat_qol_pack1_063";
     public static final String FEATURE_MEDIA_ENHANCER_064 = "feat_media_enhancer_064";
+    public static final String FEATURE_MEDIA_STAGE2_065 = "feat_media_stage2_065";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -196,7 +199,8 @@ public final class VortexGramPrefs {
         FEATURE_STICKERS_STAGE4,
         FEATURE_MENU_BACKUP_062,
         FEATURE_QOL_PACK1_063,
-        FEATURE_MEDIA_ENHANCER_064
+        FEATURE_MEDIA_ENHANCER_064,
+        FEATURE_MEDIA_STAGE2_065
     };
 
     private static volatile Context appContext;
@@ -1244,5 +1248,25 @@ public final class VortexGramPrefs {
     public static void setAutoPauseVoiceLock(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_VOICE_LOCK, enabled).apply();
+    }
+
+    public static boolean isSendVideoAsRound(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_SEND_VIDEO_AS_ROUND, false);
+    }
+
+    public static void setSendVideoAsRound(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_SEND_VIDEO_AS_ROUND, enabled).apply();
+    }
+
+    public static boolean isClearChatCacheProfile(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_CLEAR_CHAT_CACHE_PROFILE, false);
+    }
+
+    public static void setClearChatCacheProfile(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_CLEAR_CHAT_CACHE_PROFILE, enabled).apply();
     }
 }

@@ -1604,6 +1604,30 @@ public class VortexGramSettingsActivity extends Activity {
                 v -> showPage(PAGE_AUTOPAUSE_MEDIA, true, false)
             ));
             card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "send_video_as_round"),
+                VortexGramLocales.t(this, "send_video_as_round_sub"),
+                VortexGramPrefs.isSendVideoAsRound(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE2_065),
+                checked -> {
+                    VortexGramPrefs.setSendVideoAsRound(this, checked);
+                    VortexGramLogManager.i(this, "send_video_as_round=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "clear_chat_cache_profile"),
+                VortexGramLocales.t(this, "clear_chat_cache_profile_sub"),
+                VortexGramPrefs.isClearChatCacheProfile(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE2_065),
+                checked -> {
+                    VortexGramPrefs.setClearChatCacheProfile(this, checked);
+                    VortexGramLogManager.i(this, "clear_chat_cache_profile=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
         }
         card.addView(VortexGramOneUi.createSubNavRow(
             this,
@@ -2522,6 +2546,8 @@ public class VortexGramSettingsActivity extends Activity {
         if (VortexGramMediaTools.isMediaEnhancerPatched()) {
             String[][] mediaEnhItems = new String[][] {
                 { PAGE_MEDIA, VortexGramLocales.t(this, "keep_videos_muted"), "mute video silent start muted volume photo viewer без звука открывать видео громкость" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "send_video_as_round"), "send video as round video note circle кружок видеокружок отправить видео кружком" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "clear_chat_cache_profile"), "clear chat cache profile storage clean очистить кэш чата профиль память" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_media"), "autopause pause background lock minimize автопауза сворачивание блокировка выход" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_video"), "autopause video pip viewer автопауза видео" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_round"), "autopause round video note кружок кружки видеосообщения автопауза" },

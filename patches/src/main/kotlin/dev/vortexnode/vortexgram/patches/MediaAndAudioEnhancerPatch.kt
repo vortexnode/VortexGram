@@ -23,7 +23,7 @@ private const val MEDIA_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/Vort
 @Suppress("unused")
 val mediaAndAudioEnhancerPatch = bytecodePatch(
     name = "Media & Audio Enhancer",
-    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default & faster downloads\n• Rear camera for video notes, keep original filenames & hide camera tile in gallery\n• Open voice messages in full music player & disable auto-next voice playback\n• Per-chat auto-download whitelist (allow auto-download only in chosen chats & channels)",
+    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Send regular videos as round video notes (long-press Send in video editor, auto-cropped up to 60s)\n• Clear specific chat cache from profile 3-dots menu with size preview\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, faster downloads & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -1129,5 +1129,631 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerMediaBridge(Ljava/lang/String;)V
             """.trimIndent(),
         )
+
+        // 47. Media Stage 2: Detailed Download Diagnostics (FileLoadOperation)
+        var flDcIdField = ""
+        var flTotalBytesField = ""
+        var flChunkSizeField = ""
+        var flMaxReqField = ""
+        var dlDiagStatus = "miss"
+
+        if (fileLoadOpType != null && updateParamsMethodName != null) {
+            val flDef = classDefByOrNull(fileLoadOpType!!)
+            if (flDef != null) {
+                // Discover dc_id (I) and totalBytesCount (J) from <init>(Object, TLRPC$Document)
+                val docCtor = flDef.methods.firstOrNull { m ->
+                    m.name == "<init>" &&
+                        m.parameters.size == 2 &&
+                        m.parameters[1].type == "Lorg/telegram/tgnet/TLRPC\$Document;"
+                }
+                val ctorInsns = docCtor?.implementation?.instructions?.toList().orEmpty()
+                for (i in ctorInsns.indices) {
+                    val ref = (ctorInsns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (ref.definingClass == "Lorg/telegram/tgnet/TLRPC\$Document;" && ref.name == "dc_id" && flDcIdField.isEmpty()) {
+                        for (j in (i + 1) until minOf(ctorInsns.size, i + 6)) {
+                            val r2 = (ctorInsns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                            if (ctorInsns[j].opcode == Opcode.IPUT && r2 != null && r2.definingClass == fileLoadOpType && r2.type == "I") {
+                                flDcIdField = r2.name
+                                break
+                            }
+                        }
+                    }
+                    if (ref.definingClass == "Lorg/telegram/tgnet/TLRPC\$Document;" && ref.name == "size" && flTotalBytesField.isEmpty()) {
+                        for (j in (i + 1) until minOf(ctorInsns.size, i + 6)) {
+                            val r2 = (ctorInsns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                            if (ctorInsns[j].opcode == Opcode.IPUT_WIDE && r2 != null && r2.definingClass == fileLoadOpType && r2.type == "J") {
+                                flTotalBytesField = r2.name
+                                break
+                            }
+                        }
+                    }
+                }
+
+                // Discover chunkSize (I) and maxDownloadRequests (B) from updateParams()V around 0x80000L
+                val updDef = flDef.methods.firstOrNull {
+                    it.name == updateParamsMethodName && it.parameters.isEmpty() && it.returnType == "V"
+                }
+                val updInsns = updDef?.implementation?.instructions?.toList().orEmpty()
+                val idx512 = updInsns.indexOfFirst { it is WideLiteralInstruction && it.wideLiteral == 0x80000L }
+                if (idx512 >= 0) {
+                    for (j in (idx512 + 1) until minOf(updInsns.size, idx512 + 10)) {
+                        val r2 = (updInsns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (updInsns[j].opcode == Opcode.IPUT && r2.definingClass == fileLoadOpType && r2.type == "I" && flChunkSizeField.isEmpty()) {
+                            flChunkSizeField = r2.name
+                        } else if (updInsns[j].opcode == Opcode.IPUT_BYTE && r2.definingClass == fileLoadOpType && r2.type == "B" && flMaxReqField.isEmpty()) {
+                            flMaxReqField = r2.name
+                            break
+                        }
+                    }
+                }
+
+                val mFl = mutableClassDefBy(flDef)
+                var hookedParams = false
+                var hookedStart = false
+                var hookedChunk = false
+                var hookedPause = false
+                var hookedFinish = false
+                var hookedFail = false
+
+                // 47a. updateParams()V -> onDownloadParams before every return-void
+                mFl.methods.firstOrNull {
+                    it.name == updateParamsMethodName && it.parameters.isEmpty() && it.returnType == "V"
+                }?.let { mUpd ->
+                    val insns = mUpd.implementation?.instructions?.toList().orEmpty()
+                    val rets = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
+                    for (idx in rets.reversed()) {
+                        mUpd.addInstructions(
+                            idx,
+                            "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onDownloadParams(Ljava/lang/Object;)V",
+                        )
+                    }
+                    if (rets.isNotEmpty()) hookedParams = true
+                }
+
+                // 47b. start()V (largest ()V method in FileLoadOperation) -> onDownloadStart at index 0
+                mFl.methods.filter {
+                    (it.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        it.parameters.isEmpty() &&
+                        it.returnType == "V" &&
+                        it.name != updateParamsMethodName
+                }.maxByOrNull { it.implementation?.instructions?.count() ?: 0 }?.let { mStart ->
+                    if ((mStart.implementation?.instructions?.count() ?: 0) > 200) {
+                        mStart.addInstructions(
+                            0,
+                            "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onDownloadStart(Ljava/lang/Object;)V",
+                        )
+                        hookedStart = true
+                    }
+                }
+
+                // 47c. processRequestResult(req, TL_error)Z -> onDownloadChunkResult(p0, p2) at index 0
+                mFl.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.size == 2 &&
+                        m.parameters[1].type == "Lorg/telegram/tgnet/TLRPC\$TL_error;" &&
+                        m.returnType == "Z"
+                }?.let { mChunk ->
+                    mChunk.addInstructions(
+                        0,
+                        """
+                        move-object/from16 v0, p0
+                        move-object/from16 v1, p2
+                        invoke-static {v0, v1}, $MEDIA_TOOLS_CLASS->onDownloadChunkResult(Ljava/lang/Object;Ljava/lang/Object;)V
+                        """.trimIndent(),
+                    )
+                    hookedChunk = true
+                }
+
+                // 47d. pause()V (short ()V setting a boolean field = true and posting to Utilities.d) -> onDownloadPause at index 0
+                mFl.methods.firstOrNull { m ->
+                    if ((m.accessFlags and AccessFlags.STATIC.value) != 0 || m.parameters.isNotEmpty() || m.returnType != "V") {
+                        return@firstOrNull false
+                    }
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    insns.size in 8..40 &&
+                        insns.any { it.opcode == Opcode.IPUT_BOOLEAN } &&
+                        insns.any { insn ->
+                            val r = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            r != null && r.definingClass == "Lorg/telegram/messenger/Utilities;"
+                        }
+                }?.let { mPause ->
+                    mPause.addInstructions(
+                        0,
+                        "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onDownloadPause(Ljava/lang/Object;)V",
+                    )
+                    hookedPause = true
+                }
+
+                // 47e. onFinishLoadingFile(ZZ)V -> onDownloadFinished(p0, "done", 0) at index 0
+                mFl.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.size == 2 &&
+                        m.parameters[0].type == "Z" &&
+                        m.parameters[1].type == "Z" &&
+                        m.returnType == "V"
+                }?.let { mDone ->
+                    mDone.addInstructions(
+                        0,
+                        """
+                        move-object/from16 v0, p0
+                        const-string v1, "done"
+                        const/4 v2, 0x0
+                        invoke-static {v0, v1, v2}, $MEDIA_TOOLS_CLASS->onDownloadFinished(Ljava/lang/Object;Ljava/lang/String;I)V
+                        """.trimIndent(),
+                    )
+                    hookedFinish = true
+                }
+
+                // 47f. onFail(IZ)V -> onDownloadFinished(p0, "fail", p1) at index 0
+                mFl.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.size == 2 &&
+                        m.parameters[0].type == "I" &&
+                        m.parameters[1].type == "Z" &&
+                        m.returnType == "V"
+                }?.let { mFail ->
+                    mFail.addInstructions(
+                        0,
+                        """
+                        move-object/from16 v0, p0
+                        const-string v1, "fail"
+                        move/from16 v2, p1
+                        invoke-static {v0, v1, v2}, $MEDIA_TOOLS_CLASS->onDownloadFinished(Ljava/lang/Object;Ljava/lang/String;I)V
+                        """.trimIndent(),
+                    )
+                    hookedFail = true
+                }
+
+                dlDiagStatus = if (hookedParams && hookedStart && hookedChunk && hookedFinish && hookedFail) {
+                    if (hookedPause) "ok" else "ok(noPause)"
+                } else {
+                    "part($hookedParams/$hookedStart/$hookedChunk/$hookedPause/$hookedFinish/$hookedFail)"
+                }
+            }
+        }
+
+        // 48. Media Stage 2: Send regular video as round video note (PhotoViewer send long-press popup + VideoEditedInfo)
+        var pvIsVideoField = ""
+        var pvSendPressedName = ""
+        var ioType = ""
+        var ioAddItemName = ""
+        var veiType = ""
+        var veiRoundField = ""
+        var veiStartField = ""
+        var veiEndField = ""
+        var veiEstDurField = ""
+        var veiResWField = ""
+        var veiResHField = ""
+        var veiBitrateField = ""
+        var roundNoteStatus = "miss"
+
+        // 48a. Discover VideoEditedInfo class structurally (has both TLRPC$InputFile and TLRPC$InputEncryptedFile fields)
+        classDefForEach { cls ->
+            if (veiType.isNotEmpty()) return@classDefForEach
+            val hasInput = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC\$InputFile;" }
+            val hasEnc = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC\$InputEncryptedFile;" }
+            if (hasInput && hasEnc) {
+                veiType = cls.type
+                // Parse exact field order from VideoEditedInfo.getString() right before "-1_"
+                val getStrM = cls.methods.firstOrNull { m ->
+                    m.parameters.isEmpty() && m.returnType == "Ljava/lang/String;" &&
+                        m.implementation?.instructions?.any { insn ->
+                            ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "-1_"
+                        } == true
+                }
+                val sInsns = getStrM?.implementation?.instructions?.toList().orEmpty()
+                val negIdx = sInsns.indexOfFirst {
+                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "-1_"
+                }
+                if (negIdx > 10) {
+                    val longFields = mutableListOf<String>()
+                    val intFields = mutableListOf<String>()
+                    for (j in maxOf(0, negIdx - 24) until negIdx) {
+                        val ref = (sInsns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (ref.definingClass != cls.type) continue
+                        if (sInsns[j].opcode == Opcode.IGET_WIDE && ref.type == "J") {
+                            longFields.add(ref.name)
+                        } else if (sInsns[j].opcode == Opcode.IGET && ref.type == "I") {
+                            intFields.add(ref.name)
+                        }
+                    }
+                    // Order before "-1_": a(start), b(end), g(rot), h(origW), i(origH), m(bitrate), k(resW), l(resH)
+                    if (longFields.size >= 2) {
+                        veiStartField = longFields[0]
+                        veiEndField = longFields[1]
+                    }
+                    if (intFields.size >= 6) {
+                        veiBitrateField = intFields[3]
+                        veiResWField = intFields[4]
+                        veiResHField = intFields[5]
+                    }
+                }
+            }
+        }
+
+        // Resolve veiRoundField (t:Z) and veiEstDurField (r:J) from SendMessagesHelper where round_message:Z is populated
+        if (veiType.isNotEmpty()) {
+            classDefForEach { cls ->
+                if (veiRoundField.isNotEmpty() && veiEstDurField.isNotEmpty()) return@classDefForEach
+                for (m in cls.methods) {
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    val hasRoundMsg = insns.any { insn ->
+                        val r = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        insn.opcode == Opcode.IPUT_BOOLEAN &&
+                            r != null &&
+                            r.definingClass == "Lorg/telegram/tgnet/TLRPC\$DocumentAttribute;" &&
+                            r.name == "round_message"
+                    }
+                    if (!hasRoundMsg) continue
+                    for (i in insns.indices) {
+                        val r = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (veiRoundField.isEmpty() &&
+                            insns[i].opcode == Opcode.IPUT_BOOLEAN &&
+                            r.definingClass == "Lorg/telegram/tgnet/TLRPC\$DocumentAttribute;" &&
+                            r.name == "round_message"
+                        ) {
+                            for (j in (i - 1) downTo maxOf(0, i - 6)) {
+                                val r2 = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (insns[j].opcode == Opcode.IGET_BOOLEAN && r2 != null && r2.definingClass == veiType && r2.type == "Z") {
+                                    veiRoundField = r2.name
+                                    break
+                                }
+                            }
+                        }
+                        if (veiEstDurField.isEmpty() &&
+                            insns[i].opcode == Opcode.IGET_WIDE &&
+                            r.definingClass == veiType &&
+                            r.type == "J" &&
+                            r.name != veiStartField &&
+                            r.name != veiEndField
+                        ) {
+                            // Check for long-to-double + 1000.0 (0x408f400000000000L) right after
+                            var hasDiv1000 = false
+                            for (j in (i + 1) until minOf(insns.size, i + 8)) {
+                                if (insns[j] is WideLiteralInstruction && (insns[j] as WideLiteralInstruction).wideLiteral == 0x408f400000000000L) {
+                                    hasDiv1000 = true
+                                    break
+                                }
+                            }
+                            if (hasDiv1000) {
+                                veiEstDurField = r.name
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 48b. Discover PhotoViewer.sendPressed(ZIIZZZ)V & getCurrentVideoEditedInfo()Lvei;
+        var hookedVei = false
+        if (pvClsDef != null) {
+            pvSendPressedName = pvClsDef.methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                    m.parameters.size == 6 &&
+                    m.parameters[0].type == "Z" &&
+                    m.parameters[1].type == "I" &&
+                    m.parameters[2].type == "I" &&
+                    m.parameters[3].type == "Z" &&
+                    m.parameters[4].type == "Z" &&
+                    m.parameters[5].type == "Z" &&
+                    m.returnType == "V"
+            }?.name ?: ""
+
+            if (veiType.isNotEmpty()) {
+                val mPvCls = mutableClassDefBy(pvClsDef)
+                val getVeiM = mPvCls.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.isEmpty() &&
+                        m.returnType == veiType
+                }
+                if (getVeiM != null) {
+                    val vInsns = getVeiM.implementation?.instructions?.toList().orEmpty()
+                    val retIndices = vInsns.indices.filter { vInsns[it].opcode == Opcode.RETURN_OBJECT }
+                    for (idx in retIndices.reversed()) {
+                        val reg = (vInsns[idx] as OneRegisterInstruction).registerA
+                        getVeiM.addInstructions(
+                            idx,
+                            "invoke-static/range {v$reg .. v$reg}, $MEDIA_TOOLS_CLASS->maybeConvertVideoEditedInfoToRound(Ljava/lang/Object;)V",
+                        )
+                    }
+                    if (retIndices.isNotEmpty()) hookedVei = true
+                }
+            }
+        }
+
+        // 48c. Discover PhotoViewer Send button OnLongClickListener (0x7f08055a msg_calendar2 + PhotoViewer + ItemOptions)
+        var sendLongClickType: String? = null
+        var hookPopupInsertIdx = -1
+        var hookPopupPvReg = -1
+        var hookPopupOptReg = -1
+
+        classDefForEach { cls ->
+            if (sendLongClickType != null) return@classDefForEach
+            if (!cls.interfaces.contains("Landroid/view/View\$OnLongClickListener;")) return@classDefForEach
+            val onLong = cls.methods.firstOrNull { m ->
+                m.name == "onLongClick" && m.parameters.size == 1 && m.parameters[0].type == "Landroid/view/View;" && m.returnType == "Z"
+            } ?: return@classDefForEach
+            val insns = onLong.implementation?.instructions?.toList() ?: return@classDefForEach
+            // Must reference PhotoViewer and msg_calendar2 (0x7f08055a)
+            val hasPv = insns.any { insn ->
+                val r = (insn as? ReferenceInstruction)?.reference
+                r is TypeReference && r.type == "Lorg/telegram/ui/PhotoViewer;"
+            }
+            if (!hasPv) return@classDefForEach
+            // Find add(ILjava/lang/CharSequence;Ljava/lang/Runnable;Z)V right after const 0x7f08055a
+            for (i in insns.indices) {
+                val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral
+                if (lit != 0x7f08055a) continue
+                for (j in (i + 1) until minOf(insns.size, i + 10)) {
+                    val r = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (insns[j].opcode == Opcode.INVOKE_VIRTUAL &&
+                        r.parameterTypes == listOf("I", "Ljava/lang/CharSequence;", "Ljava/lang/Runnable;", "Z") &&
+                        r.returnType == "V"
+                    ) {
+                        val candidateIoType = r.definingClass
+                        val candidateAddName = r.name
+                        // Find the first 0-arg ()I call on candidateIoType right after this block (getItemsCount)
+                        var countCallIdx = -1
+                        var optReg = -1
+                        for (k in (j + 1) until minOf(insns.size, j + 40)) {
+                            val rk = (insns[k] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (insns[k].opcode == Opcode.INVOKE_VIRTUAL &&
+                                rk.definingClass == candidateIoType &&
+                                rk.parameterTypes.isEmpty() &&
+                                rk.returnType == "I"
+                            ) {
+                                countCallIdx = k
+                                optReg = (insns[k] as FiveRegisterInstruction).registerC
+                                break
+                            }
+                        }
+                        if (countCallIdx > 0 && optReg in 0..15) {
+                            // Find PhotoViewer.isVideo:Z read in the same method before countCallIdx
+                            var foundIsVideo = ""
+                            var foundPvReg = -1
+                            for (k in (j - 1) downTo maxOf(0, j - 300)) {
+                                val rk = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                if (insns[k].opcode == Opcode.IGET_BOOLEAN &&
+                                    rk.definingClass == "Lorg/telegram/ui/PhotoViewer;" &&
+                                    rk.type == "Z"
+                                ) {
+                                    // Prefer the first boolean field checked right before ItemOptions creation (s1:Z)
+                                    val candidateReg = (insns[k] as TwoRegisterInstruction).registerB
+                                    if (candidateReg in 0..15) {
+                                        foundIsVideo = rk.name
+                                        foundPvReg = candidateReg
+                                    }
+                                }
+                            }
+                            if (foundIsVideo.isNotEmpty() && foundPvReg in 0..15) {
+                                sendLongClickType = cls.type
+                                ioType = candidateIoType
+                                ioAddItemName = candidateAddName
+                                pvIsVideoField = foundIsVideo
+                                hookPopupInsertIdx = countCallIdx
+                                hookPopupPvReg = foundPvReg
+                                hookPopupOptReg = optReg
+                                break
+                            }
+                        }
+                    }
+                }
+                if (sendLongClickType != null) break
+            }
+        }
+
+        var hookedPopup = false
+        if (sendLongClickType != null && hookPopupInsertIdx >= 0 && hookPopupPvReg in 0..15 && hookPopupOptReg in 0..15) {
+            mutableClassDefBy(sendLongClickType!!).methods.firstOrNull {
+                it.name == "onLongClick" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/view/View;"
+            }?.let { mOnLong ->
+                mOnLong.addInstructions(
+                    hookPopupInsertIdx,
+                    "invoke-static {v$hookPopupPvReg, v$hookPopupOptReg}, $MEDIA_TOOLS_CLASS->onPhotoViewerSendPopup(Ljava/lang/Object;Ljava/lang/Object;)V",
+                )
+                hookedPopup = true
+            }
+        }
+        roundNoteStatus = if (hookedPopup && hookedVei && pvSendPressedName.isNotEmpty() && veiRoundField.isNotEmpty()) {
+            "ok"
+        } else {
+            "part($hookedPopup/$hookedVei/${pvSendPressedName.isNotEmpty()}/${veiRoundField.isNotEmpty()})"
+        }
+
+        // 49. Media Stage 2: Clear specific chat cache from ProfileActivity 3-dots menu
+        var paOtherItemField = ""
+        var paGetDialogIdName = ""
+        var paAddSubItemName = ""
+        var chatCacheStatus = "miss"
+
+        val paDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
+        if (paDef != null) {
+            // 49a. Unique ()J method in ProfileActivity is getDialogId()J
+            paGetDialogIdName = paDef.methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                    m.parameters.isEmpty() &&
+                    m.returnType == "J"
+            }?.name ?: ""
+
+            // 49b. Find createActionBarMenu(Z)V (unique (Z)V with >= 10 addSubItem(IILjava/lang/String;) calls)
+            var createMenuMethodName = ""
+            var hookedMenuCreate = false
+            for (m in paDef.methods) {
+                if ((m.accessFlags and AccessFlags.STATIC.value) != 0 ||
+                    m.parameters.size != 1 ||
+                    m.parameters[0].type != "Z" ||
+                    m.returnType != "V"
+                ) continue
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                var addSubCount = 0
+                var subMethodName = ""
+                var subReceiverType = ""
+                for (insn in insns) {
+                    val r = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (insn.opcode == Opcode.INVOKE_VIRTUAL &&
+                        r.parameterTypes == listOf("I", "I", "Ljava/lang/String;") &&
+                        r.returnType.startsWith("L")
+                    ) {
+                        addSubCount++
+                        if (subMethodName.isEmpty()) {
+                            subMethodName = r.name
+                            subReceiverType = r.definingClass
+                        }
+                    }
+                }
+                if (addSubCount >= 10 && subMethodName.isNotEmpty()) {
+                    createMenuMethodName = m.name
+                    paAddSubItemName = subMethodName
+                    // Find the ProfileActivity field (otherItem) whose value is passed as receiver to addSubItem
+                    for (i in insns.indices) {
+                        val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                        if (insnIsAddSub(insns[i], subMethodName)) {
+                            val recvReg = (insns[i] as? FiveRegisterInstruction)?.registerC ?: -1
+                            for (j in (i - 1) downTo maxOf(0, i - 12)) {
+                                val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                if (insns[j].opcode == Opcode.IGET_OBJECT &&
+                                    fr.definingClass == "Lorg/telegram/ui/ProfileActivity;" &&
+                                    (insns[j] as TwoRegisterInstruction).registerA == recvReg
+                                ) {
+                                    paOtherItemField = fr.name
+                                    break
+                                }
+                            }
+                            if (paOtherItemField.isNotEmpty()) break
+                        }
+                    }
+                    break
+                }
+            }
+
+            if (createMenuMethodName.isNotEmpty() && paOtherItemField.isNotEmpty()) {
+                val mPa = mutableClassDefBy(paDef)
+                mPa.methods.firstOrNull {
+                    it.name == createMenuMethodName && it.parameters.size == 1 && it.parameters[0].type == "Z" && it.returnType == "V"
+                }?.let { mCreateMenu ->
+                    val insns = mCreateMenu.implementation?.instructions?.toList().orEmpty()
+                    val rets = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
+                    for (idx in rets.reversed()) {
+                        mCreateMenu.addInstructions(
+                            idx,
+                            "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onProfileMenuCreated(Ljava/lang/Object;)V",
+                        )
+                    }
+                    if (rets.isNotEmpty()) hookedMenuCreate = true
+                }
+            }
+
+            // 49c. Discover ProfileActivity's ActionBarMenuOnItemClick subclass passed to setActionBarMenuOnItemClick
+            var paMenuClickType = ""
+            var paMenuClickProfileField = ""
+            var paMenuClickCtxField = ""
+            var paMenuClickMethodName = ""
+            val createViewM = paDef.methods.firstOrNull { m ->
+                m.name == "createView" && m.parameters.size == 1 && m.parameters[0].type == "Landroid/content/Context;"
+            }
+            val cvInsns = createViewM?.implementation?.instructions?.toList().orEmpty()
+            for (i in cvInsns.indices) {
+                val r = (cvInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                if (r.name == "setActionBarMenuOnItemClick" && r.parameterTypes.size == 1) {
+                    // Walk backward a few instructions for NEW_INSTANCE of the listener
+                    for (j in (i - 1) downTo maxOf(0, i - 10)) {
+                        val tr = (cvInsns[j] as? ReferenceInstruction)?.reference as? TypeReference
+                        if (cvInsns[j].opcode == Opcode.NEW_INSTANCE && tr != null) {
+                            paMenuClickType = tr.type
+                            break
+                        }
+                    }
+                    if (paMenuClickType.isNotEmpty()) break
+                }
+            }
+
+            var hookedMenuClick = false
+            if (paMenuClickType.isNotEmpty()) {
+                val clickDef = classDefByOrNull(paMenuClickType)
+                if (clickDef != null) {
+                    paMenuClickProfileField = clickDef.fields.firstOrNull { it.type == "Lorg/telegram/ui/ProfileActivity;" }?.name ?: ""
+                    paMenuClickCtxField = clickDef.fields.firstOrNull { it.type == "Landroid/content/Context;" }?.name ?: ""
+                    paMenuClickMethodName = clickDef.methods.firstOrNull { m ->
+                        (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                            m.parameters.size == 1 &&
+                            m.parameters[0].type == "I" &&
+                            m.returnType == "V"
+                    }?.name ?: ""
+
+                    if (paMenuClickProfileField.isNotEmpty() && paMenuClickCtxField.isNotEmpty() && paMenuClickMethodName.isNotEmpty()) {
+                        mutableClassDefBy(clickDef).methods.firstOrNull {
+                            it.name == paMenuClickMethodName && it.parameters.size == 1 && it.parameters[0].type == "I" && it.returnType == "V"
+                        }?.let { mClick ->
+                            mClick.addInstructions(
+                                0,
+                                """
+                                move-object/from16 v0, p0
+                                iget-object v1, v0, $paMenuClickType->$paMenuClickProfileField:Lorg/telegram/ui/ProfileActivity;
+                                iget-object v2, v0, $paMenuClickType->$paMenuClickCtxField:Landroid/content/Context;
+                                move/from16 v3, p1
+                                invoke-static {v1, v2, v3}, $MEDIA_TOOLS_CLASS->onProfileMenuClick(Ljava/lang/Object;Landroid/content/Context;I)Z
+                                move-result v0
+                                if-eqz v0, :vg_pa_cache_orig
+                                return-void
+                                :vg_pa_cache_orig
+                                nop
+                                """.trimIndent(),
+                            )
+                            hookedMenuClick = true
+                        }
+                    }
+                }
+            }
+
+            chatCacheStatus = if (hookedMenuCreate && hookedMenuClick && paGetDialogIdName.isNotEmpty()) {
+                "ok"
+            } else {
+                "part($hookedMenuCreate/$hookedMenuClick/${paGetDialogIdName.isNotEmpty()})"
+            }
+        }
+
+        val flJavaClass = (fileLoadOpType ?: "").removePrefix("L").removeSuffix(";").replace('/', '.')
+        val ioJavaClass = ioType.removePrefix("L").removeSuffix(";").replace('/', '.')
+        val veiJavaClass = veiType.removePrefix("L").removeSuffix(";").replace('/', '.')
+        val stage2Status = "dlDiag=$dlDiagStatus,round=$roundNoteStatus,chatCache=$chatCacheStatus"
+        val packedStage2Bridge = listOf(
+            stage2Status,
+            flJavaClass,
+            flDcIdField,
+            flTotalBytesField,
+            flChunkSizeField,
+            flMaxReqField,
+            pvIsVideoField,
+            pvSendPressedName,
+            ioJavaClass,
+            ioAddItemName,
+            veiJavaClass,
+            veiRoundField,
+            veiStartField,
+            veiEndField,
+            veiEstDurField,
+            veiResWField,
+            veiResHField,
+            veiBitrateField,
+            paOtherItemField,
+            paGetDialogIdName,
+            paAddSubItemName,
+        ).joinToString("|")
+
+        mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+            it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+        }?.addInstructions(
+            0,
+            """
+            const-string v0, "$packedStage2Bridge"
+            invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerStage2Bridge(Ljava/lang/String;)V
+            """.trimIndent(),
+        )
     }
+}
+
+private fun insnIsAddSub(insn: com.android.tools.smali.dexlib2.iface.instruction.Instruction, name: String): Boolean {
+    if (insn.opcode != Opcode.INVOKE_VIRTUAL) return false
+    val r = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return false
+    return r.name == name && r.parameterTypes == listOf("I", "I", "Ljava/lang/String;")
 }

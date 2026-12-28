@@ -614,6 +614,9 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isAutoPauseRoundLock(ctx) + "/"
             + VortexGramPrefs.isAutoPauseVoiceBg(ctx) + "/"
             + VortexGramPrefs.isAutoPauseVoiceLock(ctx)
+            + " | media_s2(round/cache)="
+            + VortexGramPrefs.isSendVideoAsRound(ctx) + "/"
+            + VortexGramPrefs.isClearChatCacheProfile(ctx)
             + " | verbose=" + VortexGramPrefs.isVerboseLogging(ctx);
     }
 
