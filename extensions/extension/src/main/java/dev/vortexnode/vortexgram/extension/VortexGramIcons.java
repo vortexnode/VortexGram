@@ -264,7 +264,7 @@ public final class VortexGramIcons {
     public static Notification.Builder applySmallIcon(Notification.Builder builder, int icon) {
         if (builder == null) return null;
         try {
-            Context ctx = VortexGramHooks.getAppContext();
+            Context ctx = VortexGramPrefs.getAppContext();
             if (ctx != null && icon == getStockNotifResId(ctx)) {
                 int customResId = resolveCustomNotifResId(ctx);
                 if (customResId != 0) {
@@ -287,7 +287,7 @@ public final class VortexGramIcons {
     public static Notification.Builder applySmallIcon(Notification.Builder builder, int icon, int level) {
         if (builder == null) return null;
         try {
-            Context ctx = VortexGramHooks.getAppContext();
+            Context ctx = VortexGramPrefs.getAppContext();
             if (ctx != null && icon == getStockNotifResId(ctx)) {
                 int customResId = resolveCustomNotifResId(ctx);
                 if (customResId != 0) {
