@@ -164,5 +164,40 @@ val localTelegramPremiumPatch = bytecodePatch(
                 }
             }
         }
+
+        // 4. Diagnostics: log outgoing batch TL_messages_translateText requests (ids/texts/to_lang/localPrem)
+        var loggedTranslateDispatch = false
+        classDefForEach { cls ->
+            if (loggedTranslateDispatch) return@classDefForEach
+            val targetM = cls.methods.firstOrNull { m ->
+                val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                val hasAlt = mInsns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "alternative" }
+                val hasSys = mInsns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "system" }
+                val hasReq = mInsns.any { ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_translateText;" }
+                hasAlt && hasSys && hasReq
+            } ?: return@classDefForEach
+            val mMut = mutableClassDefBy(cls.type).methods.firstOrNull {
+                it.name == targetM.name && it.parameterTypes == targetM.parameterTypes && it.returnType == targetM.returnType
+            } ?: return@classDefForEach
+            val mInsns = mMut.implementation?.instructions?.toList() ?: return@classDefForEach
+            val toLangIdx = mInsns.indexOfFirst { insn ->
+                insn.opcode == Opcode.IPUT_OBJECT &&
+                    ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
+                        ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_translateText;" &&
+                            ref.name == "to_lang" &&
+                            ref.type == "Ljava/lang/String;"
+                    } == true
+            }
+            if (toLangIdx >= 0) {
+                val reqReg = (mInsns[toLangIdx] as? TwoRegisterInstruction)?.registerB ?: -1
+                if (reqReg in 0..15) {
+                    mMut.addInstructions(
+                        toLangIdx + 1,
+                        "invoke-static {v$reqReg}, $LOCAL_PREMIUM_HOOKS_CLASS->logTranslateDispatch(Ljava/lang/Object;)V",
+                    )
+                    loggedTranslateDispatch = true
+                }
+            }
+        }
     }
 }

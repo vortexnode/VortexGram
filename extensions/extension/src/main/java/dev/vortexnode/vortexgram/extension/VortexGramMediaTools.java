@@ -1092,9 +1092,15 @@ public final class VortexGramMediaTools {
                             }
                         }
                         if (vei != null) {
+                            boolean hadVei = (fSmiVei != null && fSmiVei.get(item) != null);
+                            boolean origIsVid = (fSmiIsVideo != null && fSmiIsVideo.getBoolean(item));
                             applyRoundVideoParams(ctx, vei);
                             if (fSmiVei != null) fSmiVei.set(item, vei);
-                            if (fSmiIsVideo != null) fSmiIsVideo.setBoolean(item, true);
+                            if (fSmiIsVideo != null && !origIsVid) fSmiIsVideo.setBoolean(item, true);
+                            if (ctx != null) {
+                                String pShort = (path == null) ? "null" : path.substring(Math.max(0, path.lastIndexOf('/') + 1));
+                                VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: smi(hadVei=" + hadVei + ", origIsVid=" + origIsVid + ", file=" + pShort + ")");
+                            }
                             wantRound = false;
                         }
                     }
@@ -1169,20 +1175,20 @@ public final class VortexGramMediaTools {
         }
 
         if (ctx != null) {
-            VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: applied (384x384, muted=false, trimmed60s=" + trimmed + ")");
+            VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: applied (384x384, muted=false, trimmed60s=" + trimmed + ", startUs=" + startUs + ", endUs=" + endUs + ", estDurMs=" + estDurMs + ")");
         }
     }
 
     private static volatile Field fDocAttrRoundMsg = null;
 
     public static Object[] filterSentFileCacheForRound(Object[] cached, Object vei) {
-        if (cached == null || vei == null) return cached;
+        if (vei == null) return cached;
         try {
             ensureStage2Reflection(vei.getClass().getClassLoader());
             if (fVeiRound != null && fVeiRound.getBoolean(vei)) {
                 Context ctx = VortexGramPrefs.getAppContext();
                 if (ctx != null) {
-                    VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: bypassed sent-file cache");
+                    VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: cache hook (hit=" + (cached != null) + ")");
                 }
                 return null;
             }

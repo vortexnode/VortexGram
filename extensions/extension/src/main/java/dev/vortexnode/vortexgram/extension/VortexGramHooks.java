@@ -3025,6 +3025,33 @@ public final class VortexGramHooks {
         }
     }
 
+    public static void logTranslateDispatch(Object req) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || req == null) return;
+            int idCount = -1;
+            int textCount = -1;
+            String toLang = "?";
+            try {
+                java.lang.reflect.Field fId = req.getClass().getField("id");
+                Object ids = fId.get(req);
+                if (ids instanceof java.util.List) idCount = ((java.util.List<?>) ids).size();
+            } catch (Throwable ignored) {}
+            try {
+                java.lang.reflect.Field fText = req.getClass().getField("text");
+                Object texts = fText.get(req);
+                if (texts instanceof java.util.List) textCount = ((java.util.List<?>) texts).size();
+            } catch (Throwable ignored) {}
+            try {
+                java.lang.reflect.Field fLang = req.getClass().getField("to_lang");
+                Object lang = fLang.get(req);
+                if (lang != null) toLang = String.valueOf(lang);
+            } catch (Throwable ignored) {}
+            boolean localPrem = VortexGramPrefs.isLocalPremium(ctx);
+            VortexGramLogManager.i(ctx, "[TranslateDiag] dispatch server | ids=" + idCount + " | texts=" + textCount + " | to=" + toLang + " | localPrem=" + localPrem);
+        } catch (Throwable ignored) {}
+    }
+
     public static boolean isAntiDeleteEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
