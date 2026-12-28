@@ -9,6 +9,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
@@ -23,7 +24,7 @@ private const val MEDIA_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/Vort
 @Suppress("unused")
 val mediaAndAudioEnhancerPatch = bytecodePatch(
     name = "Media & Audio Enhancer",
-    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Enhanced media send menu (unified long-press Send in gallery & editor: video note, uncompressed, spoiler; hides top duplicates)\n• Clear specific chat cache with size preview (in chat 3-dots menu & chat-list multi-select)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, smart faster downloads (>= 3 MB) & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist",
+    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Stop video prefetch on pause (cuts background video streaming traffic while paused), compact video speed & buffer HUD, configurable double-tap seek step (5/10/15/30 s)\n• Enhanced media send menu (unified long-press Send in gallery & editor: video note, uncompressed, spoiler; hides top duplicates)\n• Clear specific chat cache with size preview (in chat 3-dots menu & chat-list multi-select)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, smart faster downloads (>= 3 MB) & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -2244,6 +2245,476 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             """
             const-string v0, "$packedStage2Bridge"
             invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerStage2Bridge(Ljava/lang/String;)V
+            """.trimIndent(),
+        )
+
+        // 50. Media Stage 3.1: Stop video prefetch on pause, compact Video Speed & Buffer HUD, configurable double-tap seek step
+        var vpGetBufPosName = ""
+        var vpGetCurPosName = ""
+        var vpGetDurName = ""
+        var loadControlType = ""
+        var hookedLcReg = false
+        var hookedVpLifecycle = false
+        var hookedLcBlock = false
+        var hookedStreamOp = false
+        var hookedFlReq = false
+        var flStartDlReqName = ""
+        var utilStageQueueField = ""
+        var dispatchQueuePostName = ""
+        var pvWindowViewFieldInPv = ""
+        var hookedDtMain = false
+        var hookedDtTail = false
+
+        // 50a. VideoPlayer (obc) getters, lifecycle hooks, and DefaultLoadControl registration
+        if (vpType.isNotEmpty()) {
+            val vpDef = classDefByOrNull(vpType)
+            if (vpDef != null) {
+                val setVolDef = vpDef.methods.firstOrNull { m ->
+                    m.name == vpSetVolumeName && m.parameters.size == 1 && m.parameters[0].type == "F" && m.returnType == "V"
+                }
+                val exoFieldType = setVolDef?.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                    val r = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (insn.opcode == Opcode.IGET_OBJECT && r != null && r.definingClass == vpType) r.type else null
+                } ?: ""
+                val exoFieldName = setVolDef?.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                    val r = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (insn.opcode == Opcode.IGET_OBJECT && r != null && r.definingClass == vpType) r.name else null
+                } ?: ""
+
+                var vpPauseName = ""
+                var vpPlayName = ""
+                var vpPlayWhenReadyField = ""
+                var vpSetPlayWhenReadyName = ""
+                var vpSeekToName = ""
+                var vpReleaseName = ""
+
+                for (m in vpDef.methods) {
+                    if ((m.accessFlags and AccessFlags.STATIC.value) != 0) continue
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    if (m.parameters.isEmpty() && m.returnType == "J") {
+                        val hasUnset = insns.any { (it as? WideLiteralInstruction)?.wideLiteral == Long.MIN_VALUE + 1L }
+                        val callsGetDur = insns.any { insn ->
+                            val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            r != null && r.name == "getDuration" && r.returnType == "J"
+                        }
+                        when {
+                            !hasUnset && callsGetDur && vpGetBufPosName.isEmpty() -> vpGetBufPosName = m.name
+                            hasUnset && !callsGetDur && vpGetCurPosName.isEmpty() -> vpGetCurPosName = m.name
+                            hasUnset && callsGetDur && vpGetDurName.isEmpty() -> vpGetDurName = m.name
+                        }
+                    } else if (m.parameters.size == 2 && m.parameters[0].type == "J" && m.parameters[1].type == "Z" && m.returnType == "V") {
+                        if (vpSeekToName.isEmpty()) vpSeekToName = m.name
+                    } else if (m.parameters.isEmpty() && m.returnType == "V" && exoFieldType.isNotEmpty()) {
+                        val isEnsure = insns.any { (it as? NarrowLiteralInstruction)?.narrowLiteral == 0x8980000 }
+                        if (!isEnsure) {
+                            val callsExoBool = insns.any { insn ->
+                                val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                r != null && r.definingClass == exoFieldType && r.parameterTypes == listOf("Z") && r.returnType == "V"
+                            }
+                            if (callsExoBool) {
+                                // Distinguish pause (sets bool field = 0) vs play (sets bool field = 1)
+                                for (i in 0 until minOf(insns.size - 1, 6)) {
+                                    val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral
+                                    val nextInsn = insns[i + 1]
+                                    val fr = (nextInsn as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (nextInsn.opcode == Opcode.IPUT_BOOLEAN && fr != null && fr.definingClass == vpType && fr.type == "Z") {
+                                        if (lit == 0 && vpPauseName.isEmpty()) {
+                                            vpPauseName = m.name
+                                            if (vpPlayWhenReadyField.isEmpty()) vpPlayWhenReadyField = fr.name
+                                        } else if (lit == 1 && vpPlayName.isEmpty()) {
+                                            vpPlayName = m.name
+                                            if (vpPlayWhenReadyField.isEmpty()) vpPlayWhenReadyField = fr.name
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                            if (vpReleaseName.isEmpty() && exoFieldName.isNotEmpty()) {
+                                val nullsExo = insns.any { insn ->
+                                    val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                                    insn.opcode == Opcode.IPUT_OBJECT && fr != null && fr.definingClass == vpType && fr.name == exoFieldName
+                                }
+                                val removesHashSet = insns.any { insn ->
+                                    val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                    r != null && r.definingClass == "Ljava/util/HashSet;" && r.name == "remove"
+                                }
+                                if (nullsExo && removesHashSet) vpReleaseName = m.name
+                            }
+                        }
+                    }
+                }
+
+                if (vpPlayWhenReadyField.isNotEmpty()) {
+                    vpSetPlayWhenReadyName = vpDef.methods.firstOrNull { m ->
+                        (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                            m.parameters.size == 1 &&
+                            m.parameters[0].type == "Z" &&
+                            m.returnType == "V" &&
+                            m.implementation?.instructions?.take(4)?.any { insn ->
+                                val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                                insn.opcode == Opcode.IPUT_BOOLEAN && fr != null && fr.definingClass == vpType && fr.name == vpPlayWhenReadyField
+                            } == true
+                    }?.name ?: ""
+                }
+
+                val mVp = mutableClassDefBy(vpDef)
+
+                // Find DefaultLoadControl creation inside ensurePlayerCreated()V (0x8980000)
+                mVp.methods.firstOrNull { m ->
+                    m.parameters.isEmpty() && m.returnType == "V" &&
+                        m.implementation?.instructions?.any { (it as? NarrowLiteralInstruction)?.narrowLiteral == 0x8980000 } == true
+                }?.let { mEnsure ->
+                    val eInsns = mEnsure.implementation?.instructions?.toList().orEmpty()
+                    val regCount = mEnsure.implementation?.registerCount ?: 0
+                    val backBufIdx = eInsns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "backBufferDurationMs"
+                    }
+                    if (backBufIdx >= 0 && regCount in 1..16) {
+                        for (k in (backBufIdx + 1) until minOf(eInsns.size, backBufIdx + 40)) {
+                            val mr = (eInsns[k] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (eInsns[k].opcode == Opcode.INVOKE_DIRECT_RANGE &&
+                                mr.name == "<init>" &&
+                                mr.parameterTypes.size >= 8
+                            ) {
+                                val startReg = (eInsns[k] as? RegisterRangeInstruction)?.startRegister ?: -1
+                                if (startReg in 0..15) {
+                                    loadControlType = mr.definingClass
+                                    mEnsure.addInstructions(
+                                        k + 1,
+                                        "invoke-static {p0, v$startReg}, $MEDIA_TOOLS_CLASS->registerVideoLoadControl(Ljava/lang/Object;Ljava/lang/Object;)V",
+                                    )
+                                    hookedLcReg = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+
+                var hookedPause = false
+                var hookedPlay = false
+                var hookedPwr = false
+                var hookedSeek = false
+                var hookedRelease = false
+                if (vpPauseName.isNotEmpty()) {
+                    mVp.methods.firstOrNull { it.name == vpPauseName && it.parameters.isEmpty() && it.returnType == "V" }?.let {
+                        it.addInstructions(0, "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onVideoPlayerPaused(Ljava/lang/Object;)V")
+                        hookedPause = true
+                    }
+                }
+                if (vpPlayName.isNotEmpty()) {
+                    mVp.methods.firstOrNull { it.name == vpPlayName && it.parameters.isEmpty() && it.returnType == "V" }?.let {
+                        it.addInstructions(0, "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onVideoPlayerPlaying(Ljava/lang/Object;)V")
+                        hookedPlay = true
+                    }
+                }
+                if (vpSetPlayWhenReadyName.isNotEmpty()) {
+                    mVp.methods.firstOrNull {
+                        it.name == vpSetPlayWhenReadyName && it.parameters.size == 1 && it.parameters[0].type == "Z" && it.returnType == "V"
+                    }?.let { mPwr ->
+                        if ((mPwr.implementation?.registerCount ?: 0) <= 16) {
+                            mPwr.addInstructions(0, "invoke-static {p0, p1}, $MEDIA_TOOLS_CLASS->onVideoPlayerPlayWhenReady(Ljava/lang/Object;Z)V")
+                            hookedPwr = true
+                        }
+                    }
+                }
+                if (vpSeekToName.isNotEmpty()) {
+                    mVp.methods.firstOrNull {
+                        it.name == vpSeekToName && it.parameters.size == 2 && it.parameters[0].type == "J" && it.parameters[1].type == "Z" && it.returnType == "V"
+                    }?.let {
+                        it.addInstructions(0, "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onVideoPlayerSeek(Ljava/lang/Object;)V")
+                        hookedSeek = true
+                    }
+                }
+                if (vpReleaseName.isNotEmpty()) {
+                    mVp.methods.firstOrNull { it.name == vpReleaseName && it.parameters.isEmpty() && it.returnType == "V" }?.let {
+                        it.addInstructions(0, "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onVideoPlayerReleased(Ljava/lang/Object;)V")
+                        hookedRelease = true
+                    }
+                }
+                hookedVpLifecycle = hookedPause && hookedPlay && hookedPwr && hookedSeek && hookedRelease
+            }
+        }
+
+        // 50b. DefaultLoadControl.shouldContinueLoading(LoadControl$Parameters)Z
+        if (loadControlType.isNotEmpty()) {
+            val lcDef = classDefByOrNull(loadControlType)
+            if (lcDef != null) {
+                val sclMethod = lcDef.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type.startsWith("L") &&
+                        m.returnType == "Z" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference
+                            ref is StringReference && ref.string == "DefaultLoadControl"
+                        } == true
+                }
+                if (sclMethod != null) {
+                    val lpType = sclMethod.parameters[0].type
+                    val bufDurField = classDefByOrNull(lpType)?.fields?.firstOrNull { it.type == "J" }?.name ?: ""
+                    if (bufDurField.isNotEmpty()) {
+                        mutableClassDefBy(lcDef).methods.firstOrNull {
+                            it.name == sclMethod.name && it.parameters.size == 1 && it.parameters[0].type == lpType && it.returnType == "Z"
+                        }?.let { mScl ->
+                            if ((mScl.implementation?.registerCount ?: 0) <= 16) {
+                                mScl.addInstructions(
+                                    0,
+                                    """
+                                    iget-wide v0, p1, $lpType->$bufDurField:J
+                                    invoke-static {p0, v0, v1}, $MEDIA_TOOLS_CLASS->shouldBlockPausedPrefetch(Ljava/lang/Object;J)Z
+                                    move-result v0
+                                    if-eqz v0, :vg_keep_lc
+                                    const/4 v0, 0x0
+                                    return v0
+                                    :vg_keep_lc
+                                    nop
+                                    """.trimIndent(),
+                                )
+                                hookedLcBlock = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 50c. FileStreamLoadOperation (i94) stream tracking + Utilities.stageQueue discovery
+        var streamOpType = ""
+        var streamFlField = ""
+        if (fileLoadOpType != null) {
+            classDefForEach { cls ->
+                if (streamOpType.isNotEmpty()) return@classDefForEach
+                val flField = cls.fields.firstOrNull { it.type == fileLoadOpType } ?: return@classDefForEach
+                val closeM = cls.methods.firstOrNull { m ->
+                    m.name == "close" && m.parameters.isEmpty() && m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference
+                            ref is StringReference && ref.string == "FileStreamLoadOperation "
+                        } == true
+                } ?: return@classDefForEach
+                streamOpType = cls.type
+                streamFlField = flField.name
+                val cInsns = closeM.implementation?.instructions?.toList().orEmpty()
+                for (i in cInsns.indices) {
+                    val fr = (cInsns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (cInsns[i].opcode == Opcode.SGET_OBJECT && fr.definingClass == "Lorg/telegram/messenger/Utilities;") {
+                        val dqType = fr.type
+                        for (j in (i + 1) until minOf(cInsns.size, i + 12)) {
+                            val mr = (cInsns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (cInsns[j].opcode == Opcode.INVOKE_VIRTUAL &&
+                                mr.definingClass == dqType &&
+                                mr.parameterTypes == listOf("Ljava/lang/Runnable;")
+                            ) {
+                                utilStageQueueField = fr.name
+                                dispatchQueuePostName = mr.name
+                                break
+                            }
+                        }
+                        if (utilStageQueueField.isNotEmpty()) break
+                    }
+                }
+            }
+        }
+        if (streamOpType.isNotEmpty() && streamFlField.isNotEmpty() && fileLoadOpType != null) {
+            val mStream = mutableClassDefBy(streamOpType)
+            var hookedClose = false
+            var hookedAssignCount = 0
+            for (m in mStream.methods) {
+                if (m.name == "close" && m.parameters.isEmpty() && m.returnType == "V") {
+                    m.addInstructions(
+                        0,
+                        """
+                        iget-object v0, p0, $streamOpType->$streamFlField:$fileLoadOpType
+                        invoke-static {v0}, $MEDIA_TOOLS_CLASS->onStreamLoadOpClosed(Ljava/lang/Object;)V
+                        """.trimIndent(),
+                    )
+                    hookedClose = true
+                } else if (m.name == "open" || m.name == "read") {
+                    val insns = m.implementation?.instructions?.toList().orEmpty()
+                    val iputs = insns.indices.filter { idx ->
+                        val insn = insns[idx]
+                        val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        insn.opcode == Opcode.IPUT_OBJECT && fr != null && fr.definingClass == streamOpType && fr.name == streamFlField && fr.type == fileLoadOpType
+                    }
+                    for (idx in iputs.reversed()) {
+                        val valReg = (insns[idx] as? TwoRegisterInstruction)?.registerA ?: -1
+                        if (valReg >= 0) {
+                            val callInsn = if (valReg in 0..15) {
+                                "invoke-static {v$valReg}, $MEDIA_TOOLS_CLASS->onStreamLoadOpActive(Ljava/lang/Object;)V"
+                            } else {
+                                "invoke-static/range {v$valReg .. v$valReg}, $MEDIA_TOOLS_CLASS->onStreamLoadOpActive(Ljava/lang/Object;)V"
+                            }
+                            m.addInstructions(idx + 1, callInsn)
+                            hookedAssignCount++
+                        }
+                    }
+                }
+            }
+            hookedStreamOp = hookedClose && hookedAssignCount > 0
+        }
+
+        // 50d. FileLoadOperation.startDownloadRequest(int) guard for paused streaming ops
+        if (fileLoadOpType != null) {
+            val mFl = mutableClassDefBy(fileLoadOpType!!)
+            mFl.methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                    m.parameters.size == 1 &&
+                    m.parameters[0].type == "I" &&
+                    m.returnType == "V" &&
+                    (m.implementation?.instructions?.count() ?: 0) > 300 &&
+                    m.implementation?.instructions?.any { insn ->
+                        val mr = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        mr != null && mr.definingClass.contains("ConnectionsManager")
+                    } == true
+            }?.let { mStartReq ->
+                flStartDlReqName = mStartReq.name
+                mStartReq.addInstructions(
+                    0,
+                    """
+                    invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->shouldBlockStreamDownloadRequest(Ljava/lang/Object;)Z
+                    move-result v0
+                    if-eqz v0, :vg_allow_dl_req
+                    return-void
+                    :vg_allow_dl_req
+                    nop
+                    """.trimIndent(),
+                )
+                hookedFlReq = true
+            }
+        }
+
+        // 50e. PhotoViewer WindowView field for compact Video Speed & Buffer HUD
+        if (pvClsDef != null && pvWindowViewType != null) {
+            pvWindowViewFieldInPv = pvClsDef.fields.firstOrNull { it.type == pvWindowViewType }?.name ?: ""
+        }
+
+        // 50f. Configurable double-tap video seek step (sq4 handler + PhotoViewer tail guard)
+        var dtClassType = ""
+        var dtMethodName = ""
+        var dtMethodParams: List<String> = emptyList()
+        var dtMethodRet = ""
+        classDefForEach { cls ->
+            if (dtClassType.isNotEmpty() || cls.type == "Lorg/telegram/ui/PhotoViewer;") return@classDefForEach
+            for (m in cls.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                var callsPvMotion = false
+                var has10k = false
+                var hasSeconds = false
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (ref is MethodReference && ref.definingClass == "Lorg/telegram/ui/PhotoViewer;" &&
+                        ref.parameterTypes == listOf("Landroid/view/MotionEvent;") && ref.returnType == "Z"
+                    ) {
+                        callsPvMotion = true
+                    } else if (ref is StringReference && ref.string == "Seconds") {
+                        hasSeconds = true
+                    } else if ((insn as? WideLiteralInstruction)?.wideLiteral == 10000L) {
+                        has10k = true
+                    }
+                }
+                if (callsPvMotion && has10k && hasSeconds) {
+                    dtClassType = cls.type
+                    dtMethodName = m.name
+                    dtMethodParams = m.parameters.map { it.type.toString() }
+                    dtMethodRet = m.returnType
+                    break
+                }
+            }
+        }
+        if (dtClassType.isNotEmpty() && dtMethodName.isNotEmpty()) {
+            mutableClassDefBy(dtClassType).methods.firstOrNull { m ->
+                m.name == dtMethodName && m.returnType == dtMethodRet && m.parameters.map { it.type.toString() } == dtMethodParams
+            }?.let { mDt ->
+                val insns = mDt.implementation?.instructions?.toList().orEmpty()
+                val patches = mutableListOf<Pair<Int, String>>()
+                for (i in insns.indices) {
+                    val wl = (insns[i] as? WideLiteralInstruction)?.wideLiteral ?: continue
+                    val regA = (insns[i] as? OneRegisterInstruction)?.registerA ?: continue
+                    if (wl == 10000L) {
+                        patches.add(
+                            i + 1 to """
+                            invoke-static {}, $MEDIA_TOOLS_CLASS->getDoubleTapSeekMs()J
+                            move-result-wide v$regA
+                            """.trimIndent(),
+                        )
+                    } else if (wl == -9000L) {
+                        patches.add(
+                            i + 1 to """
+                            invoke-static {}, $MEDIA_TOOLS_CLASS->getDoubleTapSeekNegThresholdMs()J
+                            move-result-wide v$regA
+                            """.trimIndent(),
+                        )
+                    }
+                }
+                if (patches.isNotEmpty()) {
+                    for ((idx, smali) in patches.sortedByDescending { it.first }) {
+                        mDt.addInstructions(idx, smali)
+                    }
+                    hookedDtMain = true
+                }
+            }
+        }
+
+        if (pvClsDef != null) {
+            val mPv = mutableClassDefBy(pvClsDef)
+            mPv.methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                    m.parameters.size == 1 &&
+                    m.parameters[0].type == "Landroid/view/MotionEvent;" &&
+                    m.returnType == "Z" &&
+                    m.implementation?.instructions?.any { (it as? WideLiteralInstruction)?.wideLiteral == 15000L } == true &&
+                    m.implementation?.instructions?.any { (it as? WideLiteralInstruction)?.wideLiteral == 10000L } == true
+            }?.let { mTail ->
+                val insns = mTail.implementation?.instructions?.toList().orEmpty()
+                val idx10k = insns.indexOfFirst { (it as? WideLiteralInstruction)?.wideLiteral == 10000L }
+                if (idx10k >= 0) {
+                    val regA = (insns[idx10k] as? OneRegisterInstruction)?.registerA ?: -1
+                    if (regA >= 0) {
+                        mTail.addInstructions(
+                            idx10k + 1,
+                            """
+                            invoke-static {}, $MEDIA_TOOLS_CLASS->getDoubleTapSeekMinTailMs()J
+                            move-result-wide v$regA
+                            """.trimIndent(),
+                        )
+                        hookedDtTail = true
+                    }
+                }
+            }
+        }
+
+        val prefetchStatus = if (hookedLcReg && hookedVpLifecycle && hookedLcBlock && hookedStreamOp && hookedFlReq && utilStageQueueField.isNotEmpty() && dispatchQueuePostName.isNotEmpty()) {
+            "ok"
+        } else {
+            "part($hookedLcReg/$hookedVpLifecycle/$hookedLcBlock/$hookedStreamOp/$hookedFlReq/${utilStageQueueField.isNotEmpty()}/${dispatchQueuePostName.isNotEmpty()})"
+        }
+        val hudStatus = if (pvWindowViewFieldInPv.isNotEmpty() && vpGetBufPosName.isNotEmpty() && vpGetCurPosName.isNotEmpty() && vpGetDurName.isNotEmpty()) {
+            "ok"
+        } else {
+            "part(${pvWindowViewFieldInPv.isNotEmpty()}/${vpGetBufPosName.isNotEmpty()}/${vpGetCurPosName.isNotEmpty()}/${vpGetDurName.isNotEmpty()})"
+        }
+        val dtSeekStatus = if (hookedDtMain && hookedDtTail) "ok" else "part($hookedDtMain/$hookedDtTail)"
+        val stage3Status = "prefetch=$prefetchStatus,hud=$hudStatus,dtSeek=$dtSeekStatus"
+        val packedStage3Bridge = listOf(
+            stage3Status,
+            pvWindowViewFieldInPv,
+            vpGetBufPosName,
+            vpGetCurPosName,
+            vpGetDurName,
+            flStartDlReqName,
+            utilStageQueueField,
+            dispatchQueuePostName,
+        ).joinToString("|")
+
+        mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+            it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+        }?.addInstructions(
+            0,
+            """
+            const-string v0, "$packedStage3Bridge"
+            invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerStage3Bridge(Ljava/lang/String;)V
             """.trimIndent(),
         )
     }

@@ -12,7 +12,18 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.TrafficStats;
+import android.os.Process;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
@@ -24,6 +35,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,6 +57,35 @@ public final class VortexGramMediaTools {
     private static volatile boolean mediaEnhancerPatched = false;
     private static volatile String mediaBridgeStatus = "none";
     private static volatile String stage2BridgeStatus = "none";
+    private static volatile String stage3BridgeStatus = "none";
+    private static volatile String pvWindowViewFieldName = "";
+    private static volatile String vpGetBufPosName = "";
+    private static volatile String vpGetCurPosName = "";
+    private static volatile String vpGetDurName = "";
+    private static volatile String flStartDlReqName = "";
+    private static volatile String utilStageQueueFieldName = "";
+    private static volatile String dispatchQueuePostName = "";
+    private static volatile boolean stage3ReflectionInit = false;
+    private static Field fPvWindowView;
+    private static Method mVpGetBufPos;
+    private static Method mVpGetCurPos;
+    private static Method mVpGetDur;
+    private static Method mFlStartDlReq;
+    private static Field fUtilStageQueue;
+    private static Method mDispatchQueuePost;
+    private static final Map<Object, WeakReference<Object>> loadControlToPlayer = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Object, Boolean> playerPausedMap = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Object, Long> playerSeekGraceUntil = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Set<Object> activeStreamOps = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static final Set<Object> pausedStreamOps = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static volatile WeakReference<Object> activePhotoViewerRef = null;
+    private static volatile WeakReference<Object> activePhotoViewerPlayerRef = null;
+    private static volatile long lastPrefetchBlockLogMs = 0L;
+    private static WeakReference<TextView> hudViewRef = null;
+    private static Runnable hudTickRunnable = null;
+    private static long hudLastRxBytes = -1L;
+    private static long hudLastSampleMs = 0L;
+    private static double hudSmoothedBps = 0.0;
 
     // PhotoViewer structural bridge (Stage 1)
     private static volatile String pvHasInstanceName = "";
@@ -212,8 +253,28 @@ public final class VortexGramMediaTools {
     }
 
     public static String getMediaBridgeStatus() {
-        if ("none".equals(stage2BridgeStatus)) return mediaBridgeStatus;
-        return mediaBridgeStatus + "," + stage2BridgeStatus;
+        StringBuilder sb = new StringBuilder(mediaBridgeStatus);
+        if (!"none".equals(stage2BridgeStatus)) {
+            sb.append(",").append(stage2BridgeStatus);
+        }
+        if (!"none".equals(stage3BridgeStatus)) {
+            sb.append(",").append(stage3BridgeStatus);
+        }
+        return sb.toString();
+    }
+
+    public static void registerStage3Bridge(String packed) {
+        if (packed == null || packed.isEmpty()) return;
+        String[] p = packed.split("\\|", -1);
+        if (p.length >= 1) stage3BridgeStatus = p[0];
+        if (p.length >= 2) pvWindowViewFieldName = p[1];
+        if (p.length >= 3) vpGetBufPosName = p[2];
+        if (p.length >= 4) vpGetCurPosName = p[3];
+        if (p.length >= 5) vpGetDurName = p[4];
+        if (p.length >= 6) flStartDlReqName = p[5];
+        if (p.length >= 7) utilStageQueueFieldName = p[6];
+        if (p.length >= 8) dispatchQueuePostName = p[7];
+        stage3ReflectionInit = false;
     }
 
     public static void registerMediaBridge(String packed) {
@@ -500,14 +561,24 @@ public final class VortexGramMediaTools {
         consumeNextVolumeUpKeyUp = false;
         consumeNextVolumeDownKeyUp = false;
 
-        if (!VortexGramPrefs.isKeepVideosMuted(ctx)) return;
+        ClassLoader cl = photoViewer.getClass().getClassLoader();
+        ensureReflection(cl);
+        ensureStage3Reflection(cl);
 
-        ensureReflection(photoViewer.getClass().getClassLoader());
-        if (fPvVideoPlayer == null || mVpSetVolume == null) return;
+        Object videoPlayer = null;
+        if (fPvVideoPlayer != null) {
+            try {
+                videoPlayer = fPvVideoPlayer.get(photoViewer);
+            } catch (Throwable ignored) {}
+        }
+        activePhotoViewerRef = new WeakReference<>(photoViewer);
+        activePhotoViewerPlayerRef = videoPlayer != null ? new WeakReference<>(videoPlayer) : null;
+        startOrRefreshVideoHud(ctx, photoViewer, videoPlayer);
+
+        if (!VortexGramPrefs.isKeepVideosMuted(ctx)) return;
+        if (videoPlayer == null || mVpSetVolume == null) return;
 
         try {
-            Object videoPlayer = fPvVideoPlayer.get(photoViewer);
-            if (videoPlayer == null) return;
             lastMutedPlayerRef = new WeakReference<>(videoPlayer);
             currentPlayerMutedByHook = true;
             setPlayerVolumeInternal(videoPlayer, 0.0f);
@@ -1456,5 +1527,385 @@ public final class VortexGramMediaTools {
             } catch (Throwable ignored) {}
         }
         return fallbackId;
+    }
+
+    // ==================== Stage 3.1: Pause Prefetch, Video HUD, Double-Tap Seek ====================
+
+    private static synchronized void ensureStage3Reflection(ClassLoader cl) {
+        if (stage3ReflectionInit || cl == null) return;
+        try {
+            if (pvWindowViewFieldName != null && !pvWindowViewFieldName.isEmpty()) {
+                Class<?> pvCls = cl.loadClass("org.telegram.ui.PhotoViewer");
+                fPvWindowView = findFieldRecursive(pvCls, pvWindowViewFieldName);
+            }
+            if (vpClassName != null && !vpClassName.isEmpty()) {
+                Class<?> vpCls = cl.loadClass(vpClassName);
+                if (vpGetBufPosName != null && !vpGetBufPosName.isEmpty()) {
+                    mVpGetBufPos = vpCls.getDeclaredMethod(vpGetBufPosName);
+                    mVpGetBufPos.setAccessible(true);
+                }
+                if (vpGetCurPosName != null && !vpGetCurPosName.isEmpty()) {
+                    mVpGetCurPos = vpCls.getDeclaredMethod(vpGetCurPosName);
+                    mVpGetCurPos.setAccessible(true);
+                }
+                if (vpGetDurName != null && !vpGetDurName.isEmpty()) {
+                    mVpGetDur = vpCls.getDeclaredMethod(vpGetDurName);
+                    mVpGetDur.setAccessible(true);
+                }
+            }
+            if (flClassName != null && !flClassName.isEmpty() && flStartDlReqName != null && !flStartDlReqName.isEmpty()) {
+                Class<?> flCls = cl.loadClass(flClassName);
+                mFlStartDlReq = flCls.getDeclaredMethod(flStartDlReqName, int.class);
+                mFlStartDlReq.setAccessible(true);
+            }
+            if (utilStageQueueFieldName != null && !utilStageQueueFieldName.isEmpty()
+                    && dispatchQueuePostName != null && !dispatchQueuePostName.isEmpty()) {
+                Class<?> utilCls = cl.loadClass("org.telegram.messenger.Utilities");
+                fUtilStageQueue = utilCls.getDeclaredField(utilStageQueueFieldName);
+                fUtilStageQueue.setAccessible(true);
+                Object dq = fUtilStageQueue.get(null);
+                if (dq != null) {
+                    mDispatchQueuePost = dq.getClass().getDeclaredMethod(dispatchQueuePostName, Runnable.class);
+                    mDispatchQueuePost.setAccessible(true);
+                }
+            }
+            stage3ReflectionInit = true;
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.w(ctx, "[MediaTools] Stage3 reflection error: " + t.getMessage());
+            }
+        }
+    }
+
+    public static void registerVideoLoadControl(Object videoPlayer, Object loadControl) {
+        if (videoPlayer == null || loadControl == null) return;
+        loadControlToPlayer.put(loadControl, new WeakReference<>(videoPlayer));
+    }
+
+    public static void onVideoPlayerPaused(Object videoPlayer) {
+        if (videoPlayer == null) return;
+        playerPausedMap.put(videoPlayer, Boolean.TRUE);
+    }
+
+    public static void onVideoPlayerPlaying(Object videoPlayer) {
+        if (videoPlayer == null) return;
+        playerPausedMap.put(videoPlayer, Boolean.FALSE);
+        resumePausedStreamOps(videoPlayer.getClass().getClassLoader());
+    }
+
+    public static void onVideoPlayerPlayWhenReady(Object videoPlayer, boolean playWhenReady) {
+        if (videoPlayer == null) return;
+        playerPausedMap.put(videoPlayer, !playWhenReady);
+        if (playWhenReady) {
+            resumePausedStreamOps(videoPlayer.getClass().getClassLoader());
+        }
+    }
+
+    public static void onVideoPlayerSeek(Object videoPlayer) {
+        if (videoPlayer == null) return;
+        playerSeekGraceUntil.put(videoPlayer, SystemClock.uptimeMillis() + 2500L);
+        resumePausedStreamOps(videoPlayer.getClass().getClassLoader());
+    }
+
+    public static void onVideoPlayerReleased(Object videoPlayer) {
+        if (videoPlayer == null) return;
+        playerPausedMap.remove(videoPlayer);
+        playerSeekGraceUntil.remove(videoPlayer);
+        WeakReference<Object> activeVpRef = activePhotoViewerPlayerRef;
+        if (activeVpRef != null && activeVpRef.get() == videoPlayer) {
+            activePhotoViewerPlayerRef = null;
+            stopVideoHud();
+        }
+        resumePausedStreamOps(videoPlayer.getClass().getClassLoader());
+    }
+
+    public static boolean shouldBlockPausedPrefetch(Object loadControl, long bufferedDurationUs) {
+        if (loadControl == null) return false;
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isPauseVideoPrefetch(ctx)) return false;
+        WeakReference<Object> vpRef = loadControlToPlayer.get(loadControl);
+        Object vp = vpRef != null ? vpRef.get() : null;
+        if (vp == null) return false;
+        if (!Boolean.TRUE.equals(playerPausedMap.get(vp))) return false;
+        Long graceUntil = playerSeekGraceUntil.get(vp);
+        if (graceUntil != null && SystemClock.uptimeMillis() < graceUntil) return false;
+        // Keep at least 2 seconds buffered ahead so resuming is instant
+        return bufferedDurationUs >= 2_000_000L;
+    }
+
+    public static void onStreamLoadOpActive(Object fileLoadOp) {
+        if (fileLoadOp != null) {
+            activeStreamOps.add(fileLoadOp);
+        }
+    }
+
+    public static void onStreamLoadOpClosed(Object fileLoadOp) {
+        if (fileLoadOp != null) {
+            activeStreamOps.remove(fileLoadOp);
+            pausedStreamOps.remove(fileLoadOp);
+        }
+    }
+
+    public static boolean shouldBlockStreamDownloadRequest(Object fileLoadOp) {
+        if (fileLoadOp == null || !activeStreamOps.contains(fileLoadOp)) return false;
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isPauseVideoPrefetch(ctx)) return false;
+        WeakReference<Object> vpRef = activePhotoViewerPlayerRef;
+        Object vp = vpRef != null ? vpRef.get() : null;
+        if (vp == null || !Boolean.TRUE.equals(playerPausedMap.get(vp))) return false;
+        Long graceUntil = playerSeekGraceUntil.get(vp);
+        if (graceUntil != null && SystemClock.uptimeMillis() < graceUntil) return false;
+
+        // Allow initial 2s buffer to finish before cutting stream requests
+        long posMs = invokeLongGetter(mVpGetCurPos, vp);
+        long bufMs = invokeLongGetter(mVpGetBufPos, vp);
+        if (posMs >= 0 && bufMs >= 0 && (bufMs - posMs) < 2000L) {
+            return false;
+        }
+
+        pausedStreamOps.add(fileLoadOp);
+        long now = SystemClock.uptimeMillis();
+        if (now - lastPrefetchBlockLogMs > 5000L) {
+            lastPrefetchBlockLogMs = now;
+            VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: blocked paused video stream request (bufAhead="
+                + (posMs >= 0 && bufMs >= 0 ? Math.max(0L, (bufMs - posMs) / 1000L) + "s" : "?") + ")");
+        }
+        return true;
+    }
+
+    private static void resumePausedStreamOps(ClassLoader cl) {
+        if (pausedStreamOps.isEmpty()) return;
+        final List<Object> toResume = new ArrayList<>();
+        synchronized (pausedStreamOps) {
+            toResume.addAll(pausedStreamOps);
+            pausedStreamOps.clear();
+        }
+        if (toResume.isEmpty()) return;
+        ensureStage3Reflection(cl);
+        if (mFlStartDlReq == null || fUtilStageQueue == null || mDispatchQueuePost == null) return;
+        try {
+            Object dq = fUtilStageQueue.get(null);
+            if (dq == null) return;
+            Runnable r = () -> {
+                for (Object op : toResume) {
+                    try {
+                        if (op != null && activeStreamOps.contains(op)) {
+                            mFlStartDlReq.invoke(op, 0);
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            };
+            mDispatchQueuePost.invoke(dq, r);
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: resumed " + toResume.size() + " stream op(s)");
+            }
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.w(ctx, "[DownloadDiag] PausePrefetch resume error: " + t.getMessage());
+            }
+        }
+    }
+
+    public static long getDoubleTapSeekMs() {
+        Context ctx = VortexGramPrefs.getAppContext();
+        int sec = ctx != null ? VortexGramPrefs.getDoubleTapSeekSec(ctx) : 10;
+        return sec * 1000L;
+    }
+
+    public static long getDoubleTapSeekNegThresholdMs() {
+        long ms = getDoubleTapSeekMs();
+        return -(ms - 1000L);
+    }
+
+    public static long getDoubleTapSeekMinTailMs() {
+        long ms = getDoubleTapSeekMs();
+        return Math.min(10000L, ms);
+    }
+
+    private static void startOrRefreshVideoHud(Context ctx, Object photoViewer, Object videoPlayer) {
+        if (ctx == null || photoViewer == null || videoPlayer == null || !VortexGramPrefs.isVideoPlayerHud(ctx)) {
+            stopVideoHud();
+            return;
+        }
+        mainHandler.post(() -> {
+            try {
+                if (!VortexGramPrefs.isVideoPlayerHud(ctx)) {
+                    stopVideoHud();
+                    return;
+                }
+                if (fPvWindowView == null) return;
+                Object winObj = fPvWindowView.get(photoViewer);
+                if (!(winObj instanceof FrameLayout)) return;
+                FrameLayout windowView = (FrameLayout) winObj;
+
+                TextView tv = hudViewRef != null ? hudViewRef.get() : null;
+                if (tv == null || tv.getParent() != windowView) {
+                    if (tv != null && tv.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) tv.getParent()).removeView(tv);
+                    }
+                    tv = createVideoHudView(windowView.getContext());
+                    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.END
+                    );
+                    float density = windowView.getResources().getDisplayMetrics().density;
+                    int statusBarH = getStatusBarHeightPx(windowView.getContext());
+                    lp.topMargin = statusBarH + Math.round(56f * density);
+                    lp.rightMargin = Math.round(12f * density);
+                    windowView.addView(tv, lp);
+                    hudViewRef = new WeakReference<>(tv);
+                }
+                tv.setVisibility(View.VISIBLE);
+                hudLastRxBytes = TrafficStats.getUidRxBytes(Process.myUid());
+                hudLastSampleMs = SystemClock.uptimeMillis();
+                hudSmoothedBps = 0.0;
+
+                if (hudTickRunnable != null) {
+                    mainHandler.removeCallbacks(hudTickRunnable);
+                }
+                hudTickRunnable = new Runnable() {
+                    @Override
+                    public void run() {
+                        tickVideoHud(ctx);
+                    }
+                };
+                mainHandler.post(hudTickRunnable);
+            } catch (Throwable t) {
+                VortexGramLogManager.w(ctx, "[MediaTools] VideoHUD attach error: " + t.getMessage());
+            }
+        });
+    }
+
+    private static void tickVideoHud(Context ctx) {
+        if (ctx == null || !VortexGramPrefs.isVideoPlayerHud(ctx)) {
+            stopVideoHud();
+            return;
+        }
+        Object pv = activePhotoViewerRef != null ? activePhotoViewerRef.get() : null;
+        TextView tv = hudViewRef != null ? hudViewRef.get() : null;
+        if (pv == null || tv == null || !tv.isAttachedToWindow()) {
+            stopVideoHud();
+            return;
+        }
+        try {
+            if (mPvIsVisible != null) {
+                Object vis = mPvIsVisible.invoke(pv);
+                if (!(vis instanceof Boolean) || !((Boolean) vis)) {
+                    stopVideoHud();
+                    return;
+                }
+            }
+            Object vp = fPvVideoPlayer != null ? fPvVideoPlayer.get(pv) : null;
+            if (vp == null) {
+                stopVideoHud();
+                return;
+            }
+            activePhotoViewerPlayerRef = new WeakReference<>(vp);
+
+            long nowMs = SystemClock.uptimeMillis();
+            long curRx = TrafficStats.getUidRxBytes(Process.myUid());
+            if (curRx >= 0 && hudLastRxBytes >= 0 && nowMs > hudLastSampleMs) {
+                long deltaBytes = Math.max(0L, curRx - hudLastRxBytes);
+                double instantBps = (deltaBytes * 1000.0) / (nowMs - hudLastSampleMs);
+                hudSmoothedBps = hudSmoothedBps <= 0.0 ? instantBps : (hudSmoothedBps * 0.45 + instantBps * 0.55);
+            }
+            hudLastRxBytes = curRx;
+            hudLastSampleMs = nowMs;
+
+            long posMs = invokeLongGetter(mVpGetCurPos, vp);
+            long bufMs = invokeLongGetter(mVpGetBufPos, vp);
+            long durMs = invokeLongGetter(mVpGetDur, vp);
+            boolean playing = false;
+            if (mVpIsPlaying != null) {
+                Object r = mVpIsPlaying.invoke(vp);
+                playing = (r instanceof Boolean) && ((Boolean) r);
+            }
+
+            String text;
+            if (durMs > 0 && bufMs >= durMs - 1000L) {
+                text = "✓ 100%";
+            } else {
+                long aheadSec = (posMs >= 0 && bufMs >= 0) ? Math.max(0L, (bufMs - posMs) / 1000L) : 0L;
+                String speedStr = formatHudSpeed(hudSmoothedBps);
+                String prefix = playing ? "↓ " : "⏸ ";
+                text = prefix + speedStr + " · +" + aheadSec + "s";
+            }
+            tv.setText(text);
+            tv.setVisibility(View.VISIBLE);
+            if (hudTickRunnable != null) {
+                mainHandler.postDelayed(hudTickRunnable, 500L);
+            }
+        } catch (Throwable ignored) {
+            stopVideoHud();
+        }
+    }
+
+    private static void stopVideoHud() {
+        mainHandler.post(() -> {
+            if (hudTickRunnable != null) {
+                mainHandler.removeCallbacks(hudTickRunnable);
+                hudTickRunnable = null;
+            }
+            TextView tv = hudViewRef != null ? hudViewRef.get() : null;
+            if (tv != null) {
+                tv.setVisibility(View.GONE);
+                if (tv.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) tv.getParent()).removeView(tv);
+                }
+            }
+            hudViewRef = null;
+            hudLastRxBytes = -1L;
+            hudSmoothedBps = 0.0;
+        });
+    }
+
+    private static TextView createVideoHudView(Context ctx) {
+        TextView tv = new TextView(ctx);
+        float d = ctx.getResources().getDisplayMetrics().density;
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            tv.setFontFeatureSettings("tnum");
+        }
+        int padH = Math.round(8f * d);
+        int padV = Math.round(3.5f * d);
+        tv.setPadding(padH, padV, padH, padV);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x99000000);
+        bg.setCornerRadius(10f * d);
+        tv.setBackground(bg);
+        tv.setClickable(false);
+        tv.setFocusable(false);
+        tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return tv;
+    }
+
+    private static int getStatusBarHeightPx(Context ctx) {
+        try {
+            int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (resId > 0) return ctx.getResources().getDimensionPixelSize(resId);
+        } catch (Throwable ignored) {}
+        return Math.round(28f * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    private static long invokeLongGetter(Method m, Object target) {
+        if (m == null || target == null) return -1L;
+        try {
+            Object v = m.invoke(target);
+            if (v instanceof Long) return (Long) v;
+        } catch (Throwable ignored) {}
+        return -1L;
+    }
+
+    private static String formatHudSpeed(double bps) {
+        if (bps < 1024.0) return "0 KB/s";
+        double kb = bps / 1024.0;
+        if (kb < 1024.0) return String.format(Locale.US, "%.0f KB/s", kb);
+        return String.format(Locale.US, "%.1f MB/s", kb / 1024.0);
     }
 }

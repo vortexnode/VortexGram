@@ -115,6 +115,9 @@ public final class VortexGramPrefs {
     public static final String KEY_AUTOPAUSE_VOICE_LOCK = "vg_autopause_voice_lock";
     public static final String KEY_ENHANCED_MEDIA_SEND_MENU = "vg_enhanced_media_send_menu";
     public static final String KEY_CLEAR_CHAT_CACHE = "vg_clear_chat_cache";
+    public static final String KEY_PAUSE_VIDEO_PREFETCH = "vg_pause_video_prefetch";
+    public static final String KEY_VIDEO_PLAYER_HUD = "vg_video_player_hud";
+    public static final String KEY_DOUBLE_TAP_SEEK_SEC = "vg_double_tap_seek_sec";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -158,6 +161,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_QOL_PACK1_063 = "feat_qol_pack1_063";
     public static final String FEATURE_MEDIA_ENHANCER_064 = "feat_media_enhancer_064";
     public static final String FEATURE_MEDIA_STAGE2_065 = "feat_media_stage2_065";
+    public static final String FEATURE_MEDIA_STAGE3_066 = "feat_media_stage3_066";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -200,7 +204,8 @@ public final class VortexGramPrefs {
         FEATURE_MENU_BACKUP_062,
         FEATURE_QOL_PACK1_063,
         FEATURE_MEDIA_ENHANCER_064,
-        FEATURE_MEDIA_STAGE2_065
+        FEATURE_MEDIA_STAGE2_065,
+        FEATURE_MEDIA_STAGE3_066
     };
 
     private static volatile Context appContext;
@@ -1268,5 +1273,38 @@ public final class VortexGramPrefs {
     public static void setClearChatCache(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_CLEAR_CHAT_CACHE, enabled).apply();
+    }
+
+    public static boolean isPauseVideoPrefetch(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_PAUSE_VIDEO_PREFETCH, false);
+    }
+
+    public static void setPauseVideoPrefetch(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_PAUSE_VIDEO_PREFETCH, enabled).apply();
+    }
+
+    public static boolean isVideoPlayerHud(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_VIDEO_PLAYER_HUD, false);
+    }
+
+    public static void setVideoPlayerHud(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_VIDEO_PLAYER_HUD, enabled).apply();
+    }
+
+    public static int getDoubleTapSeekSec(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int sec = p != null ? p.getInt(KEY_DOUBLE_TAP_SEEK_SEC, 10) : 10;
+        if (sec != 5 && sec != 10 && sec != 15 && sec != 30) return 10;
+        return sec;
+    }
+
+    public static void setDoubleTapSeekSec(Context ctx, int sec) {
+        if (sec != 5 && sec != 10 && sec != 15 && sec != 30) sec = 10;
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_DOUBLE_TAP_SEEK_SEC, sec).apply();
     }
 }

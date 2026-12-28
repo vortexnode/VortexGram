@@ -1628,6 +1628,38 @@ public class VortexGramSettingsActivity extends Activity {
                 }
             ));
             card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "pause_video_prefetch"),
+                VortexGramLocales.t(this, "pause_video_prefetch_sub"),
+                VortexGramPrefs.isPauseVideoPrefetch(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066),
+                checked -> {
+                    VortexGramPrefs.setPauseVideoPrefetch(this, checked);
+                    VortexGramLogManager.i(this, "pause_video_prefetch=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "video_player_hud"),
+                VortexGramLocales.t(this, "video_player_hud_sub"),
+                VortexGramPrefs.isVideoPlayerHud(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066),
+                checked -> {
+                    VortexGramPrefs.setVideoPlayerHud(this, checked);
+                    VortexGramLogManager.i(this, "video_player_hud=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "double_tap_seek_step"),
+                VortexGramLocales.t(this, "double_tap_seek_sec_fmt").replace("%d", String.valueOf(VortexGramPrefs.getDoubleTapSeekSec(this))),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066),
+                v -> showDoubleTapSeekDialog()
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
         }
         card.addView(VortexGramOneUi.createSubNavRow(
             this,
@@ -2548,6 +2580,9 @@ public class VortexGramSettingsActivity extends Activity {
                 { PAGE_MEDIA, VortexGramLocales.t(this, "keep_videos_muted"), "mute video silent start muted volume photo viewer без звука открывать видео громкость" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "enhanced_media_send_menu"), "send video as round video note circle кружок видеокружок отправить видео кружком" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "clear_chat_cache"), "clear chat cache profile storage clean очистить кэш чата профиль память" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "pause_video_prefetch"), "pause video prefetch stop buffering traffic battery пауза видео предзагрузка буфер трафик" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "video_player_hud"), "video player hud speed buffer overlay индикатор скорость буфер видео плеер" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "double_tap_seek_step"), "double tap seek step rewind forward 5 10 15 30 шаг перемотки двойной тап видео" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_media"), "autopause pause background lock minimize автопауза сворачивание блокировка выход" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_video"), "autopause video pip viewer автопауза видео" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_round"), "autopause round video note кружок кружки видеосообщения автопауза" },
@@ -2574,6 +2609,30 @@ public class VortexGramSettingsActivity extends Activity {
             body.addView(card);
         }
         return wrapScroll(body);
+    }
+
+    private void showDoubleTapSeekDialog() {
+        final int[] steps = { 5, 10, 15, 30 };
+        final String fmt = VortexGramLocales.t(this, "double_tap_seek_sec_fmt");
+        final String[] labels = new String[steps.length];
+        int current = VortexGramPrefs.getDoubleTapSeekSec(this);
+        int checkedIdx = 1;
+        for (int i = 0; i < steps.length; i++) {
+            labels[i] = fmt.replace("%d", String.valueOf(steps[i]));
+            if (steps[i] == current) checkedIdx = i;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "double_tap_seek_step"))
+            .setSingleChoiceItems(labels, checkedIdx, (d, which) -> {
+                if (which >= 0 && which < steps.length) {
+                    VortexGramPrefs.setDoubleTapSeekSec(this, steps[which]);
+                    VortexGramLogManager.i(this, "double_tap_seek_sec=" + steps[which]);
+                    d.dismiss();
+                    showPage(PAGE_MEDIA, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
     }
 
     private void showLastCrashDialog() {
