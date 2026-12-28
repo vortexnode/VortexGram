@@ -1719,7 +1719,7 @@ public final class VortexGramMediaTools {
                 for (Object op : toResume) {
                     try {
                         if (op != null && activeStreamOps.contains(op)) {
-                            mFlStartDlReq.invoke(op, 0);
+                            mFlStartDlReq.invoke(op, -1);
                         }
                     } catch (Throwable ignored) {}
                 }
@@ -1775,27 +1775,36 @@ public final class VortexGramMediaTools {
                     return;
                 }
                 FrameLayout windowView = (FrameLayout) winObj;
+                // PhotoViewer$WindowView overrides onLayout without super.onLayout(), so attach to its FrameLayout child (containerView).
+                FrameLayout hostView = windowView;
+                for (int i = 0; i < windowView.getChildCount(); i++) {
+                    View child = windowView.getChildAt(i);
+                    if (child instanceof FrameLayout && ((FrameLayout) child).getChildCount() > 0) {
+                        hostView = (FrameLayout) child;
+                        break;
+                    }
+                }
 
                 TextView tv = hudViewRef != null ? hudViewRef.get() : null;
-                if (tv == null || tv.getParent() != windowView) {
+                if (tv == null || tv.getParent() != hostView) {
                     if (tv != null && tv.getParent() instanceof ViewGroup) {
                         ((ViewGroup) tv.getParent()).removeView(tv);
                     }
-                    tv = createVideoHudView(windowView.getContext());
+                    tv = createVideoHudView(hostView.getContext());
                     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.TOP | Gravity.END
                     );
-                    float density = windowView.getResources().getDisplayMetrics().density;
-                    int statusBarH = getStatusBarHeightPx(windowView.getContext());
+                    float density = hostView.getResources().getDisplayMetrics().density;
+                    int statusBarH = getStatusBarHeightPx(hostView.getContext());
                     lp.topMargin = statusBarH + Math.round(56f * density);
                     lp.rightMargin = Math.round(12f * density);
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         tv.setElevation(24f * density);
                         tv.setTranslationZ(24f * density);
                     }
-                    windowView.addView(tv, lp);
+                    hostView.addView(tv, lp);
                     tv.bringToFront();
                     hudViewRef = new WeakReference<>(tv);
                 }
@@ -1807,8 +1816,8 @@ public final class VortexGramMediaTools {
                 hudStartUptimeMs = hudLastSampleMs;
                 hudLoggedFirstTick = false;
                 hudSmoothedBps = 0.0;
-                VortexGramLogManager.i(ctx, "[MediaTools] VideoHUD: attached to " + windowView.getClass().getSimpleName()
-                    + " (attached=" + windowView.isAttachedToWindow() + ")");
+                VortexGramLogManager.i(ctx, "[MediaTools] VideoHUD: attached to " + hostView.getClass().getSimpleName()
+                    + " (attached=" + hostView.isAttachedToWindow() + ")");
 
                 if (hudTickRunnable != null) {
                     mainHandler.removeCallbacks(hudTickRunnable);
@@ -1905,7 +1914,7 @@ public final class VortexGramMediaTools {
             if (!hudLoggedFirstTick) {
                 hudLoggedFirstTick = true;
                 tv.bringToFront();
-                VortexGramLogManager.i(ctx, "[MediaTools] VideoHUD: live (" + text + ")");
+                VortexGramLogManager.i(ctx, "[MediaTools] VideoHUD: live (" + text + ", size=" + tv.getWidth() + "x" + tv.getHeight() + ")");
             }
             if (hudTickRunnable != null) {
                 mainHandler.postDelayed(hudTickRunnable, 500L);

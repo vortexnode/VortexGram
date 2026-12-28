@@ -2913,15 +2913,17 @@ public final class VortexGramHooks {
             Object bestStreamObj = null;
             int bestStreamStd = -1;
             long bestStreamArea = -1L;
+            boolean bestStreamOrig = true;
 
             Object bestAnyObj = null;
             int bestAnyStd = -1;
             long bestAnyArea = -1L;
-            boolean bestAnyOrig = false;
+            boolean bestAnyOrig = true;
 
             Object exactObj = null;
             long exactArea = -1L;
             boolean exactStream = false;
+            boolean exactOrig = true;
 
             Object lowerObj = null;
             int lowerStd = -1;
@@ -2941,12 +2943,13 @@ public final class VortexGramHooks {
                 long area = (long) w * (long) h;
 
                 if (wantBest) {
-                    if (streamable && (std > bestStreamStd || (std == bestStreamStd && area > bestStreamArea))) {
+                    if (streamable && (std > bestStreamStd || (std == bestStreamStd && (area > bestStreamArea || (area == bestStreamArea && !orig && bestStreamOrig))))) {
                         bestStreamObj = q;
                         bestStreamStd = std;
                         bestStreamArea = area;
+                        bestStreamOrig = orig;
                     }
-                    if (std > bestAnyStd || (std == bestAnyStd && (area > bestAnyArea || (area == bestAnyArea && orig && !bestAnyOrig)))) {
+                    if (std > bestAnyStd || (std == bestAnyStd && (area > bestAnyArea || (area == bestAnyArea && !orig && bestAnyOrig)))) {
                         bestAnyObj = q;
                         bestAnyStd = std;
                         bestAnyArea = area;
@@ -2954,10 +2957,13 @@ public final class VortexGramHooks {
                     }
                 } else {
                     if (std == targetRes) {
-                        if (exactObj == null || (streamable && !exactStream) || (streamable == exactStream && area > exactArea)) {
+                        if (exactObj == null
+                                || (streamable && !exactStream)
+                                || (streamable == exactStream && (area > exactArea || (area == exactArea && !orig && exactOrig)))) {
                             exactObj = q;
                             exactArea = area;
                             exactStream = streamable;
+                            exactOrig = orig;
                         }
                     } else if (std < targetRes) {
                         if (std > lowerStd || (std == lowerStd && area > lowerArea)) {
