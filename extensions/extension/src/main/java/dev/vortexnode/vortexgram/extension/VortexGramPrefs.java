@@ -119,6 +119,8 @@ public final class VortexGramPrefs {
     public static final String KEY_VIDEO_PLAYER_HUD = "vg_video_player_hud";
     public static final String KEY_DOUBLE_TAP_SEEK_SEC = "vg_double_tap_seek_sec";
     public static final String KEY_DISABLE_PROXIMITY_SENSOR = "vg_disable_proximity_sensor";
+    public static final String KEY_APP_ICON = "vg_app_icon";
+    public static final String KEY_NOTIF_ICON = "vg_notif_icon";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -164,6 +166,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_MEDIA_STAGE2_065 = "feat_media_stage2_065";
     public static final String FEATURE_MEDIA_STAGE3_066 = "feat_media_stage3_066";
     public static final String FEATURE_MEDIA_STAGE32_067 = "feat_media_stage32_067";
+    public static final String FEATURE_ICONS_068 = "feat_icons_068";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -208,7 +211,8 @@ public final class VortexGramPrefs {
         FEATURE_MEDIA_ENHANCER_064,
         FEATURE_MEDIA_STAGE2_065,
         FEATURE_MEDIA_STAGE3_066,
-        FEATURE_MEDIA_STAGE32_067
+        FEATURE_MEDIA_STAGE32_067,
+        FEATURE_ICONS_068
     };
 
     private static volatile Context appContext;
@@ -1319,5 +1323,27 @@ public final class VortexGramPrefs {
     public static void setDisableProximitySensor(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_DISABLE_PROXIMITY_SENSOR, enabled).apply();
+    }
+
+    public static String getAppIcon(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        String v = p != null ? p.getString(KEY_APP_ICON, "default") : "default";
+        return (v != null && !v.isEmpty()) ? v : "default";
+    }
+
+    public static void setAppIcon(Context ctx, String key) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putString(KEY_APP_ICON, key != null ? key : "default").apply();
+    }
+
+    public static String getNotifIcon(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        String v = p != null ? p.getString(KEY_NOTIF_ICON, "default") : "default";
+        return (v != null && !v.isEmpty()) ? v : "default";
+    }
+
+    public static void setNotifIcon(Context ctx, String key) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putString(KEY_NOTIF_ICON, key != null ? key : "default").apply();
     }
 }

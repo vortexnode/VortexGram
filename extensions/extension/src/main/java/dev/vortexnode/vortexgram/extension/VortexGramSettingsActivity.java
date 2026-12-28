@@ -26,6 +26,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -615,6 +617,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B6_APPEARANCE)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STICKERS_STAGE4)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ICONS_068)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN)
                 || (VortexGramHooks.isLocalPremiumPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_TRANSLATE_OWN))),
@@ -717,10 +720,204 @@ public class VortexGramSettingsActivity extends Activity {
         return wrapScroll(body);
     }
 
+    private View buildIconRowTitle(String titleText, boolean showNewDot) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(
+            VortexGramOneUi.dp(this, 18),
+            VortexGramOneUi.dp(this, 14),
+            VortexGramOneUi.dp(this, 18),
+            VortexGramOneUi.dp(this, 8)
+        );
+        TextView tv = new TextView(this);
+        tv.setText(titleText);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setTextColor(VortexGramOneUi.textPrimary(this));
+        row.addView(tv);
+        if (showNewDot) {
+            View dot = new View(this);
+            int d = VortexGramOneUi.dp(this, 7);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setShape(GradientDrawable.OVAL);
+            gd.setColor(0xFF00A884);
+            dot.setBackground(gd);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(d, d);
+            lp.leftMargin = VortexGramOneUi.dp(this, 7);
+            row.addView(dot, lp);
+        }
+        return row;
+    }
+
+    private View buildAppIconPickerRow() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        boolean isNew = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ICONS_068);
+        container.addView(buildIconRowTitle(VortexGramLocales.t(this, "app_icon"), isNew));
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setPadding(
+            VortexGramOneUi.dp(this, 12),
+            VortexGramOneUi.dp(this, 4),
+            VortexGramOneUi.dp(this, 12),
+            VortexGramOneUi.dp(this, 14)
+        );
+        hsv.addView(strip);
+        container.addView(hsv);
+
+        final VortexGramIcons.AppIconSpec[] specs = VortexGramIcons.APP_ICONS;
+        final FrameLayout[] boxes = new FrameLayout[specs.length];
+        final TextView[] labels = new TextView[specs.length];
+        final String[] selectedKey = new String[] { VortexGramIcons.getActiveAppIconKey(this) };
+
+        final Runnable refreshSelection = () -> {
+            int normalStroke = VortexGramOneUi.isDark(this) ? 0x26FFFFFF : 0x22000000;
+            int boxBg = VortexGramOneUi.isDark(this) ? 0x14FFFFFF : 0x0A000000;
+            int primaryColor = VortexGramOneUi.textPrimary(this);
+            for (int i = 0; i < specs.length; i++) {
+                boolean active = specs[i].key.equals(selectedKey[0]);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.RECTANGLE);
+                bg.setCornerRadius(VortexGramOneUi.dp(this, 18));
+                bg.setColor(boxBg);
+                bg.setStroke(VortexGramOneUi.dp(this, active ? 2 : 1), active ? 0xFF00A884 : normalStroke);
+                boxes[i].setBackground(bg);
+                labels[i].setTextColor(active ? 0xFF00A884 : primaryColor);
+                labels[i].setTypeface(active ? Typeface.create("sans-serif-medium", Typeface.BOLD) : Typeface.DEFAULT);
+            }
+        };
+
+        int boxSize = VortexGramOneUi.dp(this, 58);
+        int imgSize = VortexGramOneUi.dp(this, 46);
+        int colW = VortexGramOneUi.dp(this, 68);
+        int colMargin = VortexGramOneUi.dp(this, 3);
+
+        for (int i = 0; i < specs.length; i++) {
+            final VortexGramIcons.AppIconSpec spec = specs[i];
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(colW, ViewGroup.LayoutParams.WRAP_CONTENT);
+            colLp.setMargins(colMargin, 0, colMargin, 0);
+
+            FrameLayout box = new FrameLayout(this);
+            LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(boxSize, boxSize);
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImageDrawable(VortexGramIcons.loadAppIconPreview(this, spec, imgSize));
+            FrameLayout.LayoutParams imgLp = new FrameLayout.LayoutParams(imgSize, imgSize, Gravity.CENTER);
+            box.addView(iv, imgLp);
+
+            TextView lbl = new TextView(this);
+            lbl.setText(VortexGramLocales.t(this, spec.labelKey));
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            lbl.setSingleLine(true);
+            lbl.setEllipsize(TextUtils.TruncateAt.END);
+            lbl.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            lblLp.topMargin = VortexGramOneUi.dp(this, 5);
+
+            col.addView(box, boxLp);
+            col.addView(lbl, lblLp);
+
+            boxes[i] = box;
+            labels[i] = lbl;
+
+            col.setOnClickListener(v -> {
+                if (VortexGramIcons.applyAppIcon(this, spec.key)) {
+                    selectedKey[0] = spec.key;
+                    refreshSelection.run();
+                }
+            });
+            strip.addView(col, colLp);
+        }
+
+        refreshSelection.run();
+        return container;
+    }
+
+    private View buildNotifIconPickerRow() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        boolean isNew = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ICONS_068);
+        container.addView(buildIconRowTitle(VortexGramLocales.t(this, "notif_icon"), isNew));
+
+        HorizontalScrollView hsv = new HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setPadding(
+            VortexGramOneUi.dp(this, 12),
+            VortexGramOneUi.dp(this, 4),
+            VortexGramOneUi.dp(this, 12),
+            VortexGramOneUi.dp(this, 16)
+        );
+        hsv.addView(strip);
+        container.addView(hsv);
+
+        final VortexGramIcons.NotifIconSpec[] specs = VortexGramIcons.NOTIF_ICONS;
+        final FrameLayout[] boxes = new FrameLayout[specs.length];
+        final String[] selectedKey = new String[] { VortexGramPrefs.getNotifIcon(this) };
+
+        final Runnable refreshSelection = () -> {
+            for (int i = 0; i < specs.length; i++) {
+                boolean active = specs[i].key.equals(selectedKey[0]);
+                GradientDrawable bg = new GradientDrawable();
+                bg.setShape(GradientDrawable.RECTANGLE);
+                bg.setCornerRadius(VortexGramOneUi.dp(this, 16));
+                bg.setColor(0xFF141416);
+                bg.setStroke(VortexGramOneUi.dp(this, active ? 2 : 1), active ? 0xFF00A884 : 0x33FFFFFF);
+                boxes[i].setBackground(bg);
+            }
+        };
+
+        int boxSize = VortexGramOneUi.dp(this, 52);
+        int imgSize = VortexGramOneUi.dp(this, 30);
+        int margin = VortexGramOneUi.dp(this, 5);
+
+        for (int i = 0; i < specs.length; i++) {
+            final VortexGramIcons.NotifIconSpec spec = specs[i];
+            FrameLayout box = new FrameLayout(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(boxSize, boxSize);
+            lp.setMargins(margin, 0, margin, 0);
+
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setImageBitmap(VortexGramIcons.renderNotificationIconBitmap(spec.key, VortexGramOneUi.dp(this, 36)));
+            FrameLayout.LayoutParams imgLp = new FrameLayout.LayoutParams(imgSize, imgSize, Gravity.CENTER);
+            box.addView(iv, imgLp);
+
+            boxes[i] = box;
+            box.setOnClickListener(v -> {
+                VortexGramPrefs.setNotifIcon(this, spec.key);
+                VortexGramLogManager.i(this, "notif_icon=" + spec.key);
+                selectedKey[0] = spec.key;
+                refreshSelection.run();
+            });
+            strip.addView(box, lp);
+        }
+
+        refreshSelection.run();
+        return container;
+    }
+
     private View buildAppearancePage() {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_icons")));
+        LinearLayout iconsCard = VortexGramOneUi.createCard(this);
+        iconsCard.addView(buildAppIconPickerRow());
+        iconsCard.addView(VortexGramOneUi.createDivider(this));
+        iconsCard.addView(buildNotifIconPickerRow());
+        body.addView(iconsCard);
 
         body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_visual")));
         LinearLayout visualCard = VortexGramOneUi.createCard(this);
@@ -2475,6 +2672,8 @@ public class VortexGramSettingsActivity extends Activity {
         int count = 0;
 
         String[][] items = new String[][] {
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "app_icon"), "app icon launcher color иконка приложения значок лаунчер цвет" },
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "notif_icon"), "notification icon status bar значок уведомлений статус бар" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
