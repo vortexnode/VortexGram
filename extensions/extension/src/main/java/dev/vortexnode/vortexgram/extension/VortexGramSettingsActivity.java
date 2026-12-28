@@ -832,7 +832,7 @@ public class VortexGramSettingsActivity extends Activity {
             col.setOnClickListener(v -> {
                 if (spec.key.equals(selectedKey[0])) return;
                 showAppIconConfirmDialog(spec, () -> {
-                    if (VortexGramIcons.applyAppIconAndRestart(this, spec.key)) {
+                    if (VortexGramIcons.applyAppIcon(this, spec.key)) {
                         selectedKey[0] = spec.key;
                         refreshSelection.run();
                     }

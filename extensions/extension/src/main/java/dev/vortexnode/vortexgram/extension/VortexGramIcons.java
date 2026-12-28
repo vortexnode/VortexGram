@@ -1,15 +1,11 @@
 package dev.vortexnode.vortexgram.extension;
 
-import android.app.Activity;
 import android.app.Notification;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
-import android.os.Handler;
-import android.os.Looper;
 
 /**
  * VortexGram Stage 3.3 (0.1.0-test68-fix2):
@@ -201,12 +197,13 @@ public final class VortexGramIcons {
     }
 
     /**
-     * Switches the active launcher activity-alias and cleanly restarts the app
-     * so One UI / Android Launcher immediately updates the home screen icon.
+     * Switches the active launcher activity-alias in-place using DONT_KILL_APP
+     * (same mechanism as stock Telegram and Graph Messenger) so One UI / Android Launcher
+     * updates the home screen icon automatically without restarting or closing the app.
      */
-    public static boolean applyAppIconAndRestart(Activity activity, String iconKey) {
-        if (activity == null || iconKey == null) return false;
-        Context ctx = activity.getApplicationContext();
+    public static boolean applyAppIcon(Context context, String iconKey) {
+        if (context == null || iconKey == null) return false;
+        Context ctx = context.getApplicationContext();
         AppIconSpec target = null;
         for (AppIconSpec spec : APP_ICONS) {
             if (spec.key.equals(iconKey)) {
@@ -228,7 +225,6 @@ public final class VortexGramIcons {
             }
 
             VortexGramPrefs.setAppIcon(ctx, target.key);
-            VortexGramLogManager.i(ctx, "[Icons] AppIcon switched -> " + target.key + " (" + target.aliasClass + "), restarting");
 
             // 1. Enable target alias FIRST so launcher always has an enabled entry
             pm.setComponentEnabledSetting(
@@ -237,35 +233,28 @@ public final class VortexGramIcons {
                 PackageManager.DONT_KILL_APP
             );
 
-            // 2. Disable all other aliases
+            // 2. Disable only aliases that are currently enabled (avoids spamming launcher broadcasts)
+            int disabledCount = 0;
             for (AppIconSpec other : APP_ICONS) {
                 if (other.key.equals(target.key)) continue;
                 try {
                     ComponentName otherCn = new ComponentName(pkg, other.aliasClass);
-                    if (pm.getActivityInfo(otherCn, PackageManager.MATCH_DISABLED_COMPONENTS) != null) {
+                    int st = pm.getComponentEnabledSetting(otherCn);
+                    boolean isDefaultEnabled = (st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                        && "default".equals(other.key);
+                    if (st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED || isDefaultEnabled) {
                         pm.setComponentEnabledSetting(
                             otherCn,
                             PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                             PackageManager.DONT_KILL_APP
                         );
+                        disabledCount++;
                     }
                 } catch (Throwable ignored) {}
             }
 
-            // 3. Relaunch cleanly on the newly enabled alias without killing the newly launched task
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try {
-                    Intent restart = Intent.makeRestartActivityTask(targetCn);
-                    restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                    ctx.startActivity(restart);
-                } catch (Throwable t) {
-                    VortexGramLogManager.w(ctx, "[Icons] Relaunch intent warning: " + t.getMessage());
-                }
-                try {
-                    activity.finishAffinity();
-                } catch (Throwable ignored) {}
-            }, 150L);
-
+            VortexGramLogManager.i(ctx, "[Icons] AppIcon switched -> " + target.key
+                + " (" + target.aliasClass + "), applied in-place (disabled=" + disabledCount + ")");
             return true;
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "[Icons] AppIcon switch error: " + t.getMessage());
