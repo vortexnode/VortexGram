@@ -3052,6 +3052,31 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) {}
     }
 
+    public static boolean shouldFallbackToAltTranslate(Object tlError) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            int code = -1;
+            String text = "";
+            if (tlError != null) {
+                try {
+                    code = tlError.getClass().getField("code").getInt(tlError);
+                } catch (Throwable ignored) {}
+                try {
+                    Object t = tlError.getClass().getField("text").get(tlError);
+                    if (t != null) text = String.valueOf(t);
+                } catch (Throwable ignored) {}
+            }
+            boolean localPrem = ctx != null && VortexGramPrefs.isLocalPremium(ctx);
+            boolean fallback = localPrem && !"TO_LANG_INVALID".equalsIgnoreCase(text);
+            if (ctx != null) {
+                VortexGramLogManager.i(ctx, "[TranslateDiag] server error | code=" + code + " | text=" + text + " | fallbackAlt=" + fallback);
+            }
+            return fallback;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean isAntiDeleteEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();

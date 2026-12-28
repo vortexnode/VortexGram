@@ -1896,20 +1896,29 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     smiVeiField = classDefByOrNull(smiType)?.fields?.firstOrNull { it.type == veiType }?.name ?: ""
                 }
 
-                // Find smiIsVideoField: first IGET_BOOLEAN on smiType right after createVei call
+                // Find smiIsVideoField (SendingMediaInfo.isVideo:Z): first IGET_BOOLEAN on smiType right after
+                // VideoEditedInfo.needConvert()Z following TL_documentAttributeVideo creation (avoids isLivePhoto:Z!)
                 if (smiType.isNotEmpty()) {
                     for (i in pInsns.indices) {
-                        val r = (pInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                        if (pInsns[i].opcode == Opcode.INVOKE_STATIC &&
-                            r.definingClass == cls.type &&
-                            r.name == createVeiM.name &&
-                            r.returnType == veiType
+                        val tr = (pInsns[i] as? ReferenceInstruction)?.reference as? TypeReference ?: continue
+                        if (pInsns[i].opcode == Opcode.NEW_INSTANCE &&
+                            tr.type == "Lorg/telegram/tgnet/TLRPC\$TL_documentAttributeVideo;"
                         ) {
-                            for (j in (i + 1) until minOf(pInsns.size, i + 20)) {
-                                val fr2 = (pInsns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
-                                if (pInsns[j].opcode == Opcode.IGET_BOOLEAN && fr2.definingClass == smiType && fr2.type == "Z") {
-                                    smiIsVideoField = fr2.name
-                                    break
+                            for (j in (i + 1) until minOf(pInsns.size, i + 25)) {
+                                val mr = (pInsns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                                if (pInsns[j].opcode == Opcode.INVOKE_VIRTUAL &&
+                                    mr.definingClass == veiType &&
+                                    mr.parameterTypes.isEmpty() &&
+                                    mr.returnType == "Z"
+                                ) {
+                                    for (k in (j + 1) until minOf(pInsns.size, j + 8)) {
+                                        val fr2 = (pInsns[k] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                        if (pInsns[k].opcode == Opcode.IGET_BOOLEAN && fr2.definingClass == smiType && fr2.type == "Z") {
+                                            smiIsVideoField = fr2.name
+                                            break
+                                        }
+                                    }
+                                    if (smiIsVideoField.isNotEmpty()) break
                                 }
                             }
                             if (smiIsVideoField.isNotEmpty()) break

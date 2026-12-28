@@ -1,8 +1,10 @@
 package dev.vortexnode.vortexgram.patches
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
@@ -16,7 +18,7 @@ private const val LOCAL_PREMIUM_HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extens
 @Suppress("unused")
 val localTelegramPremiumPatch = bytecodePatch(
     name = "Local Telegram Premium",
-    description = "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar (native 20-message batching)\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram.",
+    description = "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar (8-message batching + instant fallback)\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram.",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -114,6 +116,28 @@ val localTelegramPremiumPatch = bytecodePatch(
         if (translateCtrlType != null) {
             val mTranslateCtrl = mutableClassDefBy(translateCtrlType!!)
 
+            // Restore stabilized 8-message batch cap (0x14 -> 0x8) alongside 25000-char (0x61a8) limit
+            val batchMethod = mTranslateCtrl.methods.firstOrNull { m ->
+                m.implementation?.instructions?.any { insn ->
+                    (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x61a8
+                } == true &&
+                    m.implementation?.instructions?.any { insn ->
+                        (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x14
+                    } == true
+            }
+            val batchInsns = batchMethod?.implementation?.instructions?.toList()
+            if (batchMethod != null && batchInsns != null) {
+                val limitIdx = batchInsns.indexOfFirst { insn ->
+                    (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x14
+                }
+                if (limitIdx >= 0) {
+                    val reg = (batchInsns[limitIdx] as OneRegisterInstruction).registerA
+                    if (reg in 0..15) {
+                        batchMethod.replaceInstruction(limitIdx, "const/16 v$reg, 0x8")
+                    }
+                }
+            }
+
             // Hook TranslateController.isTranslatable(MessageObject) to optionally include own outgoing messages
             val isTranslatableMethod = mTranslateCtrl.methods.firstOrNull { m ->
                 m.parameters.size == 1 &&
@@ -196,6 +220,68 @@ val localTelegramPremiumPatch = bytecodePatch(
                         "invoke-static {v$reqReg}, $LOCAL_PREMIUM_HOOKS_CLASS->logTranslateDispatch(Ljava/lang/Object;)V",
                     )
                     loggedTranslateDispatch = true
+                }
+            }
+        }
+
+        // 5. Instant fallback to Telegram's built-in Google Translate (alternativeTranslate) when
+        //    TL_messages_translateText fails with any server error (e.g. FLOOD_WAIT / QUOTA_EXCEEDED /
+        //    PREMIUM_ACCOUNT_REQUIRED) instead of looping retries every second.
+        var hookedTranslateFallback = false
+        classDefForEach { cls ->
+            if (hookedTranslateFallback) return@classDefForEach
+            val targetM = cls.methods.firstOrNull { m ->
+                val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                val hasAltDisabled = mInsns.any {
+                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "TRANSLATIONS_DISABLED_ALT"
+                }
+                val hasResType = mInsns.any {
+                    ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
+                        "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_translateResult;"
+                }
+                hasAltDisabled && hasResType
+            } ?: return@classDefForEach
+
+            val mMut = mutableClassDefBy(cls.type).methods.firstOrNull {
+                it.name == targetM.name && it.parameterTypes == targetM.parameterTypes && it.returnType == targetM.returnType
+            } ?: return@classDefForEach
+            val mInsns = mMut.implementation?.instructions?.toList() ?: return@classDefForEach
+
+            val altStrIdx = mInsns.indexOfFirst {
+                ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "TRANSLATIONS_DISABLED_ALT"
+            }
+            if (altStrIdx >= 0) {
+                var errReg = -1
+                var moveResIdx = -1
+                var resReg = -1
+                for (j in (altStrIdx + 1) until minOf(mInsns.size, altStrIdx + 8)) {
+                    val insn = mInsns[j]
+                    if (insn.opcode == Opcode.IGET_OBJECT) {
+                        val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fr != null &&
+                            fr.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_error;" &&
+                            fr.name == "text"
+                        ) {
+                            errReg = (insn as? TwoRegisterInstruction)?.registerB ?: -1
+                        }
+                    } else if (insn.opcode == Opcode.MOVE_RESULT && errReg >= 0) {
+                        moveResIdx = j
+                        resReg = (insn as? OneRegisterInstruction)?.registerA ?: -1
+                        break
+                    }
+                }
+                if (moveResIdx >= 0 && errReg in 0..15 && resReg in 0..15) {
+                    mMut.addInstructions(
+                        moveResIdx + 1,
+                        """
+                        if-nez v$resReg, :vg_alt_translate_ready
+                        invoke-static {v$errReg}, $LOCAL_PREMIUM_HOOKS_CLASS->shouldFallbackToAltTranslate(Ljava/lang/Object;)Z
+                        move-result v$resReg
+                        :vg_alt_translate_ready
+                        nop
+                        """.trimIndent(),
+                    )
+                    hookedTranslateFallback = true
                 }
             }
         }

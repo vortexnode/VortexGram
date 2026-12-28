@@ -13,7 +13,7 @@
     },
     {
       "name": "Local Telegram Premium",
-      "description": "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar (native 20-message batching)\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram."
+      "description": "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar (8-message batching + instant fallback)\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram."
     },
     {
       "name": "Restrictions & Anti-Delete",
@@ -28,5 +28,5 @@
       "description": "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, FileProvider authorities, deep links & internal content:// URIs\n• Preserves Firebase push notifications (FCM) & full isolation from stock Telegram"
     }
   ],
-  "version": "0.1.0-test65-fix8"
+  "version": "0.1.0-test65-fix9"
 }

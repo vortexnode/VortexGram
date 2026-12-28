@@ -1159,19 +1159,27 @@ public final class VortexGramMediaTools {
         long estDurMs = fVeiEstDur != null ? fVeiEstDur.getLong(vei) : 0L;
         long maxUs = 60_000_000L;
 
-        if (startUs < 0L) startUs = 0L;
+        // Force VideoEditedInfo.needConvert() to return true for gallery/editor videos:
+        // when roundVideo==true && startTime<=0 && endTime==-1, Telegram assumes the clip was
+        // already recorded as a 384x384 circle and skips square transcoding.
+        if (startUs <= 0L) {
+            startUs = 1L;
+            if (fVeiStart != null) fVeiStart.setLong(vei, startUs);
+        }
         boolean trimmed = false;
         if (endUs > 0L && (endUs - startUs) > maxUs) {
             endUs = startUs + maxUs;
-            if (fVeiStart != null) fVeiStart.setLong(vei, startUs);
             if (fVeiEnd != null) fVeiEnd.setLong(vei, endUs);
             if (fVeiEstDur != null) fVeiEstDur.setLong(vei, 60_000L);
             trimmed = true;
-        } else if (endUs <= 0L && estDurMs > 60_000L) {
-            if (fVeiStart != null) fVeiStart.setLong(vei, 0L);
-            if (fVeiEnd != null) fVeiEnd.setLong(vei, maxUs);
-            if (fVeiEstDur != null) fVeiEstDur.setLong(vei, 60_000L);
-            trimmed = true;
+        } else if (endUs <= 0L && estDurMs > 0L) {
+            long targetDurMs = Math.min(estDurMs, 60_000L);
+            endUs = targetDurMs * 1000L;
+            if (fVeiEnd != null) fVeiEnd.setLong(vei, endUs);
+            if (estDurMs > 60_000L) {
+                if (fVeiEstDur != null) fVeiEstDur.setLong(vei, 60_000L);
+                trimmed = true;
+            }
         }
 
         if (ctx != null) {
