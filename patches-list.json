@@ -28,5 +28,5 @@
       "description": "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, FileProvider authorities, deep links & internal content:// URIs\n• Preserves Firebase push notifications (FCM) & full isolation from stock Telegram"
     }
   ],
-  "version": "0.1.0-test65-fix12"
+  "version": "0.1.0-test67"
 }

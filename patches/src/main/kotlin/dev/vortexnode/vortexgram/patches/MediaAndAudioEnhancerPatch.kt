@@ -423,7 +423,9 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
 
 
 
-        // 23. Media: Disable auto-next voice message (MediaController.cleanupPlayer(Z, Z, Z, Z)V -> clear byVoiceEnd p3)
+        // 23. Media: Disable auto-next voice & round video message (MediaController.cleanupPlayer(Z, Z, Z, Z)V)
+        // Filters ArrayList.indexOf(oldPlayingMessageObject) to -1 so BOTH voice and round video auto-advance stop
+        // cleanly while preserving p3 (byVoiceEnd) for downstream raise-to-ear sensor cleanup.
         val mediaCtrlDef = classDefByOrNull("Lorg/telegram/messenger/MediaController;")
         if (mediaCtrlDef != null) {
             val cleanupMethod = mutableClassDefBy(mediaCtrlDef).methods.firstOrNull { method ->
@@ -440,19 +442,42 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             ref.name == "indexOf"
                     } == true
             }
-            cleanupMethod?.addInstructions(
-                0,
-                """
-                if-eqz p3, :vg_keep_voice_next
-                invoke-static {}, $HOOKS_CLASS->shouldDisableAutoNextVoice()Z
-                move-result v0
-                if-eqz v0, :vg_keep_voice_next
-                const/4 v0, 0x0
-                move/from16 p3, v0
-                :vg_keep_voice_next
-                nop
-                """.trimIndent(),
-            )
+            val cleanupInsns = cleanupMethod?.implementation?.instructions?.toList()
+            if (cleanupMethod != null && cleanupInsns != null) {
+                var hookedAutoNext = false
+                for (i in 0 until cleanupInsns.size - 1) {
+                    val ref = (cleanupInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (ref.definingClass == "Ljava/util/ArrayList;" && ref.name == "indexOf" &&
+                        cleanupInsns[i + 1].opcode == Opcode.MOVE_RESULT
+                    ) {
+                        val resReg = (cleanupInsns[i + 1] as OneRegisterInstruction).registerA
+                        cleanupMethod.addInstructions(
+                            i + 2,
+                            """
+                            invoke-static {v$resReg}, $HOOKS_CLASS->filterAutoNextIndex(I)I
+                            move-result v$resReg
+                            """.trimIndent(),
+                        )
+                        hookedAutoNext = true
+                        break
+                    }
+                }
+                if (!hookedAutoNext) {
+                    cleanupMethod.addInstructions(
+                        0,
+                        """
+                        if-eqz p3, :vg_keep_voice_next
+                        invoke-static {}, $HOOKS_CLASS->shouldDisableAutoNextVoice()Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_voice_next
+                        const/4 v0, 0x0
+                        move/from16 p3, v0
+                        :vg_keep_voice_next
+                        nop
+                        """.trimIndent(),
+                    )
+                }
+            }
         }
 
 
@@ -2763,8 +2788,70 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         } else {
             "part(${pvWindowViewFieldInPv.isNotEmpty()}/${vpGetBufPosName.isNotEmpty()}/${vpGetCurPosName.isNotEmpty()}/${vpGetDurName.isNotEmpty()})"
         }
+        // 49. Stage 3.2: Disable proximity sensor for voice messages & video notes (does not affect VoIP calls)
+        var hookedProxSensorChanged = false
+        var hookedProxStartSensors = false
+        if (mediaCtrlDef != null) {
+            val mutMc = mutableClassDefBy(mediaCtrlDef)
+            // 49a. Unobfuscated SensorEventListener.onSensorChanged(SensorEvent)V
+            mutMc.methods.firstOrNull { method ->
+                method.name == "onSensorChanged" &&
+                    method.parameters.size == 1 &&
+                    method.parameters[0].type == "Landroid/hardware/SensorEvent;" &&
+                    method.returnType == "V"
+            }?.let { m ->
+                m.addInstructions(
+                    0,
+                    """
+                    invoke-static {}, $MEDIA_TOOLS_CLASS->shouldDisableProximitySensor()Z
+                    move-result v0
+                    if-eqz v0, :vg_allow_sensor_changed
+                    return-void
+                    :vg_allow_sensor_changed
+                    nop
+                    """.trimIndent(),
+                )
+                hookedProxSensorChanged = true
+            }
+            // 49b. Structural match for MediaController.startRaiseToEarSensors(ChatActivity)V
+            mutMc.methods.firstOrNull { method ->
+                if (method.parameters.size != 1 || method.returnType != "V") return@firstOrNull false
+                val p0 = method.parameters[0].type
+                if (!p0.startsWith("L") || p0.startsWith("Landroid/") || p0.startsWith("Ljava/")) return@firstOrNull false
+                val insns = method.implementation?.instructions ?: return@firstOrNull false
+                var sensorFieldReads = 0
+                var readsUtilities = false
+                var writesBool = false
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference && ref.type == "Landroid/hardware/Sensor;") {
+                        sensorFieldReads++
+                    } else if (insn.opcode == Opcode.SGET_OBJECT && ref is FieldReference && ref.definingClass == "Lorg/telegram/messenger/Utilities;") {
+                        readsUtilities = true
+                    } else if (insn.opcode == Opcode.IPUT_BOOLEAN && ref is FieldReference && ref.definingClass == "Lorg/telegram/messenger/MediaController;") {
+                        writesBool = true
+                    }
+                }
+                sensorFieldReads >= 2 && readsUtilities && writesBool
+            }?.let { m ->
+                m.addInstructions(
+                    0,
+                    """
+                    invoke-static {}, $MEDIA_TOOLS_CLASS->shouldDisableProximitySensor()Z
+                    move-result v0
+                    if-eqz v0, :vg_allow_start_prox
+                    return-void
+                    :vg_allow_start_prox
+                    nop
+                    """.trimIndent(),
+                )
+                hookedProxStartSensors = true
+            }
+        }
+        val proxStatus = if (hookedProxSensorChanged && hookedProxStartSensors) "ok" else "part($hookedProxSensorChanged/$hookedProxStartSensors)"
+
         val dtSeekStatus = if (hookedDtMain && hookedDtTail) "ok" else "part($hookedDtMain/$hookedDtTail)"
-        val stage3Status = "prefetch=$prefetchStatus,hud=$hudStatus,dtSeek=$dtSeekStatus"
+        val stage3Status = "prefetch=$prefetchStatus,hud=$hudStatus,dtSeek=$dtSeekStatus,prox=$proxStatus"
         val packedStage3Bridge = listOf(
             stage3Status,
             pvWindowViewFieldInPv,

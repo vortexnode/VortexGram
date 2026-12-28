@@ -553,6 +553,7 @@ public final class VortexGramLogManager {
             + " | faster_downloads=" + VortexGramPrefs.isFasterDownloads(ctx)
             + " | disable_double_tap=" + VortexGramPrefs.isDisableDoubleTapReaction(ctx)
             + " | disable_auto_next_voice=" + VortexGramPrefs.isDisableAutoNextVoice(ctx)
+            + " | disable_proximity_sensor=" + VortexGramPrefs.isDisableProximitySensor(ctx)
             + " | disable_screenshot_notice=" + VortexGramPrefs.isDisableScreenshotNotification(ctx)
             + " | clean_url_trackers=" + VortexGramPrefs.isCleanUrlTrackers(ctx)
             + " | pinned_menu=" + VortexGramPrefs.isPinnedMenuEnabled(ctx)

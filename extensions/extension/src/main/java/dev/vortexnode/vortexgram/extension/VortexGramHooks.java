@@ -1201,6 +1201,20 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) { return false; }
     }
 
+    public static int filterAutoNextIndex(int idx) {
+        if (idx < 0) return idx;
+        if (shouldDisableAutoNextVoice()) {
+            try {
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) {
+                    VortexGramLogManager.i(ctx, "[MediaTools] AutoNext: blocked auto-advance (voice/round)");
+                }
+            } catch (Throwable ignored) {}
+            return -1;
+        }
+        return idx;
+    }
+
     public static boolean shouldBlockScreenshotNotification() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();

@@ -118,6 +118,7 @@ public final class VortexGramPrefs {
     public static final String KEY_PAUSE_VIDEO_PREFETCH = "vg_pause_video_prefetch";
     public static final String KEY_VIDEO_PLAYER_HUD = "vg_video_player_hud";
     public static final String KEY_DOUBLE_TAP_SEEK_SEC = "vg_double_tap_seek_sec";
+    public static final String KEY_DISABLE_PROXIMITY_SENSOR = "vg_disable_proximity_sensor";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -162,6 +163,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_MEDIA_ENHANCER_064 = "feat_media_enhancer_064";
     public static final String FEATURE_MEDIA_STAGE2_065 = "feat_media_stage2_065";
     public static final String FEATURE_MEDIA_STAGE3_066 = "feat_media_stage3_066";
+    public static final String FEATURE_MEDIA_STAGE32_067 = "feat_media_stage32_067";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -205,7 +207,8 @@ public final class VortexGramPrefs {
         FEATURE_QOL_PACK1_063,
         FEATURE_MEDIA_ENHANCER_064,
         FEATURE_MEDIA_STAGE2_065,
-        FEATURE_MEDIA_STAGE3_066
+        FEATURE_MEDIA_STAGE3_066,
+        FEATURE_MEDIA_STAGE32_067
     };
 
     private static volatile Context appContext;
@@ -1306,5 +1309,15 @@ public final class VortexGramPrefs {
         if (sec != 5 && sec != 10 && sec != 15 && sec != 30) sec = 10;
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putInt(KEY_DOUBLE_TAP_SEEK_SEC, sec).apply();
+    }
+
+    public static boolean isDisableProximitySensor(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_DISABLE_PROXIMITY_SENSOR, false);
+    }
+
+    public static void setDisableProximitySensor(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_DISABLE_PROXIMITY_SENSOR, enabled).apply();
     }
 }

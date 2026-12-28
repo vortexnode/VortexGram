@@ -103,6 +103,7 @@ public final class VortexGramMediaTools {
     private static volatile WeakReference<Object> activePhotoViewerPlayerRef = null;
     private static volatile long lastPrefetchBlockLogMs = 0L;
     private static volatile long lastKnownBufAheadMs = -1L;
+    private static volatile long lastProxBlockLogMs = 0L;
     private static volatile long hudStartUptimeMs = 0L;
     private static volatile boolean hudLoggedFirstTick = false;
     private static WeakReference<TextView> hudViewRef = null;
@@ -2296,5 +2297,22 @@ public final class VortexGramMediaTools {
         double kb = bps / 1024.0;
         if (kb < 1024.0) return String.format(Locale.US, "%.0f KB/s", kb);
         return String.format(Locale.US, "%.1f MB/s", kb / 1024.0);
+    }
+
+    public static boolean shouldDisableProximitySensor() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            boolean enabled = ctx != null && VortexGramPrefs.isDisableProximitySensor(ctx);
+            if (enabled) {
+                long now = SystemClock.elapsedRealtime();
+                if (now - lastProxBlockLogMs >= 30000L) {
+                    lastProxBlockLogMs = now;
+                    VortexGramLogManager.i(ctx, "[MediaTools] ProximitySensor: blocked raise-to-ear");
+                }
+            }
+            return enabled;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 }

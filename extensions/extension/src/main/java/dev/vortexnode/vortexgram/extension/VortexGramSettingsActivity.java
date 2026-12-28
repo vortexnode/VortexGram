@@ -661,7 +661,9 @@ public class VortexGramSettingsActivity extends Activity {
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_MEDIA)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_VIDEO_QUALITY)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063)
-                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064),
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067),
                 v -> showPage(PAGE_MEDIA, true, false)
             ));
         }
@@ -1539,10 +1541,22 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "disable_auto_next_voice"),
             VortexGramLocales.t(this, "disable_auto_next_voice_sub"),
             VortexGramPrefs.isDisableAutoNextVoice(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_MEDIA),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067),
             checked -> {
                 VortexGramPrefs.setDisableAutoNextVoice(this, checked);
                 VortexGramLogManager.i(this, "disable_auto_next_voice=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "disable_proximity_sensor"),
+            VortexGramLocales.t(this, "disable_proximity_sensor_sub"),
+            VortexGramPrefs.isDisableProximitySensor(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067),
+            checked -> {
+                VortexGramPrefs.setDisableProximitySensor(this, checked);
+                VortexGramLogManager.i(this, "disable_proximity_sensor=" + checked);
             }
         ));
         card.addView(VortexGramOneUi.createDivider(this));
@@ -2500,7 +2514,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
-            { PAGE_MEDIA, VortexGramLocales.t(this, "disable_auto_next_voice"), "voice auto next play stop автопереход голосовые" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "disable_auto_next_voice"), "voice round video note auto next play stop автопереход голосовые кружки видеокружки" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "disable_proximity_sensor"), "proximity sensor ear screen voice round датчик приближения ухо экран голосовые кружки" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "faster_downloads"), "faster download speed boost 512 8 ускорение загрузок скорость" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "photo_hd_default"), "hd photo quality 2560 high resolution фото качество оригинал" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "autodownload_whitelist"), "auto download whitelist channel media автозагрузка каналы белый список" },
