@@ -2527,19 +2527,9 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         }
         if (streamOpType.isNotEmpty() && streamFlField.isNotEmpty() && fileLoadOpType != null) {
             val mStream = mutableClassDefBy(streamOpType)
-            var hookedClose = false
             var hookedAssignCount = 0
             for (m in mStream.methods) {
-                if (m.name == "close" && m.parameters.isEmpty() && m.returnType == "V") {
-                    m.addInstructions(
-                        0,
-                        """
-                        iget-object v0, p0, $streamOpType->$streamFlField:$fileLoadOpType
-                        invoke-static {v0}, $MEDIA_TOOLS_CLASS->onStreamLoadOpClosed(Ljava/lang/Object;)V
-                        """.trimIndent(),
-                    )
-                    hookedClose = true
-                } else if (m.name == "open" || m.name == "read") {
+                if (m.name == "open" || m.name == "read") {
                     val insns = m.implementation?.instructions?.toList().orEmpty()
                     val iputs = insns.indices.filter { idx ->
                         val insn = insns[idx]
@@ -2560,7 +2550,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     }
                 }
             }
-            hookedStreamOp = hookedClose && hookedAssignCount > 0
+            hookedStreamOp = hookedAssignCount > 0
         }
 
         // 50d. FileLoadOperation.startDownloadRequest(int) guard for paused streaming ops
@@ -2637,7 +2627,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                                 } else if (insn.opcode == Opcode.INVOKE_STATIC && ref is MethodReference && ref.parameterTypes == listOf("I") && ref.returnType == ref.definingClass && fileLoaderClassName.isEmpty()) {
                                     fileLoaderClassName = ref.definingClass.removePrefix("L").removeSuffix(";").replace('/', '.')
                                     fileLoaderGetInstName = ref.name
-                                } else if (insn.opcode == Opcode.INVOKE_VIRTUAL && ref is MethodReference && ref.parameterTypes.size == 6 && ref.returnType == "V" && fileLoaderCancelName.isEmpty()) {
+                                } else if ((insn.opcode == Opcode.INVOKE_VIRTUAL || insn.opcode == Opcode.INVOKE_VIRTUAL_RANGE) && ref is MethodReference && ref.parameterTypes.size == 6 && ref.returnType == "V" && fileLoaderCancelName.isEmpty()) {
                                     fileLoaderCancelName = ref.name
                                 }
                             }
@@ -2763,7 +2753,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
-        val prefetchStatus = if (hookedLcReg && hookedVpLifecycle && hookedLcBlock && hookedStreamOp && hookedFlReq && utilStageQueueField.isNotEmpty() && dispatchQueuePostName.isNotEmpty()) {
+        val prefetchStatus = if (hookedLcReg && hookedVpLifecycle && hookedLcBlock && hookedStreamOp && hookedFlReq && utilStageQueueField.isNotEmpty() && dispatchQueuePostName.isNotEmpty() && flClearOpName.isNotEmpty() && fileLoaderCancelName.isNotEmpty()) {
             "ok"
         } else {
             "part($hookedLcReg/$hookedVpLifecycle/$hookedLcBlock/$hookedStreamOp/$hookedFlReq/${utilStageQueueField.isNotEmpty()}/${dispatchQueuePostName.isNotEmpty()})"

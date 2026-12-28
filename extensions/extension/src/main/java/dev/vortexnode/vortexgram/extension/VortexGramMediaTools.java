@@ -942,6 +942,8 @@ public final class VortexGramMediaTools {
 
     public static void onDownloadFinished(Object op, String status, int reason) {
         if (op == null) return;
+        activeStreamOps.remove(op);
+        pausedStreamOps.remove(op);
         try {
             DownloadSession s = downloadSessions.get(op);
             if (s == null || s.finished) return;
@@ -1739,9 +1741,11 @@ public final class VortexGramMediaTools {
                 }
             } catch (Throwable ignored) {}
         }
-        if (cancelled > 0) {
-            VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: cancelled " + cancelled + " stream op(s) on exit");
+        synchronized (activeStreamOps) {
+            activeStreamOps.clear();
         }
+        VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: exit cancel " + cancelled + "/" + ops.size()
+            + " stream op(s) (cancelMethod=" + (mFileLoaderCancel != null) + ")");
     }
 
     private static void updateBufAheadFromMainThread(Object vp) {
@@ -1778,13 +1782,6 @@ public final class VortexGramMediaTools {
             if (graceUntil == null || SystemClock.uptimeMillis() >= graceUntil) {
                 pauseSingleStreamOp(fileLoadOp, vp.getClass().getClassLoader());
             }
-        }
-    }
-
-    public static void onStreamLoadOpClosed(Object fileLoadOp) {
-        if (fileLoadOp != null) {
-            activeStreamOps.remove(fileLoadOp);
-            pausedStreamOps.remove(fileLoadOp);
         }
     }
 
@@ -1857,7 +1854,8 @@ public final class VortexGramMediaTools {
         if (pausedNow > 0) {
             long cachedAhead = lastKnownBufAheadMs;
             VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: paused " + pausedNow
-                + " stream op(s) immediately (bufAhead=" + (cachedAhead >= 0 ? (cachedAhead / 1000L) + "s" : "?") + ")");
+                + " stream op(s) immediately (clearOp=" + (mFlClearOp != null)
+                + ", bufAhead=" + (cachedAhead >= 0 ? (cachedAhead / 1000L) + "s" : "?") + ")");
         }
     }
 
