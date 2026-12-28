@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
  */
 public final class VortexGramMediaTools {
 
-    public static final int OPTION_PROFILE_CLEAR_CACHE = 126;
+    public static final int OPTION_CLEAR_CHAT_CACHE = 126;
 
     private static volatile boolean mediaEnhancerPatched = false;
     private static volatile String mediaBridgeStatus = "none";
@@ -66,7 +66,7 @@ public final class VortexGramMediaTools {
     private static volatile String msgIsVoiceName = "";
     private static volatile String msgIsRoundVideoName = "";
 
-    // Stage 2 structural bridge (Download Diagnostics + Video as Round + Profile Clear Cache)
+    // Stage 2 structural bridge (Download Diagnostics + Smart Faster Downloads + Unified Media Send Menu + Chat Cache)
     private static volatile String flClassName = "";
     private static volatile String flDcIdFieldName = "";
     private static volatile String flTotalBytesFieldName = "";
@@ -76,7 +76,24 @@ public final class VortexGramMediaTools {
     private static volatile String pvIsVideoFieldName = "";
     private static volatile String pvSendPressedName = "";
     private static volatile String ioClassName = "";
-    private static volatile String ioAddItemName = "";
+    private static volatile String ioPvAddItemName = "";
+    private static volatile String ioGalAddItemName = "";
+
+    private static volatile String caClassName = "";
+    private static volatile String caPhotoLayoutFieldName = "";
+    private static volatile String caSendPressedName = "";
+    private static volatile String plSelectedPhotosFieldName = "";
+    private static volatile String plMenuClickName = "";
+    private static volatile String plUncompItemFieldName = "";
+    private static volatile String plSpoilerItemFieldName = "";
+    private static volatile String peIsVideoFieldName = "";
+
+    private static volatile String smhClassName = "";
+    private static volatile String smhCreateVeiName = "";
+    private static volatile String smiPathFieldName = "";
+    private static volatile String smiVeiFieldName = "";
+    private static volatile String smiIsVideoFieldName = "";
+    private static volatile String smiSpoilerFieldName = "";
 
     private static volatile String veiClassName = "";
     private static volatile String veiRoundFieldName = "";
@@ -86,10 +103,7 @@ public final class VortexGramMediaTools {
     private static volatile String veiResWFieldName = "";
     private static volatile String veiResHFieldName = "";
     private static volatile String veiBitrateFieldName = "";
-
-    private static volatile String paOtherItemFieldName = "";
-    private static volatile String paGetDialogIdName = "";
-    private static volatile String paAddSubItemName = "";
+    private static volatile String veiOrigPathFieldName = "";
 
     // Cached reflection handles (Stage 1)
     private static volatile boolean reflectionInit = false;
@@ -118,8 +132,23 @@ public final class VortexGramMediaTools {
 
     private static Field fPvIsVideo;
     private static Method mPvSendPressed;
-    private static Method mIoAddItem;
+    private static Method mIoPvAddItem;
+    private static Method mIoGalAddItem;
 
+    private static Field fCaPhotoLayout;
+    private static Method mCaSendPressed;
+    private static Field fPlSelectedPhotos;
+    private static Method mPlMenuClick;
+    private static Field fPlUncompItem;
+    private static Field fPlSpoilerItem;
+
+    private static Method mSmhCreateVei;
+    private static Field fSmiPath;
+    private static Field fSmiVei;
+    private static Field fSmiIsVideo;
+    private static Field fSmiSpoiler;
+
+    private static Class<?> clsVei;
     private static Field fVeiRound;
     private static Field fVeiStart;
     private static Field fVeiEnd;
@@ -127,10 +156,7 @@ public final class VortexGramMediaTools {
     private static Field fVeiResW;
     private static Field fVeiResH;
     private static Field fVeiBitrate;
-
-    private static Field fPaOtherItem;
-    private static Method mPaGetDialogId;
-    private static Method mPaAddSubItem;
+    private static Field fVeiOrigPath;
 
     private static Field fTlErrorCode;
     private static Field fTlErrorText;
@@ -145,10 +171,6 @@ public final class VortexGramMediaTools {
     // Send video as round note state
     private static volatile boolean forceNextVideoAsRound = false;
     private static volatile long forceNextVideoAsRoundTs = 0L;
-
-    // Profile menu dedup (per otherItem instance)
-    private static final Map<Object, Boolean> profileMenuInjected =
-        Collections.synchronizedMap(new WeakHashMap<>());
 
     // Download diagnostics tracking (per FileLoadOperation instance, zero leak via WeakHashMap)
     private static final Map<Object, DownloadSession> downloadSessions =
@@ -221,18 +243,31 @@ public final class VortexGramMediaTools {
         if (p.length >= 7) pvIsVideoFieldName = p[6];
         if (p.length >= 8) pvSendPressedName = p[7];
         if (p.length >= 9) ioClassName = p[8];
-        if (p.length >= 10) ioAddItemName = p[9];
-        if (p.length >= 11) veiClassName = p[10];
-        if (p.length >= 12) veiRoundFieldName = p[11];
-        if (p.length >= 13) veiStartFieldName = p[12];
-        if (p.length >= 14) veiEndFieldName = p[13];
-        if (p.length >= 15) veiEstDurFieldName = p[14];
-        if (p.length >= 16) veiResWFieldName = p[15];
-        if (p.length >= 17) veiResHFieldName = p[16];
-        if (p.length >= 18) veiBitrateFieldName = p[17];
-        if (p.length >= 19) paOtherItemFieldName = p[18];
-        if (p.length >= 20) paGetDialogIdName = p[19];
-        if (p.length >= 21) paAddSubItemName = p[20];
+        if (p.length >= 10) ioPvAddItemName = p[9];
+        if (p.length >= 11) ioGalAddItemName = p[10];
+        if (p.length >= 12) caClassName = p[11];
+        if (p.length >= 13) caPhotoLayoutFieldName = p[12];
+        if (p.length >= 14) caSendPressedName = p[13];
+        if (p.length >= 15) plSelectedPhotosFieldName = p[14];
+        if (p.length >= 16) plMenuClickName = p[15];
+        if (p.length >= 17) plUncompItemFieldName = p[16];
+        if (p.length >= 18) plSpoilerItemFieldName = p[17];
+        if (p.length >= 19) peIsVideoFieldName = p[18];
+        if (p.length >= 20) smhClassName = p[19];
+        if (p.length >= 21) smhCreateVeiName = p[20];
+        if (p.length >= 22) smiPathFieldName = p[21];
+        if (p.length >= 23) smiVeiFieldName = p[22];
+        if (p.length >= 24) smiIsVideoFieldName = p[23];
+        if (p.length >= 25) smiSpoilerFieldName = p[24];
+        if (p.length >= 26) veiClassName = p[25];
+        if (p.length >= 27) veiRoundFieldName = p[26];
+        if (p.length >= 28) veiStartFieldName = p[27];
+        if (p.length >= 29) veiEndFieldName = p[28];
+        if (p.length >= 30) veiEstDurFieldName = p[29];
+        if (p.length >= 31) veiResWFieldName = p[30];
+        if (p.length >= 32) veiResHFieldName = p[31];
+        if (p.length >= 33) veiBitrateFieldName = p[32];
+        if (p.length >= 34) veiOrigPathFieldName = p[33];
         stage2ReflectionInit = false;
     }
 
@@ -327,366 +362,117 @@ public final class VortexGramMediaTools {
                 try {
                     if (!flClassName.isEmpty()) {
                         Class<?> flCls = Class.forName(flClassName, false, loader);
-                        if (!flDcIdFieldName.isEmpty()) {
-                            fFlDcId = flCls.getDeclaredField(flDcIdFieldName);
-                            fFlDcId.setAccessible(true);
-                        }
-                        if (!flTotalBytesFieldName.isEmpty()) {
-                            fFlTotalBytes = flCls.getDeclaredField(flTotalBytesFieldName);
-                            fFlTotalBytes.setAccessible(true);
-                        }
-                        if (!flChunkSizeFieldName.isEmpty()) {
-                            fFlChunkSize = flCls.getDeclaredField(flChunkSizeFieldName);
-                            fFlChunkSize.setAccessible(true);
-                        }
-                        if (!flMaxReqFieldName.isEmpty()) {
-                            fFlMaxReq = flCls.getDeclaredField(flMaxReqFieldName);
-                            fFlMaxReq.setAccessible(true);
-                        }
+                        if (!flDcIdFieldName.isEmpty()) fFlDcId = findFieldInHierarchy(flCls, flDcIdFieldName);
+                        if (!flTotalBytesFieldName.isEmpty()) fFlTotalBytes = findFieldInHierarchy(flCls, flTotalBytesFieldName);
+                        if (!flChunkSizeFieldName.isEmpty()) fFlChunkSize = findFieldInHierarchy(flCls, flChunkSizeFieldName);
+                        if (!flMaxReqFieldName.isEmpty()) fFlMaxReq = findFieldInHierarchy(flCls, flMaxReqFieldName);
                     }
                 } catch (Throwable ignored) {}
 
                 try {
                     Class<?> errCls = Class.forName("org.telegram.tgnet.TLRPC$TL_error", false, loader);
-                    fTlErrorCode = errCls.getField("code");
-                    fTlErrorText = errCls.getField("text");
+                    fTlErrorCode = findFieldInHierarchy(errCls, "code");
+                    fTlErrorText = findFieldInHierarchy(errCls, "text");
                 } catch (Throwable ignored) {}
 
                 try {
                     Class<?> pvCls = Class.forName("org.telegram.ui.PhotoViewer", false, loader);
-                    if (!pvIsVideoFieldName.isEmpty()) {
-                        fPvIsVideo = pvCls.getDeclaredField(pvIsVideoFieldName);
-                        fPvIsVideo.setAccessible(true);
-                    }
+                    if (!pvIsVideoFieldName.isEmpty()) fPvIsVideo = findFieldInHierarchy(pvCls, pvIsVideoFieldName);
                     if (!pvSendPressedName.isEmpty()) {
                         mPvSendPressed = pvCls.getDeclaredMethod(
-                            pvSendPressedName,
-                            boolean.class, int.class, int.class, boolean.class, boolean.class, boolean.class
+                            pvSendPressedName, boolean.class, int.class, int.class, boolean.class, boolean.class, boolean.class
                         );
                         mPvSendPressed.setAccessible(true);
                     }
                 } catch (Throwable ignored) {}
 
                 try {
-                    if (!ioClassName.isEmpty() && !ioAddItemName.isEmpty()) {
+                    if (!ioClassName.isEmpty()) {
                         Class<?> ioCls = Class.forName(ioClassName, false, loader);
-                        mIoAddItem = ioCls.getDeclaredMethod(
-                            ioAddItemName,
-                            int.class, CharSequence.class, Runnable.class, boolean.class
-                        );
-                        mIoAddItem.setAccessible(true);
+                        if (!ioPvAddItemName.isEmpty()) {
+                            mIoPvAddItem = ioCls.getDeclaredMethod(
+                                ioPvAddItemName, int.class, CharSequence.class, Runnable.class, boolean.class
+                            );
+                            mIoPvAddItem.setAccessible(true);
+                        }
+                        if (!ioGalAddItemName.isEmpty()) {
+                            mIoGalAddItem = ioCls.getDeclaredMethod(
+                                ioGalAddItemName, int.class, CharSequence.class, Runnable.class, boolean.class
+                            );
+                            mIoGalAddItem.setAccessible(true);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+
+                try {
+                    if (!caClassName.isEmpty()) {
+                        Class<?> caCls = Class.forName(caClassName, false, loader);
+                        if (!caPhotoLayoutFieldName.isEmpty()) fCaPhotoLayout = findFieldInHierarchy(caCls, caPhotoLayoutFieldName);
+                        if (!caSendPressedName.isEmpty()) {
+                            mCaSendPressed = caCls.getDeclaredMethod(caSendPressedName);
+                            mCaSendPressed.setAccessible(true);
+                        }
+                    }
+                    Class<?> plCls = Class.forName("org.telegram.ui.Components.ChatAttachAlertPhotoLayout", false, loader);
+                    if (!plSelectedPhotosFieldName.isEmpty()) fPlSelectedPhotos = findFieldInHierarchy(plCls, plSelectedPhotosFieldName);
+                    if (!plMenuClickName.isEmpty()) {
+                        mPlMenuClick = plCls.getDeclaredMethod(plMenuClickName, int.class);
+                        mPlMenuClick.setAccessible(true);
+                    }
+                    if (!plUncompItemFieldName.isEmpty()) fPlUncompItem = findFieldInHierarchy(plCls, plUncompItemFieldName);
+                    if (!plSpoilerItemFieldName.isEmpty()) fPlSpoilerItem = findFieldInHierarchy(plCls, plSpoilerItemFieldName);
+                } catch (Throwable ignored) {}
+
+                try {
+                    if (!smhClassName.isEmpty() && !smhCreateVeiName.isEmpty()) {
+                        Class<?> smhCls = Class.forName(smhClassName, false, loader);
+                        mSmhCreateVei = smhCls.getDeclaredMethod(smhCreateVeiName, long.class, String.class);
+                        mSmhCreateVei.setAccessible(true);
                     }
                 } catch (Throwable ignored) {}
 
                 try {
                     if (!veiClassName.isEmpty()) {
-                        Class<?> veiCls = Class.forName(veiClassName, false, loader);
-                        if (!veiRoundFieldName.isEmpty()) {
-                            fVeiRound = veiCls.getDeclaredField(veiRoundFieldName);
-                            fVeiRound.setAccessible(true);
-                        }
-                        if (!veiStartFieldName.isEmpty()) {
-                            fVeiStart = veiCls.getDeclaredField(veiStartFieldName);
-                            fVeiStart.setAccessible(true);
-                        }
-                        if (!veiEndFieldName.isEmpty()) {
-                            fVeiEnd = veiCls.getDeclaredField(veiEndFieldName);
-                            fVeiEnd.setAccessible(true);
-                        }
-                        if (!veiEstDurFieldName.isEmpty()) {
-                            fVeiEstDur = veiCls.getDeclaredField(veiEstDurFieldName);
-                            fVeiEstDur.setAccessible(true);
-                        }
-                        if (!veiResWFieldName.isEmpty()) {
-                            fVeiResW = veiCls.getDeclaredField(veiResWFieldName);
-                            fVeiResW.setAccessible(true);
-                        }
-                        if (!veiResHFieldName.isEmpty()) {
-                            fVeiResH = veiCls.getDeclaredField(veiResHFieldName);
-                            fVeiResH.setAccessible(true);
-                        }
-                        if (!veiBitrateFieldName.isEmpty()) {
-                            fVeiBitrate = veiCls.getDeclaredField(veiBitrateFieldName);
-                            fVeiBitrate.setAccessible(true);
-                        }
+                        clsVei = Class.forName(veiClassName, false, loader);
+                        if (!veiRoundFieldName.isEmpty()) fVeiRound = findFieldInHierarchy(clsVei, veiRoundFieldName);
+                        if (!veiStartFieldName.isEmpty()) fVeiStart = findFieldInHierarchy(clsVei, veiStartFieldName);
+                        if (!veiEndFieldName.isEmpty()) fVeiEnd = findFieldInHierarchy(clsVei, veiEndFieldName);
+                        if (!veiEstDurFieldName.isEmpty()) fVeiEstDur = findFieldInHierarchy(clsVei, veiEstDurFieldName);
+                        if (!veiResWFieldName.isEmpty()) fVeiResW = findFieldInHierarchy(clsVei, veiResWFieldName);
+                        if (!veiResHFieldName.isEmpty()) fVeiResH = findFieldInHierarchy(clsVei, veiResHFieldName);
+                        if (!veiBitrateFieldName.isEmpty()) fVeiBitrate = findFieldInHierarchy(clsVei, veiBitrateFieldName);
+                        if (!veiOrigPathFieldName.isEmpty()) fVeiOrigPath = findFieldInHierarchy(clsVei, veiOrigPathFieldName);
                     }
                 } catch (Throwable ignored) {}
-
-                try {
-                    Class<?> paCls = Class.forName("org.telegram.ui.ProfileActivity", false, loader);
-                    if (!paOtherItemFieldName.isEmpty()) {
-                        fPaOtherItem = paCls.getDeclaredField(paOtherItemFieldName);
-                        fPaOtherItem.setAccessible(true);
-                    }
-                    if (!paGetDialogIdName.isEmpty()) {
-                        mPaGetDialogId = paCls.getDeclaredMethod(paGetDialogIdName);
-                        mPaGetDialogId.setAccessible(true);
-                    }
-                    if (fPaOtherItem != null && !paAddSubItemName.isEmpty()) {
-                        Class<?> itemCls = fPaOtherItem.getType();
-                        mPaAddSubItem = findMethodInHierarchy(itemCls, paAddSubItemName, int.class, int.class, String.class);
-                        if (mPaAddSubItem != null) mPaAddSubItem.setAccessible(true);
-                    }
-                } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
             } finally {
                 stage2ReflectionInit = true;
             }
         }
     }
 
-    private static Method findMethodInHierarchy(Class<?> cls, String name, Class<?>... paramTypes) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                return cur.getDeclaredMethod(name, paramTypes);
-            } catch (NoSuchMethodException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
-    }
-
-    private static Field findFieldInHierarchy(Class<?> cls, String name) {
-        Class<?> cur = cls;
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(name);
-                f.setAccessible(true);
-                return f;
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            }
-        }
-        return null;
-    }
-
     // =========================================================================
-    // STAGE 1: KeepVideosMuted + Volume+ + Auto-Pause
+    // STAGE 2 (1): Smart Faster Downloads (>= 3 MB) & Detailed Download Diagnostics
     // =========================================================================
 
-    private static boolean isPlayerMutedByUs(Object player) {
-        if (!currentPlayerMutedByHook || player == null) return false;
-        WeakReference<Object> ref = lastMutedPlayerRef;
-        return ref != null && ref.get() == player;
-    }
+    private static final long FAST_DOWNLOAD_MIN_BYTES = 3L * 1024L * 1024L;
+    private static volatile boolean forceNextMediaSpoiler = false;
+    private static volatile long forceNextMediaSpoilerTs = 0L;
 
-    private static void setPlayerVolumeInternal(Object player, float volume) {
-        if (player == null || mVpSetVolume == null) return;
-        allowVolumeBypass.set(Boolean.TRUE);
-        try {
-            mVpSetVolume.invoke(player, volume);
-        } catch (Throwable ignored) {
-        } finally {
-            allowVolumeBypass.remove();
-        }
-    }
-
-    public static void onPhotoViewerPrepared(Object photoViewer) {
-        if (photoViewer == null) return;
+    public static boolean shouldUseFasterDownloads(Object fileLoadOp) {
         Context ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null) return;
-
-        currentPlayerMutedByHook = false;
-        lastMutedPlayerRef = null;
-        consumeNextVolumeUpKeyUp = false;
-        consumeNextVolumeDownKeyUp = false;
-
-        if (!VortexGramPrefs.isKeepVideosMuted(ctx)) return;
-
-        ensureReflection(photoViewer.getClass().getClassLoader());
-        if (fPvVideoPlayer == null || mVpSetVolume == null) return;
-
+        if (ctx == null || !VortexGramPrefs.isFasterDownloads(ctx)) return false;
+        if (fileLoadOp == null) return false;
+        ensureStage2Reflection(fileLoadOp.getClass().getClassLoader());
         try {
-            Object videoPlayer = fPvVideoPlayer.get(photoViewer);
-            if (videoPlayer == null) return;
-            lastMutedPlayerRef = new WeakReference<>(videoPlayer);
-            currentPlayerMutedByHook = true;
-            setPlayerVolumeInternal(videoPlayer, 0.0f);
-            VortexGramLogManager.i(ctx, "[MediaTools] KeepVideosMuted: muted PhotoViewer video");
-        } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "[MediaTools] KeepVideosMuted error: " + t.getMessage());
-        }
-    }
-
-    public static void onVideoPlayerExoCreated(Object videoPlayer) {
-        if (!isPlayerMutedByUs(videoPlayer)) return;
-        ensureReflection(videoPlayer.getClass().getClassLoader());
-        setPlayerVolumeInternal(videoPlayer, 0.0f);
-    }
-
-    public static float filterVideoPlayerVolume(Object videoPlayer, float volume) {
-        if (Boolean.TRUE.equals(allowVolumeBypass.get())) return volume;
-        if (volume > 0.0f && isPlayerMutedByUs(videoPlayer)) {
-            return 0.0f;
-        }
-        return volume;
-    }
-
-    public static boolean filterVideoPlayerMute(Object videoPlayer, boolean mute) {
-        if (Boolean.TRUE.equals(allowVolumeBypass.get())) return mute;
-        if (!mute && isPlayerMutedByUs(videoPlayer)) {
-            return true;
-        }
-        return mute;
-    }
-
-    public static boolean onPhotoViewerDispatchKeyEvent(Object photoViewer, KeyEvent event) {
-        if (photoViewer == null || event == null) return false;
-        int keyCode = event.getKeyCode();
-        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
-            return false;
-        }
-
-        int action = event.getAction();
-        if (action == KeyEvent.ACTION_UP) {
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP && consumeNextVolumeUpKeyUp) {
-                consumeNextVolumeUpKeyUp = false;
-                return true;
+            if (fFlTotalBytes != null) {
+                long total = fFlTotalBytes.getLong(fileLoadOp);
+                // Only engage 512KBx8 on files >= 3 MB so small thumbnails/photos don't saturate DC sockets
+                return total >= FAST_DOWNLOAD_MIN_BYTES;
             }
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && consumeNextVolumeDownKeyUp) {
-                consumeNextVolumeDownKeyUp = false;
-                return true;
-            }
-            return false;
-        }
-        if (action != KeyEvent.ACTION_DOWN || event.getRepeatCount() != 0) {
-            return false;
-        }
-
-        Context ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null || !VortexGramPrefs.isKeepVideosMuted(ctx)) return false;
-
-        ensureReflection(photoViewer.getClass().getClassLoader());
-        if (fPvVideoPlayer == null || mVpSetVolume == null) return false;
-
-        try {
-            Object videoPlayer = fPvVideoPlayer.get(photoViewer);
-            if (!isPlayerMutedByUs(videoPlayer)) return false;
-
-            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-            int streamVol = am != null ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : 1;
-
-            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                currentPlayerMutedByHook = false;
-                lastMutedPlayerRef = null;
-                setPlayerVolumeInternal(videoPlayer, 1.0f);
-                if (streamVol > 0) {
-                    consumeNextVolumeUpKeyUp = true;
-                    VortexGramLogManager.i(ctx, "[MediaTools] KeepVideosMuted: unmuted via Volume + (vol=" + streamVol + ")");
-                    return true;
-                }
-                VortexGramLogManager.i(ctx, "[MediaTools] KeepVideosMuted: unmuted via Volume + from vol=0");
-                return false;
-            } else {
-                if (am != null) {
-                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
-                }
-                consumeNextVolumeDownKeyUp = true;
-                return true;
-            }
-        } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "[MediaTools] VolumeKey error: " + t.getMessage());
-        }
-        return false;
-    }
-
-    private static boolean isScreenOffOrLocked(Context ctx) {
-        if (ctx == null) return false;
-        try {
-            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
-            if (pm != null && !pm.isInteractive()) return true;
-        } catch (Throwable ignored) {}
-        try {
-            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
-            if (km != null && km.isKeyguardLocked()) return true;
         } catch (Throwable ignored) {}
         return false;
     }
-
-    public static void onLaunchActivityPause(Activity activity) {
-        if (activity == null) return;
-        Context ctx = activity.getApplicationContext();
-        if (ctx == null) ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null) return;
-
-        boolean screenLocked = isScreenOffOrLocked(ctx);
-        boolean pauseVideo = screenLocked ? VortexGramPrefs.isAutoPauseVideoLock(ctx) : VortexGramPrefs.isAutoPauseVideoBg(ctx);
-        boolean pauseRound = screenLocked ? VortexGramPrefs.isAutoPauseRoundLock(ctx) : VortexGramPrefs.isAutoPauseRoundBg(ctx);
-        boolean pauseVoice = screenLocked ? VortexGramPrefs.isAutoPauseVoiceLock(ctx) : VortexGramPrefs.isAutoPauseVoiceBg(ctx);
-        if (!pauseVideo && !pauseRound && !pauseVoice) return;
-
-        boolean inPip = Build.VERSION.SDK_INT >= 24 && activity.isInPictureInPictureMode();
-        pauseEnabledMedia(ctx, activity.getClass().getClassLoader(), inPip, pauseVideo, pauseRound, pauseVoice, screenLocked ? "lock" : "bg");
-    }
-
-    public static void onScreenOff(Context ctx) {
-        if (ctx == null) return;
-        boolean pauseVideo = VortexGramPrefs.isAutoPauseVideoLock(ctx);
-        boolean pauseRound = VortexGramPrefs.isAutoPauseRoundLock(ctx);
-        boolean pauseVoice = VortexGramPrefs.isAutoPauseVoiceLock(ctx);
-        if (!pauseVideo && !pauseRound && !pauseVoice) return;
-        pauseEnabledMedia(ctx, ctx.getClassLoader(), false, pauseVideo, pauseRound, pauseVoice, "screen_off");
-    }
-
-    private static void pauseEnabledMedia(
-        Context ctx, ClassLoader cl, boolean inPip,
-        boolean pauseVideo, boolean pauseRound, boolean pauseVoice, String trigger
-    ) {
-        if (!pauseVideo && !pauseRound && !pauseVoice) return;
-
-        ensureReflection(cl);
-
-        if (pauseVideo && !inPip) {
-            try {
-                if (mPvHasInstance != null && mPvGetInstance != null && mPvIsVisible != null
-                        && mPvPauseVideo != null && fPvVideoPlayer != null) {
-                    Object hasInst = mPvHasInstance.invoke(null);
-                    if (Boolean.TRUE.equals(hasInst)) {
-                        Object pv = mPvGetInstance.invoke(null);
-                        if (pv != null && Boolean.TRUE.equals(mPvIsVisible.invoke(pv))) {
-                            Object vp = fPvVideoPlayer.get(pv);
-                            if (vp != null) {
-                                boolean playing = mVpIsPlaying == null || Boolean.TRUE.equals(mVpIsPlaying.invoke(vp));
-                                if (playing) {
-                                    mPvPauseVideo.invoke(pv);
-                                    VortexGramLogManager.i(ctx, "[MediaTools] AutoPause(" + trigger + "): paused PhotoViewer video");
-                                }
-                            }
-                        }
-                    }
-                }
-            } catch (Throwable t) {
-                VortexGramLogManager.w(ctx, "[MediaTools] AutoPause(Video) error: " + t.getMessage());
-            }
-        }
-
-        if (pauseRound || pauseVoice) {
-            try {
-                if (mMcGetInstance != null && fMcPlayingMsg != null && mMcPauseMessage != null) {
-                    Object mc = mMcGetInstance.invoke(null);
-                    if (mc != null) {
-                        Object msgObj = fMcPlayingMsg.get(mc);
-                        if (msgObj != null) {
-                            boolean isRound = pauseRound && mMsgIsRoundVideo != null
-                                && Boolean.TRUE.equals(mMsgIsRoundVideo.invoke(msgObj));
-                            boolean isVoice = !isRound && pauseVoice && mMsgIsVoice != null
-                                && Boolean.TRUE.equals(mMsgIsVoice.invoke(msgObj));
-                            if (isRound || isVoice) {
-                                mMcPauseMessage.invoke(mc, msgObj, Boolean.FALSE);
-                                VortexGramLogManager.i(ctx, "[MediaTools] AutoPause(" + trigger + "): paused " + (isRound ? "video note" : "voice message"));
-                            }
-                        }
-                    }
-                }
-            } catch (Throwable t) {
-                VortexGramLogManager.w(ctx, "[MediaTools] AutoPause(MediaController) error: " + t.getMessage());
-            }
-        }
-    }
-
-    // =========================================================================
-    // STAGE 2 (1): Detailed Media Download Diagnostics (FileLoadOperation)
-    // =========================================================================
 
     private static DownloadSession getOrCreateDownloadSession(Object op) {
         DownloadSession s = downloadSessions.get(op);
@@ -696,7 +482,7 @@ public final class VortexGramMediaTools {
             s.startMs = now;
             s.lastEventMs = now;
             Context ctx = VortexGramPrefs.getAppContext();
-            s.fastEnabled = ctx != null && VortexGramPrefs.isFasterDownloads(ctx);
+            if (ctx != null) s.fastEnabled = VortexGramPrefs.isFasterDownloads(ctx);
             downloadSessions.put(op, s);
         }
         return s;
@@ -781,9 +567,13 @@ public final class VortexGramMediaTools {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null) return;
 
+            // Skip noisy scroll-cancellation events for small thumbnails (reason=0, 0 chunks, 0 retries)
+            if ("fail".equals(status) && reason == 0 && s.chunks == 0 && s.retries == 0 && s.totalBytes < 262144L) {
+                return;
+            }
             boolean verbose = VortexGramPrefs.isVerboseLogging(ctx);
-            long minBytes = verbose ? 32768L : 262144L;
-            boolean hasIssue = s.retries > 0 || ("fail".equals(status) && reason != 1);
+            long minBytes = verbose ? 65536L : 262144L;
+            boolean hasIssue = s.retries > 0 || ("fail".equals(status) && reason != 0 && reason != 1);
             if (s.totalBytes < minBytes && !hasIssue) return;
             if (s.chunks == 0 && s.retries == 0 && "done".equals(status)) return;
 
@@ -797,7 +587,7 @@ public final class VortexGramMediaTools {
             sb.append(" | size=").append(formatBytesShort(s.totalBytes));
             sb.append(" | dc=").append(s.dcId);
             sb.append(" | chunk=").append(chunkKb).append("KBx").append(s.maxReq);
-            sb.append(" | fast=").append(s.fastEnabled ? "on" : "off");
+            sb.append(" | fast=").append(s.fastEnabled ? "smart" : "off");
             sb.append(" | dur=").append(durMs).append("ms");
             sb.append(" | avg=").append(avgKbs).append("KB/s");
             sb.append(" | chunks=").append(s.chunks);
@@ -818,135 +608,298 @@ public final class VortexGramMediaTools {
     }
 
     // =========================================================================
-    // STAGE 2 (2): Send Regular Video as Round Video Note (PhotoViewer)
+    // STAGE 2 (2): Unified Enhanced Media Send Menu (Gallery + PhotoViewer + SendMessagesHelper)
     // =========================================================================
+
+    public static void onGallerySendPopup(Object chatAttachAlert, Object itemOptions) {
+        if (chatAttachAlert == null || itemOptions == null) return;
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isEnhancedMediaSendMenu(ctx)) return;
+
+        ensureStage2Reflection(chatAttachAlert.getClass().getClassLoader());
+        if (mIoGalAddItem == null || mCaSendPressed == null) return;
+
+        try {
+            Object photoLayout = fCaPhotoLayout != null ? fCaPhotoLayout.get(chatAttachAlert) : null;
+            boolean singleVideo = isSingleVideoSelectedInGallery();
+
+            if (singleVideo) {
+                int roundIcon = resolveDrawableId(ctx, "input_video", 0x7f080321);
+                String roundLabel = VortexGramLocales.t(ctx, "send_video_as_round_action");
+                Runnable roundAction = () -> {
+                    forceNextVideoAsRound = true;
+                    forceNextVideoAsRoundTs = SystemClock.uptimeMillis();
+                    try {
+                        mCaSendPressed.invoke(chatAttachAlert);
+                    } catch (Throwable t) {
+                        forceNextVideoAsRound = false;
+                        VortexGramLogManager.w(ctx, "[MediaTools] Gallery SendVideoAsRound error: " + t.getMessage());
+                    }
+                };
+                mIoGalAddItem.invoke(itemOptions, roundIcon, roundLabel, roundAction, Boolean.FALSE);
+            }
+
+            if (photoLayout != null && mPlMenuClick != null) {
+                int fileIcon = resolveDrawableId(ctx, "msg_filehq", 0x7f080591);
+                String fileLabel = VortexGramLocales.t(ctx, "send_without_compression_action");
+                Runnable fileAction = () -> {
+                    try {
+                        mPlMenuClick.invoke(photoLayout, 0);
+                    } catch (Throwable t) {
+                        VortexGramLogManager.w(ctx, "[MediaTools] Gallery SendUncompressed error: " + t.getMessage());
+                    }
+                };
+                mIoGalAddItem.invoke(itemOptions, fileIcon, fileLabel, fileAction, Boolean.FALSE);
+            }
+
+            int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f080685);
+            String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
+            Runnable spoilerAction = () -> {
+                forceNextMediaSpoiler = true;
+                forceNextMediaSpoilerTs = SystemClock.uptimeMillis();
+                try {
+                    mCaSendPressed.invoke(chatAttachAlert);
+                } catch (Throwable t) {
+                    forceNextMediaSpoiler = false;
+                    VortexGramLogManager.w(ctx, "[MediaTools] Gallery SendWithSpoiler error: " + t.getMessage());
+                }
+            };
+            mIoGalAddItem.invoke(itemOptions, spoilerIcon, spoilerLabel, spoilerAction, Boolean.FALSE);
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[MediaTools] Gallery send popup error: " + t.getMessage());
+        }
+    }
+
+    public static void onGalleryMenuUpdated(Object photoLayout) {
+        if (photoLayout == null) return;
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isEnhancedMediaSendMenu(ctx)) return;
+
+        ensureStage2Reflection(photoLayout.getClass().getClassLoader());
+        try {
+            if (fPlUncompItem != null) {
+                Object v = fPlUncompItem.get(photoLayout);
+                if (v instanceof android.view.View) ((android.view.View) v).setVisibility(android.view.View.GONE);
+            }
+            if (fPlSpoilerItem != null) {
+                Object v = fPlSpoilerItem.get(photoLayout);
+                if (v instanceof android.view.View) ((android.view.View) v).setVisibility(android.view.View.GONE);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean isSingleVideoSelectedInGallery() {
+        try {
+            if (fPlSelectedPhotos == null || peIsVideoFieldName.isEmpty()) return false;
+            Object mapObj = fPlSelectedPhotos.get(null);
+            if (!(mapObj instanceof Map)) return false;
+            Map<?, ?> map = (Map<?, ?>) mapObj;
+            if (map.size() != 1) return false;
+            Object entry = map.values().iterator().next();
+            if (entry == null) return false;
+            Field fIsVid = findFieldInHierarchy(entry.getClass(), peIsVideoFieldName);
+            return fIsVid != null && fIsVid.getBoolean(entry);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
 
     public static void onPhotoViewerSendPopup(Object photoViewer, Object itemOptions) {
         if (photoViewer == null || itemOptions == null) return;
         Context ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null || !VortexGramPrefs.isSendVideoAsRound(ctx)) return;
+        if (ctx == null || !VortexGramPrefs.isEnhancedMediaSendMenu(ctx)) return;
 
         ensureStage2Reflection(photoViewer.getClass().getClassLoader());
-        if (fPvIsVideo == null || mPvSendPressed == null || mIoAddItem == null) return;
+        if (mPvSendPressed == null || mIoPvAddItem == null) return;
 
         try {
-            boolean isVideo = fPvIsVideo.getBoolean(photoViewer);
-            if (!isVideo) return;
+            boolean isVideo = fPvIsVideo != null && fPvIsVideo.getBoolean(photoViewer);
+            if (isVideo) {
+                int iconRes = resolveDrawableId(ctx, "input_video", 0x7f080321);
+                String label = VortexGramLocales.t(ctx, "send_video_as_round_action");
+                Runnable action = () -> {
+                    forceNextVideoAsRound = true;
+                    forceNextVideoAsRoundTs = SystemClock.uptimeMillis();
+                    try {
+                        mPvSendPressed.invoke(photoViewer, Boolean.TRUE, 0, 0, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE);
+                    } catch (Throwable t) {
+                        forceNextVideoAsRound = false;
+                        VortexGramLogManager.w(ctx, "[MediaTools] Editor SendVideoAsRound invoke error: " + t.getMessage());
+                    }
+                };
+                mIoPvAddItem.invoke(itemOptions, iconRes, label, action, Boolean.TRUE);
+            }
 
-            int iconRes = resolveDrawableId(ctx, "input_video", "msg_video");
-            String label = VortexGramLocales.t(ctx, "send_video_as_round_action");
-            Runnable action = () -> {
-                forceNextVideoAsRound = true;
-                forceNextVideoAsRoundTs = SystemClock.uptimeMillis();
+            int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f080685);
+            String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
+            Runnable spoilerAction = () -> {
+                forceNextMediaSpoiler = true;
+                forceNextMediaSpoilerTs = SystemClock.uptimeMillis();
                 try {
                     mPvSendPressed.invoke(photoViewer, Boolean.TRUE, 0, 0, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE);
                 } catch (Throwable t) {
-                    forceNextVideoAsRound = false;
-                    VortexGramLogManager.w(ctx, "[MediaTools] SendVideoAsRound invoke error: " + t.getMessage());
+                    forceNextMediaSpoiler = false;
+                    VortexGramLogManager.w(ctx, "[MediaTools] Editor SendWithSpoiler invoke error: " + t.getMessage());
                 }
             };
-            mIoAddItem.invoke(itemOptions, iconRes, label, action, Boolean.TRUE);
+            mIoPvAddItem.invoke(itemOptions, spoilerIcon, spoilerLabel, spoilerAction, Boolean.TRUE);
         } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "[MediaTools] SendVideoAsRound popup error: " + t.getMessage());
+            VortexGramLogManager.w(ctx, "[MediaTools] PhotoViewer send popup error: " + t.getMessage());
         }
     }
 
-    public static void maybeConvertVideoEditedInfoToRound(Object vei) {
-        if (vei == null || !forceNextVideoAsRound) return;
-        long age = SystemClock.uptimeMillis() - forceNextVideoAsRoundTs;
-        forceNextVideoAsRound = false;
-        if (age > 15000L) return;
+    public static void onPrepareSendingMedia(ArrayList<?> mediaList) {
+        if (mediaList == null || mediaList.isEmpty()) return;
+
+        boolean wantRound = false;
+        if (forceNextVideoAsRound) {
+            long age = SystemClock.uptimeMillis() - forceNextVideoAsRoundTs;
+            forceNextVideoAsRound = false;
+            wantRound = age <= 15000L;
+        }
+
+        boolean wantSpoiler = false;
+        if (forceNextMediaSpoiler) {
+            long age = SystemClock.uptimeMillis() - forceNextMediaSpoilerTs;
+            forceNextMediaSpoiler = false;
+            wantSpoiler = age <= 15000L;
+        }
+
+        if (!wantRound && !wantSpoiler) return;
 
         Context ctx = VortexGramPrefs.getAppContext();
-        ensureStage2Reflection(vei.getClass().getClassLoader());
-        if (fVeiRound == null) return;
+        Object first = mediaList.get(0);
+        if (first == null) return;
+        ClassLoader cl = first.getClass().getClassLoader();
+        ensureStage2Reflection(cl);
 
         try {
-            fVeiRound.setBoolean(vei, true);
-            if (fVeiResW != null) fVeiResW.setInt(vei, 384);
-            if (fVeiResH != null) fVeiResH.setInt(vei, 384);
-            if (fVeiBitrate != null) fVeiBitrate.setInt(vei, 1000000);
+            if (fSmiPath == null && !smiPathFieldName.isEmpty()) fSmiPath = findFieldInHierarchy(first.getClass(), smiPathFieldName);
+            if (fSmiVei == null && !smiVeiFieldName.isEmpty()) fSmiVei = findFieldInHierarchy(first.getClass(), smiVeiFieldName);
+            if (fSmiIsVideo == null && !smiIsVideoFieldName.isEmpty()) fSmiIsVideo = findFieldInHierarchy(first.getClass(), smiIsVideoFieldName);
+            if (fSmiSpoiler == null && !smiSpoilerFieldName.isEmpty()) fSmiSpoiler = findFieldInHierarchy(first.getClass(), smiSpoilerFieldName);
 
-            long startUs = fVeiStart != null ? fVeiStart.getLong(vei) : -1L;
-            long endUs = fVeiEnd != null ? fVeiEnd.getLong(vei) : -1L;
-            long estDurMs = fVeiEstDur != null ? fVeiEstDur.getLong(vei) : 0L;
-            long maxUs = 60_000_000L;
-
-            if (startUs < 0L) startUs = 0L;
-            boolean trimmed = false;
-            if (endUs > 0L && (endUs - startUs) > maxUs) {
-                endUs = startUs + maxUs;
-                if (fVeiStart != null) fVeiStart.setLong(vei, startUs);
-                if (fVeiEnd != null) fVeiEnd.setLong(vei, endUs);
-                if (fVeiEstDur != null) fVeiEstDur.setLong(vei, 60_000L);
-                trimmed = true;
-            } else if (endUs <= 0L && estDurMs > 60_000L) {
-                if (fVeiStart != null) fVeiStart.setLong(vei, 0L);
-                if (fVeiEnd != null) fVeiEnd.setLong(vei, maxUs);
-                if (fVeiEstDur != null) fVeiEstDur.setLong(vei, 60_000L);
-                trimmed = true;
+            for (Object item : mediaList) {
+                if (item == null) continue;
+                if (wantSpoiler && fSmiSpoiler != null) {
+                    fSmiSpoiler.setBoolean(item, true);
+                }
+                if (wantRound && fSmiIsVideo != null && fSmiIsVideo.getBoolean(item)) {
+                    Object vei = fSmiVei != null ? fSmiVei.get(item) : null;
+                    if (vei == null && fSmiPath != null) {
+                        String path = (String) fSmiPath.get(item);
+                        if (path != null && !path.isEmpty()) {
+                            if (mSmhCreateVei != null) {
+                                vei = mSmhCreateVei.invoke(null, 0L, path);
+                            }
+                            if (vei == null && clsVei != null) {
+                                vei = clsVei.getDeclaredConstructor().newInstance();
+                                if (fVeiOrigPath != null) fVeiOrigPath.set(vei, path);
+                            }
+                        }
+                    }
+                    if (vei != null) {
+                        applyRoundVideoParams(ctx, vei);
+                        if (fSmiVei != null) fSmiVei.set(item, vei);
+                        wantRound = false;
+                    }
+                }
             }
-
-            if (ctx != null) {
-                VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: applied (384x384, trimmed60s=" + trimmed + ")");
+            if (wantSpoiler && ctx != null) {
+                VortexGramLogManager.i(ctx, "[MediaTools] SendWithSpoiler: applied to " + mediaList.size() + " item(s)");
             }
         } catch (Throwable t) {
             if (ctx != null) {
-                VortexGramLogManager.w(ctx, "[MediaTools] SendVideoAsRound convert error: " + t.getMessage());
+                VortexGramLogManager.w(ctx, "[MediaTools] onPrepareSendingMedia error: " + t.getMessage());
             }
+        }
+    }
+
+    private static void applyRoundVideoParams(Context ctx, Object vei) throws Throwable {
+        if (vei == null || fVeiRound == null) return;
+        fVeiRound.setBoolean(vei, true);
+        if (fVeiResW != null) fVeiResW.setInt(vei, 384);
+        if (fVeiResH != null) fVeiResH.setInt(vei, 384);
+        if (fVeiBitrate != null) fVeiBitrate.setInt(vei, 1000000);
+
+        long startUs = fVeiStart != null ? fVeiStart.getLong(vei) : -1L;
+        long endUs = fVeiEnd != null ? fVeiEnd.getLong(vei) : -1L;
+        long estDurMs = fVeiEstDur != null ? fVeiEstDur.getLong(vei) : 0L;
+        long maxUs = 60_000_000L;
+
+        if (startUs < 0L) startUs = 0L;
+        boolean trimmed = false;
+        if (endUs > 0L && (endUs - startUs) > maxUs) {
+            endUs = startUs + maxUs;
+            if (fVeiStart != null) fVeiStart.setLong(vei, startUs);
+            if (fVeiEnd != null) fVeiEnd.setLong(vei, endUs);
+            if (fVeiEstDur != null) fVeiEstDur.setLong(vei, 60_000L);
+            trimmed = true;
+        } else if (endUs <= 0L && estDurMs > 60_000L) {
+            if (fVeiStart != null) fVeiStart.setLong(vei, 0L);
+            if (fVeiEnd != null) fVeiEnd.setLong(vei, maxUs);
+            if (fVeiEstDur != null) fVeiEstDur.setLong(vei, 60_000L);
+            trimmed = true;
+        }
+
+        if (ctx != null) {
+            VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: applied (384x384, trimmed60s=" + trimmed + ")");
         }
     }
 
     // =========================================================================
-    // STAGE 2 (3): Clear Specific Chat Cache from ProfileActivity 3-dots menu
+    // STAGE 2 (3): Clear Specific Chat Cache (ChatActivity 3-dots + DialogsActivity multi-select)
     // =========================================================================
 
-    public static void onProfileMenuCreated(Object profileActivity) {
-        if (profileActivity == null) return;
-        Context ctx = VortexGramPrefs.getAppContext();
-        if (ctx == null || !VortexGramPrefs.isClearChatCacheProfile(ctx)) return;
-
-        ensureStage2Reflection(profileActivity.getClass().getClassLoader());
-        if (fPaOtherItem == null || mPaGetDialogId == null || mPaAddSubItem == null) return;
-
-        try {
-            long dialogId = (Long) mPaGetDialogId.invoke(profileActivity);
-            if (dialogId == 0L) return;
-
-            Object otherItem = fPaOtherItem.get(profileActivity);
-            if (otherItem == null) return;
-            if (Boolean.TRUE.equals(profileMenuInjected.get(otherItem))) return;
-
-            int iconRes = resolveDrawableId(ctx, "msg_clearcache", "menu_clear_cache", "msg_clear");
-            String title = VortexGramLocales.t(ctx, "clear_chat_cache_menu");
-            mPaAddSubItem.invoke(otherItem, OPTION_PROFILE_CLEAR_CACHE, iconRes, title);
-            profileMenuInjected.put(otherItem, Boolean.TRUE);
-        } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "[MediaTools] ProfileClearCache menu error: " + t.getMessage());
-        }
-    }
-
-    public static boolean onProfileMenuClick(Object profileActivity, Context uiCtx, int itemId) {
-        if (itemId != OPTION_PROFILE_CLEAR_CACHE) return false;
+    public static void triggerClearChatCacheFromChat(Object chatActivity, Context uiCtx, long dialogId) {
         Context appCtx = VortexGramPrefs.getAppContext();
         Context ctx = uiCtx != null ? uiCtx : appCtx;
-        if (profileActivity == null || ctx == null) return true;
+        if (chatActivity == null || ctx == null || dialogId == 0L) return;
 
-        ensureStage2Reflection(profileActivity.getClass().getClassLoader());
-        if (mPaGetDialogId == null) return true;
-
-        final long dialogId;
-        final int account;
+        int account = 0;
         try {
-            dialogId = (Long) mPaGetDialogId.invoke(profileActivity);
-            Field fAcc = findFieldInHierarchy(profileActivity.getClass(), "currentAccount");
-            account = fAcc != null ? fAcc.getInt(profileActivity) : 0;
-        } catch (Throwable t) {
-            VortexGramLogManager.w(ctx, "[MediaTools] ClearChatCache read dialogId error: " + t.getMessage());
-            return true;
-        }
-        if (dialogId == 0L) return true;
+            Field fAcc = findFieldInHierarchy(chatActivity.getClass(), "currentAccount");
+            if (fAcc != null) account = fAcc.getInt(chatActivity);
+        } catch (Throwable ignored) {}
 
+        List<Long> ids = new ArrayList<>(1);
+        ids.add(dialogId);
+        scanAndPromptClearCache(ctx, account, ids);
+    }
+
+    public static boolean onDialogsSelectedAction(Object dialogsActivity, ArrayList<?> selectedDialogs, int actionId) {
+        if (actionId != 103) return false; // 0x67 = Clear from cache in DialogsActivity
+        Context appCtx = VortexGramPrefs.getAppContext();
+        if (appCtx == null || !VortexGramPrefs.isClearChatCache(appCtx)) return false;
+        if (dialogsActivity == null || selectedDialogs == null || selectedDialogs.isEmpty()) return false;
+
+        Context uiCtx = appCtx;
+        int account = 0;
+        try {
+            Method mParent = dialogsActivity.getClass().getMethod("getParentActivity");
+            Object act = mParent.invoke(dialogsActivity);
+            if (act instanceof Context) uiCtx = (Context) act;
+        } catch (Throwable ignored) {}
+        try {
+            Field fAcc = findFieldInHierarchy(dialogsActivity.getClass(), "currentAccount");
+            if (fAcc != null) account = fAcc.getInt(dialogsActivity);
+        } catch (Throwable ignored) {}
+
+        List<Long> ids = new ArrayList<>(selectedDialogs.size());
+        for (Object o : selectedDialogs) {
+            if (o instanceof Long) {
+                long id = (Long) o;
+                if (id != 0L) ids.add(id);
+            }
+        }
+        if (ids.isEmpty()) return false;
+
+        scanAndPromptClearCache(uiCtx, account, ids);
+        return true;
+    }
+
+    private static void scanAndPromptClearCache(Context ctx, int account, List<Long> dialogIds) {
         bgExecutor.execute(() -> {
             File dbFile = resolveFilePathDb(ctx, account);
             List<String> existingPaths = new ArrayList<>();
@@ -957,9 +910,16 @@ public final class VortexGramMediaTools {
                 Cursor c = null;
                 try {
                     db = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), null, SQLiteDatabase.OPEN_READONLY);
+                    StringBuilder ph = new StringBuilder();
+                    String[] args = new String[dialogIds.size()];
+                    for (int i = 0; i < dialogIds.size(); i++) {
+                        if (i > 0) ph.append(',');
+                        ph.append('?');
+                        args[i] = String.valueOf(dialogIds.get(i));
+                    }
                     c = db.rawQuery(
-                        "SELECT path FROM paths_by_dialog_id WHERE dialog_id = ?",
-                        new String[]{ String.valueOf(dialogId) }
+                        "SELECT DISTINCT path FROM paths_by_dialog_id WHERE dialog_id IN (" + ph + ")",
+                        args
                     );
                     while (c.moveToNext()) {
                         String p = c.getString(0);
@@ -985,14 +945,13 @@ public final class VortexGramMediaTools {
                     Toast.makeText(ctx, VortexGramLocales.t(ctx, "clear_chat_cache_empty"), Toast.LENGTH_SHORT).show();
                     return;
                 }
-                showClearCacheConfirmDialog(ctx, dbFile, dialogId, existingPaths, bytes);
+                showClearCacheConfirmDialog(ctx, dbFile, dialogIds, existingPaths, bytes);
             });
         });
-        return true;
     }
 
     private static void showClearCacheConfirmDialog(
-        Context ctx, File dbFile, long dialogId, List<String> paths, long totalBytes
+        Context ctx, File dbFile, List<Long> dialogIds, List<String> paths, long totalBytes
     ) {
         try {
             String sizeStr = formatBytesShort(totalBytes);
@@ -1011,14 +970,14 @@ public final class VortexGramMediaTools {
                 .setTitle(title)
                 .setMessage(msg)
                 .setNegativeButton(cancelText, null)
-                .setPositiveButton(okText, (d, w) -> executeClearChatCache(ctx, dbFile, dialogId, paths))
+                .setPositiveButton(okText, (d, w) -> executeClearChatCache(ctx, dbFile, dialogIds, paths))
                 .show();
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "[MediaTools] ClearChatCache dialog error: " + t.getMessage());
         }
     }
 
-    private static void executeClearChatCache(Context ctx, File dbFile, long dialogId, List<String> paths) {
+    private static void executeClearChatCache(Context ctx, File dbFile, List<Long> dialogIds, List<String> paths) {
         bgExecutor.execute(() -> {
             int deletedFiles = 0;
             long freedBytes = 0L;
@@ -1041,14 +1000,16 @@ public final class VortexGramMediaTools {
                     db = SQLiteDatabase.openDatabase(dbFile.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);
                     db.beginTransaction();
                     try {
-                        db.execSQL(
-                            "DELETE FROM paths WHERE path IN (SELECT path FROM paths_by_dialog_id WHERE dialog_id = ?)",
-                            new Object[]{ dialogId }
-                        );
-                        db.execSQL(
-                            "DELETE FROM paths_by_dialog_id WHERE dialog_id = ?",
-                            new Object[]{ dialogId }
-                        );
+                        for (long dialogId : dialogIds) {
+                            db.execSQL(
+                                "DELETE FROM paths WHERE path IN (SELECT path FROM paths_by_dialog_id WHERE dialog_id = ?)",
+                                new Object[]{ dialogId }
+                            );
+                            db.execSQL(
+                                "DELETE FROM paths_by_dialog_id WHERE dialog_id = ?",
+                                new Object[]{ dialogId }
+                            );
+                        }
                         db.setTransactionSuccessful();
                     } finally {
                         db.endTransaction();
@@ -1064,7 +1025,7 @@ public final class VortexGramMediaTools {
             final String sizeStr = formatBytesShort(freedBytes);
             VortexGramLogManager.i(
                 ctx,
-                "[MediaTools] ClearChatCache: dialogId=" + dialogId + " deleted=" + finalCount + " files (" + sizeStr + ")"
+                "[MediaTools] ClearChatCache: chats=" + dialogIds.size() + " deleted=" + finalCount + " files (" + sizeStr + ")"
             );
             mainHandler.post(() -> {
                 String done = VortexGramLocales.t(ctx, "clear_chat_cache_done")
@@ -1085,13 +1046,17 @@ public final class VortexGramMediaTools {
         return new File(filesDir, "file_to_path.db");
     }
 
-    private static int resolveDrawableId(Context ctx, String... names) {
-        if (ctx == null) return 0;
-        String pkg = ctx.getPackageName();
-        for (String name : names) {
-            int id = ctx.getResources().getIdentifier(name, "drawable", pkg);
-            if (id != 0) return id;
+    private static int resolveDrawableId(Context ctx, String name, int fallbackId) {
+        if (ctx != null && name != null) {
+            try {
+                int id = ctx.getResources().getIdentifier(name, "drawable", ctx.getPackageName());
+                if (id != 0) return id;
+                id = ctx.getResources().getIdentifier(name, "drawable", "org.telegram.messenger.web");
+                if (id != 0) return id;
+                id = ctx.getResources().getIdentifier(name, "drawable", "org.telegram.messenger");
+                if (id != 0) return id;
+            } catch (Throwable ignored) {}
         }
-        return 0;
+        return fallbackId;
     }
 }

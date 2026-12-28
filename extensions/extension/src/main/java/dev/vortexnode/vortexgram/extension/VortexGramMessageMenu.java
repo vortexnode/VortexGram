@@ -90,6 +90,7 @@ public final class VortexGramMessageMenu {
     // Must fit in signed byte (-128..127): ActionBarMenuItem lazy item stores id as byte
     public static final int OPTION_HEADER_BOOKMARKS = 125;
     public static final int OPTION_HEADER_TOGGLE_PINNED = 126;
+    public static final int OPTION_HEADER_CLEAR_CACHE = VortexGramMediaTools.OPTION_CLEAR_CHAT_CACHE;
     private static final java.util.WeakHashMap<Object, Object> sPinnedToggleSubItems = new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<Object, Boolean> sChatHasPinned = new java.util.WeakHashMap<>();
     private static volatile Method sGetDialogIdMethod;
@@ -2696,6 +2697,11 @@ public final class VortexGramMessageMenu {
                     applySubItemVisibility(subItem, knownHasPinned);
                 }
             }
+            if (dialogId != 0 && VortexGramMediaTools.isMediaEnhancerPatched() && VortexGramPrefs.isClearChatCache(ctx)) {
+                int cacheIcon = resolveDrawableId(ctx, "msg_clearcache", 0x7f08056c);
+                String cacheLabel = VortexGramLocales.t(ctx, "clear_chat_cache_menu");
+                addSub.invoke(headerItem, OPTION_HEADER_CLEAR_CACHE, cacheIcon, cacheLabel);
+            }
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "MessageMenu.header: inject error: " + t.getMessage());
         }
@@ -2850,6 +2856,20 @@ public final class VortexGramMessageMenu {
             } catch (Throwable t) {
                 Context ctx = VortexGramPrefs.getAppContext();
                 if (ctx != null) VortexGramLogManager.e(ctx, "PinnedToggle: click failed", t);
+            }
+            return true;
+        }
+        if (itemId == OPTION_HEADER_CLEAR_CACHE) {
+            try {
+                Object chatActivity = extractChatActivityFromListener(menuClickListener);
+                if (chatActivity != null) {
+                    Context ctx = resolveContext(chatActivity);
+                    long dialogId = resolveDialogId(chatActivity, null);
+                    VortexGramMediaTools.triggerClearChatCacheFromChat(chatActivity, ctx, dialogId);
+                }
+            } catch (Throwable t) {
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) VortexGramLogManager.e(ctx, "ClearChatCache: header click failed", t);
             }
             return true;
         }

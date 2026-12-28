@@ -23,7 +23,7 @@ private const val MEDIA_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/Vort
 @Suppress("unused")
 val mediaAndAudioEnhancerPatch = bytecodePatch(
     name = "Media & Audio Enhancer",
-    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Send regular videos as round video notes (long-press Send in video editor, auto-cropped up to 60s)\n• Clear specific chat cache from profile 3-dots menu with size preview\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, faster downloads & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist",
+    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Enhanced media send menu (unified long-press Send in gallery & editor: video note, uncompressed, spoiler; hides top duplicates)\n• Clear specific chat cache with size preview (in chat 3-dots menu & chat-list multi-select)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, smart faster downloads (>= 3 MB) & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -406,7 +406,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                                     i,
                                     """
                                     if-nez v$reg, :vg_fast_dl_skip
-                                    invoke-static {}, $HOOKS_CLASS->isFasterDownloads()Z
+                                    invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->shouldUseFasterDownloads(Ljava/lang/Object;)Z
                                     move-result v$reg
                                     :vg_fast_dl_skip
                                     nop
@@ -1312,11 +1312,30 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
-        // 48. Media Stage 2: Send regular video as round video note (PhotoViewer send long-press popup + VideoEditedInfo)
+        // 48. Media Stage 2: Unified Enhanced Media Send Menu (Gallery + PhotoViewer + SendMessagesHelper)
         var pvIsVideoField = ""
         var pvSendPressedName = ""
         var ioType = ""
-        var ioAddItemName = ""
+        var ioPvAddItemName = ""
+        var ioGalAddItemName = ""
+
+        var caType = ""
+        var caPhotoLayoutField = ""
+        var caSendPressedName = ""
+        var plSelectedPhotosField = ""
+        var plMenuClickName = ""
+        var plUncompItemField = ""
+        var plSpoilerItemField = ""
+        var peIsVideoField = ""
+
+        var smhType = ""
+        var smhCreateVeiName = ""
+        var smiType = ""
+        var smiPathField = ""
+        var smiVeiField = ""
+        var smiIsVideoField = ""
+        var smiSpoilerField = ""
+
         var veiType = ""
         var veiRoundField = ""
         var veiStartField = ""
@@ -1325,7 +1344,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var veiResWField = ""
         var veiResHField = ""
         var veiBitrateField = ""
-        var roundNoteStatus = "miss"
+        var veiOrigPathField = ""
 
         // 48a. Discover VideoEditedInfo class structurally (has both TLRPC$InputFile and TLRPC$InputEncryptedFile fields)
         classDefForEach { cls ->
@@ -1355,9 +1374,11 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             longFields.add(ref.name)
                         } else if (sInsns[j].opcode == Opcode.IGET && ref.type == "I") {
                             intFields.add(ref.name)
+                        } else if (sInsns[j].opcode == Opcode.IGET_OBJECT && ref.type == "Ljava/lang/String;") {
+                            veiOrigPathField = ref.name
                         }
                     }
-                    // Order before "-1_": a(start), b(end), g(rot), h(origW), i(origH), m(bitrate), k(resW), l(resH)
+                    // Order before "-1_": a(start), b(end), g(rot), h(origW), i(origH), m(bitrate), k(resW), l(resH), ..., o(origPath)
                     if (longFields.size >= 2) {
                         veiStartField = longFields[0]
                         veiEndField = longFields[1]
@@ -1371,7 +1392,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
-        // Resolve veiRoundField (t:Z) and veiEstDurField (r:J) from SendMessagesHelper where round_message:Z is populated
+        // Resolve veiRoundField (t:Z) and veiEstDurField (r:J) where DocumentAttribute.round_message is populated
         if (veiType.isNotEmpty()) {
             classDefForEach { cls ->
                 if (veiRoundField.isNotEmpty() && veiEstDurField.isNotEmpty()) return@classDefForEach
@@ -1407,7 +1428,6 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             r.name != veiStartField &&
                             r.name != veiEndField
                         ) {
-                            // Check for long-to-double + 1000.0 (0x408f400000000000L) right after
                             var hasDiv1000 = false
                             for (j in (i + 1) until minOf(insns.size, i + 8)) {
                                 if (insns[j] is WideLiteralInstruction && (insns[j] as WideLiteralInstruction).wideLiteral == 0x408f400000000000L) {
@@ -1424,8 +1444,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
-        // 48b. Discover PhotoViewer.sendPressed(ZIIZZZ)V & getCurrentVideoEditedInfo()Lvei;
-        var hookedVei = false
+        // 48b. Discover PhotoViewer.sendPressed(ZIIZZZ)V & PhotoViewer Send OnLongClickListener
         if (pvClsDef != null) {
             pvSendPressedName = pvClsDef.methods.firstOrNull { m ->
                 (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
@@ -1438,49 +1457,25 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     m.parameters[5].type == "Z" &&
                     m.returnType == "V"
             }?.name ?: ""
-
-            if (veiType.isNotEmpty()) {
-                val mPvCls = mutableClassDefBy(pvClsDef)
-                val getVeiM = mPvCls.methods.firstOrNull { m ->
-                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
-                        m.parameters.isEmpty() &&
-                        m.returnType == veiType
-                }
-                if (getVeiM != null) {
-                    val vInsns = getVeiM.implementation?.instructions?.toList().orEmpty()
-                    val retIndices = vInsns.indices.filter { vInsns[it].opcode == Opcode.RETURN_OBJECT }
-                    for (idx in retIndices.reversed()) {
-                        val reg = (vInsns[idx] as OneRegisterInstruction).registerA
-                        getVeiM.addInstructions(
-                            idx,
-                            "invoke-static/range {v$reg .. v$reg}, $MEDIA_TOOLS_CLASS->maybeConvertVideoEditedInfoToRound(Ljava/lang/Object;)V",
-                        )
-                    }
-                    if (retIndices.isNotEmpty()) hookedVei = true
-                }
-            }
         }
 
-        // 48c. Discover PhotoViewer Send button OnLongClickListener (0x7f08055a msg_calendar2 + PhotoViewer + ItemOptions)
-        var sendLongClickType: String? = null
-        var hookPopupInsertIdx = -1
-        var hookPopupPvReg = -1
-        var hookPopupOptReg = -1
+        var pvSendLongClickType: String? = null
+        var pvPopupInsertIdx = -1
+        var pvPopupPvReg = -1
+        var pvPopupOptReg = -1
 
         classDefForEach { cls ->
-            if (sendLongClickType != null) return@classDefForEach
+            if (pvSendLongClickType != null) return@classDefForEach
             if (!cls.interfaces.contains("Landroid/view/View\$OnLongClickListener;")) return@classDefForEach
             val onLong = cls.methods.firstOrNull { m ->
                 m.name == "onLongClick" && m.parameters.size == 1 && m.parameters[0].type == "Landroid/view/View;" && m.returnType == "Z"
             } ?: return@classDefForEach
             val insns = onLong.implementation?.instructions?.toList() ?: return@classDefForEach
-            // Must reference PhotoViewer and msg_calendar2 (0x7f08055a)
             val hasPv = insns.any { insn ->
                 val r = (insn as? ReferenceInstruction)?.reference
                 r is TypeReference && r.type == "Lorg/telegram/ui/PhotoViewer;"
             }
             if (!hasPv) return@classDefForEach
-            // Find add(ILjava/lang/CharSequence;Ljava/lang/Runnable;Z)V right after const 0x7f08055a
             for (i in insns.indices) {
                 val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral
                 if (lit != 0x7f08055a) continue
@@ -1492,7 +1487,6 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     ) {
                         val candidateIoType = r.definingClass
                         val candidateAddName = r.name
-                        // Find the first 0-arg ()I call on candidateIoType right after this block (getItemsCount)
                         var countCallIdx = -1
                         var optReg = -1
                         for (k in (j + 1) until minOf(insns.size, j + 40)) {
@@ -1508,7 +1502,6 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             }
                         }
                         if (countCallIdx > 0 && optReg in 0..15) {
-                            // Find PhotoViewer.isVideo:Z read in the same method before countCallIdx
                             var foundIsVideo = ""
                             var foundPvReg = -1
                             for (k in (j - 1) downTo maxOf(0, j - 300)) {
@@ -1517,7 +1510,6 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                                     rk.definingClass == "Lorg/telegram/ui/PhotoViewer;" &&
                                     rk.type == "Z"
                                 ) {
-                                    // Prefer the first boolean field checked right before ItemOptions creation (s1:Z)
                                     val candidateReg = (insns[k] as TwoRegisterInstruction).registerB
                                     if (candidateReg in 0..15) {
                                         foundIsVideo = rk.name
@@ -1526,196 +1518,438 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                                 }
                             }
                             if (foundIsVideo.isNotEmpty() && foundPvReg in 0..15) {
-                                sendLongClickType = cls.type
+                                pvSendLongClickType = cls.type
                                 ioType = candidateIoType
-                                ioAddItemName = candidateAddName
+                                ioPvAddItemName = candidateAddName
                                 pvIsVideoField = foundIsVideo
-                                hookPopupInsertIdx = countCallIdx
-                                hookPopupPvReg = foundPvReg
-                                hookPopupOptReg = optReg
+                                pvPopupInsertIdx = countCallIdx
+                                pvPopupPvReg = foundPvReg
+                                pvPopupOptReg = optReg
                                 break
                             }
                         }
                     }
                 }
-                if (sendLongClickType != null) break
+                if (pvSendLongClickType != null) break
             }
         }
 
-        var hookedPopup = false
-        if (sendLongClickType != null && hookPopupInsertIdx >= 0 && hookPopupPvReg in 0..15 && hookPopupOptReg in 0..15) {
-            mutableClassDefBy(sendLongClickType).methods.firstOrNull {
+        var hookedPvPopup = false
+        if (pvSendLongClickType != null && pvPopupInsertIdx >= 0 && pvPopupPvReg in 0..15 && pvPopupOptReg in 0..15) {
+            mutableClassDefBy(pvSendLongClickType!!).methods.firstOrNull {
                 it.name == "onLongClick" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/view/View;"
             }?.let { mOnLong ->
                 mOnLong.addInstructions(
-                    hookPopupInsertIdx,
-                    "invoke-static {v$hookPopupPvReg, v$hookPopupOptReg}, $MEDIA_TOOLS_CLASS->onPhotoViewerSendPopup(Ljava/lang/Object;Ljava/lang/Object;)V",
+                    pvPopupInsertIdx,
+                    "invoke-static {v$pvPopupPvReg, v$pvPopupOptReg}, $MEDIA_TOOLS_CLASS->onPhotoViewerSendPopup(Ljava/lang/Object;Ljava/lang/Object;)V",
                 )
-                hookedPopup = true
+                hookedPvPopup = true
             }
         }
-        roundNoteStatus = if (hookedPopup && hookedVei && pvSendPressedName.isNotEmpty() && veiRoundField.isNotEmpty()) {
-            "ok"
-        } else {
-            "part($hookedPopup/$hookedVei/${pvSendPressedName.isNotEmpty()}/${veiRoundField.isNotEmpty()})"
-        }
 
-        // 49. Media Stage 2: Clear specific chat cache from ProfileActivity 3-dots menu
-        var paOtherItemField = ""
-        var paGetDialogIdName = ""
-        var paAddSubItemName = ""
-        var chatCacheStatus = "miss"
+        // 48c. Discover Gallery Send OnLongClickListener (ChatAttachAlert + ItemOptions) & ChatAttachAlertPhotoLayout
+        var galSendLongClickType: String? = null
+        var galShowIdx = -1
+        var galCaReg = -1
+        var galOptReg = -1
 
-        val paDef = classDefByOrNull("Lorg/telegram/ui/ProfileActivity;")
-        if (paDef != null) {
-            // 49a. Unique ()J method in ProfileActivity is getDialogId()J
-            paGetDialogIdName = paDef.methods.firstOrNull { m ->
-                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
-                    m.parameters.isEmpty() &&
-                    m.returnType == "J"
-            }?.name ?: ""
+        if (ioType.isNotEmpty()) {
+            classDefForEach { cls ->
+                if (galSendLongClickType != null || cls.type == pvSendLongClickType) return@classDefForEach
+                if (!cls.interfaces.contains("Landroid/view/View\$OnLongClickListener;")) return@classDefForEach
+                val onLong = cls.methods.firstOrNull { m ->
+                    m.name == "onLongClick" && m.parameters.size == 1 && m.parameters[0].type == "Landroid/view/View;" && m.returnType == "Z"
+                } ?: return@classDefForEach
+                val insns = onLong.implementation?.instructions?.toList() ?: return@classDefForEach
 
-            // 49b. Find createActionBarMenu(Z)V (unique (Z)V with >= 10 addSubItem(IILjava/lang/String;) calls)
-            var createMenuMethodName = ""
-            var hookedMenuCreate = false
-            for (m in paDef.methods) {
-                if ((m.accessFlags and AccessFlags.STATIC.value) != 0 ||
-                    m.parameters.size != 1 ||
-                    m.parameters[0].type != "Z" ||
-                    m.returnType != "V"
-                ) continue
-                val insns = m.implementation?.instructions?.toList() ?: continue
-                var addSubCount = 0
-                var subMethodName = ""
-                var subReceiverType = ""
+                // Must read ChatAttachAlertPhotoLayout field from ChatAttachAlert instance
+                var foundCaType = ""
+                var foundPlField = ""
+                var foundCaReg = -1
                 for (insn in insns) {
-                    val r = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                    if (insn.opcode == Opcode.INVOKE_VIRTUAL &&
-                        r.parameterTypes == listOf("I", "I", "Ljava/lang/String;") &&
-                        r.returnType.startsWith("L")
+                    val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (insn.opcode == Opcode.IGET_OBJECT &&
+                        fr.type == "Lorg/telegram/ui/Components/ChatAttachAlertPhotoLayout;"
                     ) {
-                        addSubCount++
-                        if (subMethodName.isEmpty()) {
-                            subMethodName = r.name
-                            subReceiverType = r.definingClass
-                        }
-                    }
-                }
-                if (addSubCount >= 10 && subMethodName.isNotEmpty()) {
-                    createMenuMethodName = m.name
-                    paAddSubItemName = subMethodName
-                    // Find the ProfileActivity field (otherItem) whose value is passed as receiver to addSubItem
-                    for (i in insns.indices) {
-                        val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                        if (insnIsAddSub(insns[i], subMethodName)) {
-                            val recvReg = (insns[i] as? FiveRegisterInstruction)?.registerC ?: -1
-                            for (j in (i - 1) downTo maxOf(0, i - 12)) {
-                                val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
-                                if (insns[j].opcode == Opcode.IGET_OBJECT &&
-                                    fr.definingClass == "Lorg/telegram/ui/ProfileActivity;" &&
-                                    (insns[j] as TwoRegisterInstruction).registerA == recvReg
-                                ) {
-                                    paOtherItemField = fr.name
-                                    break
-                                }
-                            }
-                            if (paOtherItemField.isNotEmpty()) break
-                        }
-                    }
-                    break
-                }
-            }
-
-            if (createMenuMethodName.isNotEmpty() && paOtherItemField.isNotEmpty()) {
-                val mPa = mutableClassDefBy(paDef)
-                mPa.methods.firstOrNull {
-                    it.name == createMenuMethodName && it.parameters.size == 1 && it.parameters[0].type == "Z" && it.returnType == "V"
-                }?.let { mCreateMenu ->
-                    val insns = mCreateMenu.implementation?.instructions?.toList().orEmpty()
-                    val rets = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
-                    for (idx in rets.reversed()) {
-                        mCreateMenu.addInstructions(
-                            idx,
-                            "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onProfileMenuCreated(Ljava/lang/Object;)V",
-                        )
-                    }
-                    if (rets.isNotEmpty()) hookedMenuCreate = true
-                }
-            }
-
-            // 49c. Discover ProfileActivity's ActionBarMenuOnItemClick subclass passed to setActionBarMenuOnItemClick
-            var paMenuClickType = ""
-            var paMenuClickProfileField = ""
-            var paMenuClickCtxField = ""
-            var paMenuClickMethodName = ""
-            val createViewM = paDef.methods.firstOrNull { m ->
-                m.name == "createView" && m.parameters.size == 1 && m.parameters[0].type == "Landroid/content/Context;"
-            }
-            val cvInsns = createViewM?.implementation?.instructions?.toList().orEmpty()
-            for (i in cvInsns.indices) {
-                val r = (cvInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                if (r.name == "setActionBarMenuOnItemClick" && r.parameterTypes.size == 1) {
-                    // Walk backward a few instructions for NEW_INSTANCE of the listener
-                    for (j in (i - 1) downTo maxOf(0, i - 10)) {
-                        val tr = (cvInsns[j] as? ReferenceInstruction)?.reference as? TypeReference
-                        if (cvInsns[j].opcode == Opcode.NEW_INSTANCE && tr != null) {
-                            paMenuClickType = tr.type
+                        val reg = (insn as TwoRegisterInstruction).registerB
+                        if (reg in 0..15) {
+                            foundCaType = fr.definingClass
+                            foundPlField = fr.name
+                            foundCaReg = reg
                             break
                         }
                     }
-                    if (paMenuClickType.isNotEmpty()) break
+                }
+                if (foundCaType.isEmpty()) return@classDefForEach
+
+                // Find 0x7f08055a (msg_calendar2) -> ioType.add(I, CharSequence, Runnable, Z)V
+                var foundAddName = ""
+                var lastAddIdx = -1
+                for (i in insns.indices) {
+                    val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral
+                    if (lit == 0x7f08055a) {
+                        for (j in (i + 1) until minOf(insns.size, i + 10)) {
+                            val r = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (insns[j].opcode == Opcode.INVOKE_VIRTUAL &&
+                                r.definingClass == ioType &&
+                                r.parameterTypes == listOf("I", "Ljava/lang/CharSequence;", "Ljava/lang/Runnable;", "Z") &&
+                                r.returnType == "V"
+                            ) {
+                                foundAddName = r.name
+                                break
+                            }
+                        }
+                    }
+                    if (foundAddName.isNotEmpty()) {
+                        val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (insns[i].opcode == Opcode.INVOKE_VIRTUAL &&
+                            r != null &&
+                            r.definingClass == ioType &&
+                            r.name == foundAddName &&
+                            r.parameterTypes == listOf("I", "Ljava/lang/CharSequence;", "Ljava/lang/Runnable;", "Z")
+                        ) {
+                            lastAddIdx = i
+                        }
+                    }
+                }
+                if (foundAddName.isEmpty() || lastAddIdx < 0) return@classDefForEach
+
+                // Find first ()V call on ioType after lastAddIdx (ItemOptions.show())
+                for (k in (lastAddIdx + 1) until minOf(insns.size, lastAddIdx + 80)) {
+                    val rk = (insns[k] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (insns[k].opcode == Opcode.INVOKE_VIRTUAL &&
+                        rk.definingClass == ioType &&
+                        rk.parameterTypes.isEmpty() &&
+                        rk.returnType == "V"
+                    ) {
+                        val optReg = (insns[k] as FiveRegisterInstruction).registerC
+                        if (optReg in 0..15) {
+                            galSendLongClickType = cls.type
+                            caType = foundCaType
+                            caPhotoLayoutField = foundPlField
+                            ioGalAddItemName = foundAddName
+                            galShowIdx = k
+                            galCaReg = foundCaReg
+                            galOptReg = optReg
+                            break
+                        }
+                    }
                 }
             }
+        }
 
-            var hookedMenuClick = false
-            if (paMenuClickType.isNotEmpty()) {
-                val clickDef = classDefByOrNull(paMenuClickType)
-                if (clickDef != null) {
-                    paMenuClickProfileField = clickDef.fields.firstOrNull { it.type == "Lorg/telegram/ui/ProfileActivity;" }?.name ?: ""
-                    paMenuClickCtxField = clickDef.fields.firstOrNull { it.type == "Landroid/content/Context;" }?.name ?: ""
-                    paMenuClickMethodName = clickDef.methods.firstOrNull { m ->
-                        (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
-                            m.parameters.size == 1 &&
-                            m.parameters[0].type == "I" &&
-                            m.returnType == "V"
-                    }?.name ?: ""
+        var hookedGalPopup = false
+        if (galSendLongClickType != null && galShowIdx >= 0 && galCaReg in 0..15 && galOptReg in 0..15) {
+            mutableClassDefBy(galSendLongClickType!!).methods.firstOrNull {
+                it.name == "onLongClick" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/view/View;"
+            }?.let { mOnLong ->
+                mOnLong.addInstructions(
+                    galShowIdx,
+                    "invoke-static {v$galCaReg, v$galOptReg}, $MEDIA_TOOLS_CLASS->onGallerySendPopup(Ljava/lang/Object;Ljava/lang/Object;)V",
+                )
+                hookedGalPopup = true
+            }
+        }
 
-                    if (paMenuClickProfileField.isNotEmpty() && paMenuClickCtxField.isNotEmpty() && paMenuClickMethodName.isNotEmpty()) {
-                        mutableClassDefBy(clickDef).methods.firstOrNull {
-                            it.name == paMenuClickMethodName && it.parameters.size == 1 && it.parameters[0].type == "I" && it.returnType == "V"
-                        }?.let { mClick ->
-                            mClick.addInstructions(
-                                0,
-                                """
-                                move-object/from16 v0, p0
-                                iget-object v1, v0, $paMenuClickType->$paMenuClickProfileField:Lorg/telegram/ui/ProfileActivity;
-                                iget-object v2, v0, $paMenuClickType->$paMenuClickCtxField:Landroid/content/Context;
-                                move/from16 v3, p1
-                                invoke-static {v1, v2, v3}, $MEDIA_TOOLS_CLASS->onProfileMenuClick(Ljava/lang/Object;Landroid/content/Context;I)Z
-                                move-result v0
-                                if-eqz v0, :vg_pa_cache_orig
-                                return-void
-                                :vg_pa_cache_orig
-                                nop
-                                """.trimIndent(),
-                            )
-                            hookedMenuClick = true
+        // ChatAttachAlert.sendPressed()V (unique ()V calling performHapticFeedback)
+        if (caType.isNotEmpty()) {
+            val caDef = classDefByOrNull(caType)
+            if (caDef != null) {
+                caSendPressedName = caDef.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.isEmpty() &&
+                        m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            r != null && r.definingClass == "Landroid/view/View;" && r.name == "performHapticFeedback"
+                        } == true
+                }?.name ?: ""
+            }
+        }
+
+        // ChatAttachAlertPhotoLayout fields & methods (selectedPhotos, uncompItem, spoilerItem, onMenuItemClick, updateMenu)
+        var hookedGalMenu = false
+        val plDef = classDefByOrNull("Lorg/telegram/ui/Components/ChatAttachAlertPhotoLayout;")
+        if (plDef != null) {
+            plSelectedPhotosField = plDef.fields.firstOrNull { f ->
+                (f.accessFlags and AccessFlags.STATIC.value) != 0 && f.type == "Ljava/util/HashMap;"
+            }?.name ?: ""
+
+            for (m in plDef.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                for (i in insns.indices) {
+                    val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral ?: continue
+                    if (lit == 0x7f080591 && plUncompItemField.isEmpty()) {
+                        for (j in (i + 1) until minOf(insns.size, i + 12)) {
+                            val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (insns[j].opcode == Opcode.IPUT_OBJECT && fr.definingClass == plDef.type) {
+                                plUncompItemField = fr.name
+                                break
+                            }
+                        }
+                    } else if (lit == 0x7f080685 && plSpoilerItemField.isEmpty()) {
+                        for (j in (i + 1) until minOf(insns.size, i + 12)) {
+                            val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (insns[j].opcode == Opcode.IPUT_OBJECT && fr.definingClass == plDef.type) {
+                                plSpoilerItemField = fr.name
+                                break
+                            }
                         }
                     }
                 }
             }
 
-            chatCacheStatus = if (hookedMenuCreate && hookedMenuClick && paGetDialogIdName.isNotEmpty()) {
-                "ok"
-            } else {
-                "part($hookedMenuCreate/$hookedMenuClick/${paGetDialogIdName.isNotEmpty()})"
+            var plUpdateMenuName = ""
+            for (m in plDef.methods) {
+                if ((m.accessFlags and AccessFlags.STATIC.value) != 0 ||
+                    m.parameters.size != 1 ||
+                    m.parameters[0].type != "I" ||
+                    m.returnType != "V"
+                ) continue
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                var refsSel = false
+                var refsUncomp = false
+                var refsSpoiler = false
+                for (insn in insns) {
+                    val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (fr.definingClass != plDef.type) continue
+                    if (plSelectedPhotosField.isNotEmpty() && fr.name == plSelectedPhotosField) refsSel = true
+                    if (plUncompItemField.isNotEmpty() && fr.name == plUncompItemField) refsUncomp = true
+                    if (plSpoilerItemField.isNotEmpty() && fr.name == plSpoilerItemField) refsSpoiler = true
+                }
+                if (refsSel && plMenuClickName.isEmpty()) {
+                    plMenuClickName = m.name
+                }
+                if (refsUncomp && refsSpoiler && plUpdateMenuName.isEmpty()) {
+                    plUpdateMenuName = m.name
+                }
+            }
+
+            if (plUpdateMenuName.isNotEmpty()) {
+                val mPl = mutableClassDefBy(plDef)
+                mPl.methods.firstOrNull {
+                    it.name == plUpdateMenuName && it.parameters.size == 1 && it.parameters[0].type == "I" && it.returnType == "V"
+                }?.let { mUpd ->
+                    val insns = mUpd.implementation?.instructions?.toList().orEmpty()
+                    val rets = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
+                    for (idx in rets.reversed()) {
+                        mUpd.addInstructions(
+                            idx,
+                            "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onGalleryMenuUpdated(Ljava/lang/Object;)V",
+                        )
+                    }
+                    if (rets.isNotEmpty()) hookedGalMenu = true
+                }
+            }
+        }
+
+        // PhotoEntry.isVideo:Z (MediaController$PhotoEntry extends MediaEditState; ctor (IIIIIIJJLjava/lang/String;Z)V sets superclass boolean)
+        classDefForEach { cls ->
+            if (peIsVideoField.isNotEmpty()) return@classDefForEach
+            val ctor = cls.methods.firstOrNull { m ->
+                m.name == "<init>" &&
+                    m.parameters.size == 10 &&
+                    m.parameters[8].type == "Ljava/lang/String;" &&
+                    m.parameters[9].type == "Z"
+            } ?: return@classDefForEach
+            val insns = ctor.implementation?.instructions?.toList() ?: return@classDefForEach
+            for (insn in insns) {
+                val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                if (insn.opcode == Opcode.IPUT_BOOLEAN && fr.definingClass == cls.superclass && fr.type == "Z") {
+                    peIsVideoField = fr.name
+                    break
+                }
+            }
+        }
+
+        // 48d. Discover SendMessagesHelper.prepareSendingMedia(ArrayList, ...) & SendingMediaInfo fields
+        var smhPrepareName = ""
+        var hookedPrepareMedia = false
+        if (veiType.isNotEmpty()) {
+            classDefForEach { cls ->
+                if (smhType.isNotEmpty()) return@classDefForEach
+                val createVeiM = cls.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) != 0 &&
+                        m.parameters.size == 2 &&
+                        m.parameters[0].type == "J" &&
+                        m.parameters[1].type == "Ljava/lang/String;" &&
+                        m.returnType == veiType
+                } ?: return@classDefForEach
+
+                val prepM = cls.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) != 0 &&
+                        m.parameters.size >= 10 &&
+                        m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                        m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            r != null && r.definingClass == cls.type && r.name == createVeiM.name && r.returnType == veiType
+                        } == true
+                } ?: return@classDefForEach
+
+                smhType = cls.type
+                smhCreateVeiName = createVeiM.name
+                smhPrepareName = prepM.name
+
+                val pInsns = prepM.implementation?.instructions?.toList().orEmpty()
+                // Find SendingMediaInfo class, path field, vei field right before createVei call
+                for (i in pInsns.indices) {
+                    val r = (pInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (pInsns[i].opcode == Opcode.INVOKE_STATIC &&
+                        r.definingClass == cls.type &&
+                        r.name == createVeiM.name &&
+                        r.returnType == veiType
+                    ) {
+                        for (j in (i - 1) downTo maxOf(0, i - 10)) {
+                            val fr = (pInsns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (pInsns[j].opcode == Opcode.IGET_OBJECT && fr.type == "Ljava/lang/String;" && smiPathField.isEmpty()) {
+                                smiType = fr.definingClass
+                                smiPathField = fr.name
+                            }
+                            if (pInsns[j].opcode == Opcode.IGET_OBJECT && fr.type == veiType && smiVeiField.isEmpty()) {
+                                if (smiType.isEmpty()) smiType = fr.definingClass
+                                smiVeiField = fr.name
+                            }
+                        }
+                        if (smiType.isNotEmpty() && smiPathField.isNotEmpty()) break
+                    }
+                }
+
+                // Fallback for smiVeiField from smiType fields
+                if (smiType.isNotEmpty() && smiVeiField.isEmpty()) {
+                    smiVeiField = classDefByOrNull(smiType)?.fields?.firstOrNull { it.type == veiType }?.name ?: ""
+                }
+
+                // Find smiIsVideoField: first IPUT_BOOLEAN on smiType right after IPUT_OBJECT smiVeiField
+                if (smiType.isNotEmpty() && smiVeiField.isNotEmpty()) {
+                    for (i in pInsns.indices) {
+                        val fr = (pInsns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (pInsns[i].opcode == Opcode.IPUT_OBJECT &&
+                            fr.definingClass == smiType &&
+                            fr.name == smiVeiField
+                        ) {
+                            for (j in (i + 1) until minOf(pInsns.size, i + 6)) {
+                                val fr2 = (pInsns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                if (pInsns[j].opcode == Opcode.IPUT_BOOLEAN && fr2.definingClass == smiType && fr2.type == "Z") {
+                                    smiIsVideoField = fr2.name
+                                    break
+                                }
+                            }
+                            if (smiIsVideoField.isNotEmpty()) break
+                        }
+                    }
+                }
+
+                // Find smiSpoilerField: boolean field of smiType read as the sole smi boolean inside Runnable workers instantiated by prepM
+                if (smiType.isNotEmpty()) {
+                    val instantiated = pInsns.mapNotNull { insn ->
+                        if (insn.opcode == Opcode.NEW_INSTANCE) {
+                            ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type
+                        } else null
+                    }.distinct()
+                    for (workerType in instantiated) {
+                        val wDef = classDefByOrNull(workerType) ?: continue
+                        if (!wDef.interfaces.contains("Ljava/lang/Runnable;")) continue
+                        val boolFields = mutableSetOf<String>()
+                        for (wm in wDef.methods) {
+                            val wInsns = wm.implementation?.instructions ?: continue
+                            for (wi in wInsns) {
+                                val fr = (wi as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                if (wi.opcode == Opcode.IGET_BOOLEAN && fr.definingClass == smiType && fr.type == "Z") {
+                                    boolFields.add(fr.name)
+                                }
+                            }
+                        }
+                        if (boolFields.size == 1 && boolFields.first() != smiIsVideoField) {
+                            smiSpoilerField = boolFields.first()
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        if (smhType.isNotEmpty() && smhPrepareName.isNotEmpty()) {
+            mutableClassDefBy(smhType).methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) != 0 &&
+                    m.name == smhPrepareName &&
+                    m.parameters.isNotEmpty() &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.returnType == "V"
+            }?.let { mPrep ->
+                mPrep.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onPrepareSendingMedia(Ljava/util/ArrayList;)V",
+                )
+                hookedPrepareMedia = true
+            }
+        }
+
+        val sendMenuStatus = if (hookedPvPopup && hookedGalPopup && hookedGalMenu && hookedPrepareMedia && veiRoundField.isNotEmpty() && smiSpoilerField.isNotEmpty()) {
+            "ok"
+        } else {
+            "part($hookedPvPopup/$hookedGalPopup/$hookedGalMenu/$hookedPrepareMedia/${veiRoundField.isNotEmpty()}/${smiSpoilerField.isNotEmpty()})"
+        }
+
+        // 49. Media Stage 2: Clear Chat Cache in DialogsActivity multi-select (actionId == 103)
+        // (ChatActivity 3-dots header menu is handled directly in VortexGramMessageMenu.onCreateChatHeaderMenu)
+        var chatCacheStatus = "miss"
+        var dialogsActType = ""
+        var dialogsActMethodName = ""
+        classDefForEach { cls ->
+            if (dialogsActType.isNotEmpty()) return@classDefForEach
+            val targetM = cls.methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                    m.parameters.size == 5 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[1].type == "I" &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "Z" &&
+                    m.parameters[4].type == "Ljava/util/HashSet;" &&
+                    m.returnType == "V"
+            } ?: return@classDefForEach
+            val hasClearIcon = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x7f080569
+                } == true
+            }
+            if (hasClearIcon) {
+                dialogsActType = cls.type
+                dialogsActMethodName = targetM.name
+            }
+        }
+        if (dialogsActType.isNotEmpty() && dialogsActMethodName.isNotEmpty()) {
+            mutableClassDefBy(dialogsActType).methods.firstOrNull { m ->
+                m.name == dialogsActMethodName &&
+                    m.parameters.size == 5 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[1].type == "I" &&
+                    m.returnType == "V"
+            }?.let { mAct ->
+                mAct.addInstructions(
+                    0,
+                    """
+                    move-object/from16 v0, p0
+                    move-object/from16 v1, p1
+                    move/from16 v2, p2
+                    invoke-static {v0, v1, v2}, $MEDIA_TOOLS_CLASS->onDialogsSelectedAction(Ljava/lang/Object;Ljava/util/ArrayList;I)Z
+                    move-result v0
+                    if-eqz v0, :vg_dlg_cache_orig
+                    return-void
+                    :vg_dlg_cache_orig
+                    nop
+                    """.trimIndent(),
+                )
+                chatCacheStatus = "ok"
             }
         }
 
         val flJavaClass = (fileLoadOpType ?: "").removePrefix("L").removeSuffix(";").replace('/', '.')
         val ioJavaClass = ioType.removePrefix("L").removeSuffix(";").replace('/', '.')
+        val caJavaClass = caType.removePrefix("L").removeSuffix(";").replace('/', '.')
+        val smhJavaClass = smhType.removePrefix("L").removeSuffix(";").replace('/', '.')
         val veiJavaClass = veiType.removePrefix("L").removeSuffix(";").replace('/', '.')
-        val stage2Status = "dlDiag=$dlDiagStatus,round=$roundNoteStatus,chatCache=$chatCacheStatus"
+        val stage2Status = "dlDiag=$dlDiagStatus,sendMenu=$sendMenuStatus,chatCache=$chatCacheStatus"
         val packedStage2Bridge = listOf(
             stage2Status,
             flJavaClass,
@@ -1726,7 +1960,22 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             pvIsVideoField,
             pvSendPressedName,
             ioJavaClass,
-            ioAddItemName,
+            ioPvAddItemName,
+            ioGalAddItemName,
+            caJavaClass,
+            caPhotoLayoutField,
+            caSendPressedName,
+            plSelectedPhotosField,
+            plMenuClickName,
+            plUncompItemField,
+            plSpoilerItemField,
+            peIsVideoField,
+            smhJavaClass,
+            smhCreateVeiName,
+            smiPathField,
+            smiVeiField,
+            smiIsVideoField,
+            smiSpoilerField,
             veiJavaClass,
             veiRoundField,
             veiStartField,
@@ -1735,9 +1984,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             veiResWField,
             veiResHField,
             veiBitrateField,
-            paOtherItemField,
-            paGetDialogIdName,
-            paAddSubItemName,
+            veiOrigPathField,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
@@ -1750,10 +1997,4 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             """.trimIndent(),
         )
     }
-}
-
-private fun insnIsAddSub(insn: com.android.tools.smali.dexlib2.iface.instruction.Instruction, name: String): Boolean {
-    if (insn.opcode != Opcode.INVOKE_VIRTUAL) return false
-    val r = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return false
-    return r.name == name && r.parameterTypes == listOf("I", "I", "Ljava/lang/String;")
 }

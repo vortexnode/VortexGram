@@ -113,8 +113,8 @@ public final class VortexGramPrefs {
     public static final String KEY_AUTOPAUSE_ROUND_LOCK = "vg_autopause_round_lock";
     public static final String KEY_AUTOPAUSE_VOICE_BG = "vg_autopause_voice_bg";
     public static final String KEY_AUTOPAUSE_VOICE_LOCK = "vg_autopause_voice_lock";
-    public static final String KEY_SEND_VIDEO_AS_ROUND = "vg_send_video_as_round";
-    public static final String KEY_CLEAR_CHAT_CACHE_PROFILE = "vg_clear_chat_cache_profile";
+    public static final String KEY_ENHANCED_MEDIA_SEND_MENU = "vg_enhanced_media_send_menu";
+    public static final String KEY_CLEAR_CHAT_CACHE = "vg_clear_chat_cache";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -1250,23 +1250,23 @@ public final class VortexGramPrefs {
         if (p != null) p.edit().putBoolean(KEY_AUTOPAUSE_VOICE_LOCK, enabled).apply();
     }
 
-    public static boolean isSendVideoAsRound(Context ctx) {
+    public static boolean isEnhancedMediaSendMenu(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return p != null && p.getBoolean(KEY_SEND_VIDEO_AS_ROUND, false);
+        return p != null && p.getBoolean(KEY_ENHANCED_MEDIA_SEND_MENU, false);
     }
 
-    public static void setSendVideoAsRound(Context ctx, boolean enabled) {
+    public static void setEnhancedMediaSendMenu(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putBoolean(KEY_SEND_VIDEO_AS_ROUND, enabled).apply();
+        if (p != null) p.edit().putBoolean(KEY_ENHANCED_MEDIA_SEND_MENU, enabled).apply();
     }
 
-    public static boolean isClearChatCacheProfile(Context ctx) {
+    public static boolean isClearChatCache(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return p != null && p.getBoolean(KEY_CLEAR_CHAT_CACHE_PROFILE, false);
+        return p != null && p.getBoolean(KEY_CLEAR_CHAT_CACHE, false);
     }
 
-    public static void setClearChatCacheProfile(Context ctx, boolean enabled) {
+    public static void setClearChatCache(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putBoolean(KEY_CLEAR_CHAT_CACHE_PROFILE, enabled).apply();
+        if (p != null) p.edit().putBoolean(KEY_CLEAR_CHAT_CACHE, enabled).apply();
     }
 }
