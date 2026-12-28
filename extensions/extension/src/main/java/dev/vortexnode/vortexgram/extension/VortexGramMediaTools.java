@@ -83,6 +83,7 @@ public final class VortexGramMediaTools {
     private static volatile String caClassName = "";
     private static volatile String caPhotoLayoutFieldName = "";
     private static volatile String caSendPressedName = "";
+    private static volatile String caSendPopupFieldName = "";
     private static volatile String plSelectedPhotosFieldName = "";
     private static volatile String plMenuClickName = "";
     private static volatile String plUncompItemFieldName = "";
@@ -140,6 +141,7 @@ public final class VortexGramMediaTools {
 
     private static Field fCaPhotoLayout;
     private static Method mCaSendPressed;
+    private static Field fCaSendPopup;
     private static Field fPlSelectedPhotos;
     private static Method mPlMenuClick;
     private static Field fPlUncompItem;
@@ -274,6 +276,7 @@ public final class VortexGramMediaTools {
         if (p.length >= 34) veiOrigPathFieldName = p[33];
         if (p.length >= 35) veiMutedFieldName = p[34];
         if (p.length >= 36) ioDismissName = p[35];
+        if (p.length >= 37) caSendPopupFieldName = p[36];
         stage2ReflectionInit = false;
     }
 
@@ -418,6 +421,7 @@ public final class VortexGramMediaTools {
                     if (!caClassName.isEmpty()) {
                         Class<?> caCls = Class.forName(caClassName, false, loader);
                         if (!caPhotoLayoutFieldName.isEmpty()) fCaPhotoLayout = findFieldInHierarchy(caCls, caPhotoLayoutFieldName);
+                        if (!caSendPopupFieldName.isEmpty()) fCaSendPopup = findFieldInHierarchy(caCls, caSendPopupFieldName);
                         if (!caSendPressedName.isEmpty()) {
                             mCaSendPressed = caCls.getDeclaredMethod(caSendPressedName);
                             mCaSendPressed.setAccessible(true);
@@ -903,7 +907,7 @@ public final class VortexGramMediaTools {
                 int roundIcon = resolveDrawableId(ctx, "input_video", 0x7f080321);
                 String roundLabel = VortexGramLocales.t(ctx, "send_video_as_round_action");
                 Runnable roundAction = () -> {
-                    dismissItemOptions(itemOptions);
+                    dismissGallerySendPopup(chatAttachAlert, itemOptions);
                     forceNextMediaSpoiler = false;
                     forceNextVideoAsRound = true;
                     forceNextVideoAsRoundTs = SystemClock.uptimeMillis();
@@ -921,7 +925,7 @@ public final class VortexGramMediaTools {
                 int fileIcon = resolveDrawableId(ctx, "msg_filehq", 0x7f080591);
                 String fileLabel = VortexGramLocales.t(ctx, "send_without_compression_action");
                 Runnable fileAction = () -> {
-                    dismissItemOptions(itemOptions);
+                    dismissGallerySendPopup(chatAttachAlert, itemOptions);
                     forceNextVideoAsRound = false;
                     forceNextMediaSpoiler = false;
                     try {
@@ -937,7 +941,7 @@ public final class VortexGramMediaTools {
             int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f080685);
             String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
             Runnable spoilerAction = () -> {
-                dismissItemOptions(itemOptions);
+                dismissGallerySendPopup(chatAttachAlert, itemOptions);
                 forceNextVideoAsRound = false;
                 forceNextMediaSpoiler = true;
                 forceNextMediaSpoilerTs = SystemClock.uptimeMillis();
@@ -1113,6 +1117,18 @@ public final class VortexGramMediaTools {
         } catch (Throwable ignored) {}
     }
 
+    private static void dismissGallerySendPopup(Object chatAttachAlert, Object itemOptions) {
+        dismissItemOptions(itemOptions);
+        if (chatAttachAlert == null || fCaSendPopup == null) return;
+        try {
+            Object popup = fCaSendPopup.get(chatAttachAlert);
+            if (popup instanceof android.app.Dialog) {
+                ((android.app.Dialog) popup).dismiss();
+            }
+            fCaSendPopup.set(chatAttachAlert, null);
+        } catch (Throwable ignored) {}
+    }
+
     private static boolean isVideoPath(String path) {
         if (path == null || path.isEmpty()) return false;
         String lower = path.toLowerCase(Locale.US);
@@ -1158,6 +1174,21 @@ public final class VortexGramMediaTools {
     }
 
     private static volatile Field fDocAttrRoundMsg = null;
+
+    public static Object[] filterSentFileCacheForRound(Object[] cached, Object vei) {
+        if (cached == null || vei == null) return cached;
+        try {
+            ensureStage2Reflection(vei.getClass().getClassLoader());
+            if (fVeiRound != null && fVeiRound.getBoolean(vei)) {
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) {
+                    VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: bypassed sent-file cache");
+                }
+                return null;
+            }
+        } catch (Throwable ignored) {}
+        return cached;
+    }
 
     public static void applyRoundVideoAttribute(Object docAttr, Object vei) {
         if (docAttr == null || vei == null) return;

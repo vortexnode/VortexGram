@@ -2752,9 +2752,16 @@ public final class VortexGramHooks {
     private static String vqOriginalFieldName;
     private static String vqWidthFieldName;
     private static String vqHeightFieldName;
+    private static String vqUrisFieldName;
     private static Field vqOriginalField;
     private static Field vqWidthField;
     private static Field vqHeightField;
+    private static Field vqUrisField;
+    private static Field vuDocField;
+    private static Field vuM3u8DocField;
+    private static Field docAttrsField;
+    private static Field attrStreamingField;
+    private static boolean vuFieldsScanned = false;
 
     public static void registerVideoQualityBridge(String packed) {
         if (packed == null || packed.isEmpty()) return;
@@ -2763,6 +2770,9 @@ public final class VortexGramHooks {
             vqOriginalFieldName = nonEmpty(parts[0]);
             vqWidthFieldName = nonEmpty(parts[1]);
             vqHeightFieldName = nonEmpty(parts[2]);
+        }
+        if (parts.length >= 4) {
+            vqUrisFieldName = nonEmpty(parts[3]);
         }
     }
 
@@ -2790,7 +2800,20 @@ public final class VortexGramHooks {
                 vqHeightField = qCls.getDeclaredField(vqHeightFieldName);
                 vqHeightField.setAccessible(true);
             }
+            if (vqUrisFieldName != null && vqUrisField == null) {
+                vqUrisField = qCls.getDeclaredField(vqUrisFieldName);
+                vqUrisField.setAccessible(true);
+            }
         } catch (Throwable ignored) {}
+        if (vqUrisField == null) {
+            for (Field f : qCls.getDeclaredFields()) {
+                if (java.util.ArrayList.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    vqUrisField = f;
+                    break;
+                }
+            }
+        }
         if (vqWidthField == null || vqHeightField == null) {
             Field[] ints = new Field[2];
             int idx = 0;
@@ -2808,6 +2831,59 @@ public final class VortexGramHooks {
                 vqHeightField = ints[1];
             }
         }
+    }
+
+    private static boolean isQualityStreamable(Object q, boolean orig) {
+        if (!orig) return true;
+        if (q == null || vqUrisField == null) return false;
+        try {
+            Object listObj = vqUrisField.get(q);
+            if (!(listObj instanceof java.util.List)) return false;
+            java.util.List<?> uris = (java.util.List<?>) listObj;
+            for (Object u : uris) {
+                if (u == null) continue;
+                if (!vuFieldsScanned) {
+                    vuFieldsScanned = true;
+                    Field firstDoc = null;
+                    Field secondDoc = null;
+                    for (Field f : u.getClass().getDeclaredFields()) {
+                        if ("org.telegram.tgnet.TLRPC$Document".equals(f.getType().getName())) {
+                            f.setAccessible(true);
+                            if (firstDoc == null) firstDoc = f;
+                            else if (secondDoc == null) secondDoc = f;
+                        }
+                    }
+                    vuDocField = firstDoc;
+                    vuM3u8DocField = secondDoc;
+                }
+                if (vuM3u8DocField != null && vuM3u8DocField.get(u) != null) return true;
+                if (vuDocField != null) {
+                    Object doc = vuDocField.get(u);
+                    if (doc != null) {
+                        if (docAttrsField == null) {
+                            docAttrsField = doc.getClass().getField("attributes");
+                            docAttrsField.setAccessible(true);
+                        }
+                        Object attrsObj = docAttrsField.get(doc);
+                        if (attrsObj instanceof java.util.List) {
+                            for (Object attr : (java.util.List<?>) attrsObj) {
+                                if (attr == null) continue;
+                                if (attrStreamingField == null) {
+                                    try {
+                                        attrStreamingField = attr.getClass().getField("supports_streaming");
+                                        attrStreamingField.setAccessible(true);
+                                    } catch (Throwable ignored) {}
+                                }
+                                if (attrStreamingField != null && attrStreamingField.getBoolean(attr)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     public static Object resolveDefaultVideoQuality(ArrayList<?> qualities, Object currentSelected) {
@@ -2834,14 +2910,18 @@ public final class VortexGramHooks {
                 }
             }
 
-            Object bestObj = null;
-            int bestStd = -1;
-            long bestArea = -1L;
-            boolean bestOrig = false;
+            Object bestStreamObj = null;
+            int bestStreamStd = -1;
+            long bestStreamArea = -1L;
+
+            Object bestAnyObj = null;
+            int bestAnyStd = -1;
+            long bestAnyArea = -1L;
+            boolean bestAnyOrig = false;
 
             Object exactObj = null;
             long exactArea = -1L;
-            boolean exactOrig = false;
+            boolean exactStream = false;
 
             Object lowerObj = null;
             int lowerStd = -1;
@@ -2856,22 +2936,28 @@ public final class VortexGramHooks {
                 int w = vqWidthField.getInt(q);
                 int h = vqHeightField.getInt(q);
                 boolean orig = vqOriginalField != null && vqOriginalField.getBoolean(q);
+                boolean streamable = isQualityStreamable(q, orig);
                 int std = standardizeVideoHeight(w, h);
                 long area = (long) w * (long) h;
 
                 if (wantBest) {
-                    if (std > bestStd || (std == bestStd && (area > bestArea || (area == bestArea && orig && !bestOrig)))) {
-                        bestObj = q;
-                        bestStd = std;
-                        bestArea = area;
-                        bestOrig = orig;
+                    if (streamable && (std > bestStreamStd || (std == bestStreamStd && area > bestStreamArea))) {
+                        bestStreamObj = q;
+                        bestStreamStd = std;
+                        bestStreamArea = area;
+                    }
+                    if (std > bestAnyStd || (std == bestAnyStd && (area > bestAnyArea || (area == bestAnyArea && orig && !bestAnyOrig)))) {
+                        bestAnyObj = q;
+                        bestAnyStd = std;
+                        bestAnyArea = area;
+                        bestAnyOrig = orig;
                     }
                 } else {
                     if (std == targetRes) {
-                        if (exactObj == null || (orig && !exactOrig) || (orig == exactOrig && area > exactArea)) {
+                        if (exactObj == null || (streamable && !exactStream) || (streamable == exactStream && area > exactArea)) {
                             exactObj = q;
                             exactArea = area;
-                            exactOrig = orig;
+                            exactStream = streamable;
                         }
                     } else if (std < targetRes) {
                         if (std > lowerStd || (std == lowerStd && area > lowerArea)) {
@@ -2889,6 +2975,7 @@ public final class VortexGramHooks {
                 }
             }
 
+            Object bestObj = bestStreamObj != null ? bestStreamObj : bestAnyObj;
             Object chosen = wantBest ? bestObj : (exactObj != null ? exactObj : (lowerObj != null ? lowerObj : aboveObj));
             if (chosen != null) {
                 int cw = vqWidthField.getInt(chosen);

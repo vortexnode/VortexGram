@@ -649,7 +649,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             val qInts = qDef?.fields?.filter { it.type == "I" }?.map { it.name } ?: emptyList()
             val qW = qInts.getOrNull(0) ?: ""
             val qH = qInts.getOrNull(1) ?: ""
-            val packedVq = "$qOrig|$qW|$qH"
+            val qUris = qDef?.fields?.firstOrNull { it.type == "Ljava/util/ArrayList;" }?.name ?: ""
+            val packedVq = "$qOrig|$qW|$qH|$qUris"
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
@@ -1323,6 +1324,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var caType = ""
         var caPhotoLayoutField = ""
         var caSendPressedName = ""
+        var caSendPopupField = ""
         var plSelectedPhotosField = ""
         var plMenuClickName = ""
         var plUncompItemField = ""
@@ -1634,6 +1636,20 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             galShowName = rk.name
                             galCaReg = foundCaReg
                             galOptReg = optReg
+                            // Resolve ChatAttachAlert.sendPopupWindow (MessageSendPreview Dialog) right after ItemOptions.show()
+                            for (pIdx in (k + 1) until minOf(insns.size - 1, k + 10)) {
+                                if (insns[pIdx].opcode == Opcode.IGET_OBJECT) {
+                                    val pf = (insns[pIdx] as? ReferenceInstruction)?.reference as? FieldReference
+                                    val nextM = (insns[pIdx + 1] as? ReferenceInstruction)?.reference as? MethodReference
+                                    if (pf != null && pf.definingClass == foundCaType &&
+                                        insns[pIdx + 1].opcode == Opcode.INVOKE_VIRTUAL &&
+                                        nextM != null && nextM.parameterTypes == listOf(ioType)
+                                    ) {
+                                        caSendPopupField = pf.name
+                                        break
+                                    }
+                                }
+                            }
                             break
                         }
                     }
@@ -1931,6 +1947,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         }
 
         var hookedRoundAttr = false
+        var hookedRoundCacheBypass = false
         if (smhType.isNotEmpty() && smhPrepareName.isNotEmpty()) {
             mutableClassDefBy(smhType).methods.firstOrNull { m ->
                 (m.accessFlags and AccessFlags.STATIC.value) != 0 &&
@@ -1939,8 +1956,11 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     m.parameters[0].type == "Ljava/util/ArrayList;" &&
                     m.returnType == "V"
             }?.let { mPrep ->
-                // Bottom-up: first hook TL_documentAttributeVideo creation in prepareSendingMedia so round_message=true is set
+                // Locate both hook sites on original prepInsns, then inject strictly bottom-up
                 val prepInsns = mPrep.implementation?.instructions?.toList().orEmpty()
+                var roundAttrAddIdx = -1
+                var roundAttrReg = -1
+                var roundAttrVeiReg = -1
                 for (i in prepInsns.indices) {
                     val tr = (prepInsns[i] as? ReferenceInstruction)?.reference as? TypeReference ?: continue
                     if (prepInsns[i].opcode == Opcode.NEW_INSTANCE &&
@@ -1979,14 +1999,65 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             }
                         }
                         if (addIdx >= 0 && attrReg in 0..15 && veiReg in 0..15) {
-                            mPrep.addInstructions(
-                                addIdx + 1,
-                                "invoke-static {v$attrReg, v$veiReg}, $MEDIA_TOOLS_CLASS->applyRoundVideoAttribute(Ljava/lang/Object;Ljava/lang/Object;)V",
-                            )
-                            hookedRoundAttr = true
+                            roundAttrAddIdx = addIdx
+                            roundAttrReg = attrReg
+                            roundAttrVeiReg = veiReg
                             break
                         }
                     }
+                }
+
+                // Locate MessagesStorage.getSentFileContent(int, String): Object[] right before video creation
+                var cacheMoveIdx = -1
+                var cacheResReg = -1
+                var cacheVeiReg = -1
+                if (roundAttrAddIdx > 0 && veiType.isNotEmpty()) {
+                    for (i in (roundAttrAddIdx - 1) downTo maxOf(0, roundAttrAddIdx - 600)) {
+                        val mr = (prepInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                        if (prepInsns[i].opcode == Opcode.INVOKE_VIRTUAL &&
+                            mr.parameterTypes == listOf("I", "Ljava/lang/String;") &&
+                            mr.returnType == "[Ljava/lang/Object;" &&
+                            i + 1 < prepInsns.size &&
+                            prepInsns[i + 1].opcode == Opcode.MOVE_RESULT_OBJECT
+                        ) {
+                            val resReg = (prepInsns[i + 1] as? OneRegisterInstruction)?.registerA ?: -1
+                            var foundVeiReg = -1
+                            for (b in (i - 1) downTo maxOf(0, i - 35)) {
+                                if (prepInsns[b].opcode == Opcode.IGET_OBJECT) {
+                                    val fr = (prepInsns[b] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fr != null && fr.definingClass == veiType) {
+                                        foundVeiReg = (prepInsns[b] as? TwoRegisterInstruction)?.registerB ?: -1
+                                        break
+                                    }
+                                }
+                            }
+                            if (resReg in 0..15 && foundVeiReg in 0..15) {
+                                cacheMoveIdx = i + 1
+                                cacheResReg = resReg
+                                cacheVeiReg = foundVeiReg
+                                break
+                            }
+                        }
+                    }
+                }
+
+                // Strictly bottom-up: (1) roundAttrAddIdx + 1, (2) cacheMoveIdx + 1, (3) index 0
+                if (roundAttrAddIdx >= 0) {
+                    mPrep.addInstructions(
+                        roundAttrAddIdx + 1,
+                        "invoke-static {v$roundAttrReg, v$roundAttrVeiReg}, $MEDIA_TOOLS_CLASS->applyRoundVideoAttribute(Ljava/lang/Object;Ljava/lang/Object;)V",
+                    )
+                    hookedRoundAttr = true
+                }
+                if (cacheMoveIdx >= 0 && (roundAttrAddIdx < 0 || cacheMoveIdx < roundAttrAddIdx)) {
+                    mPrep.addInstructions(
+                        cacheMoveIdx + 1,
+                        """
+                        invoke-static {v$cacheResReg, v$cacheVeiReg}, $MEDIA_TOOLS_CLASS->filterSentFileCacheForRound([Ljava/lang/Object;Ljava/lang/Object;)[Ljava/lang/Object;
+                        move-result-object v$cacheResReg
+                        """.trimIndent(),
+                    )
+                    hookedRoundCacheBypass = true
                 }
                 mPrep.addInstructions(
                     0,
@@ -1996,10 +2067,10 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
-        val sendMenuStatus = if (hookedPvPopup && hookedGalPopup && hookedGalMenu && hookedPrepareMedia && hookedRoundAttr && veiRoundField.isNotEmpty() && veiResWField.isNotEmpty() && smiSpoilerField.isNotEmpty()) {
+        val sendMenuStatus = if (hookedPvPopup && hookedGalPopup && hookedGalMenu && hookedPrepareMedia && hookedRoundAttr && hookedRoundCacheBypass && caSendPopupField.isNotEmpty() && veiRoundField.isNotEmpty() && veiResWField.isNotEmpty() && smiSpoilerField.isNotEmpty()) {
             "ok"
         } else {
-            "part($hookedPvPopup/$hookedGalPopup/$hookedGalMenu/$hookedPrepareMedia/$hookedRoundAttr/${veiRoundField.isNotEmpty()}/${veiResWField.isNotEmpty()}/${smiSpoilerField.isNotEmpty()})"
+            "part($hookedPvPopup/$hookedGalPopup/$hookedGalMenu/$hookedPrepareMedia/$hookedRoundAttr/$hookedRoundCacheBypass/${caSendPopupField.isNotEmpty()}/${veiRoundField.isNotEmpty()}/${veiResWField.isNotEmpty()}/${smiSpoilerField.isNotEmpty()})"
         }
 
         // 49. Media Stage 2: Clear Chat Cache in DialogsActivity multi-select (actionId == 103)
@@ -2154,6 +2225,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             veiOrigPathField,
             veiMutedField,
             ioDismissName,
+            caSendPopupField,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {

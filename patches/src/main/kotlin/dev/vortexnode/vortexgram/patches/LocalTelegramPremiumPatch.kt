@@ -1,13 +1,11 @@
 package dev.vortexnode.vortexgram.patches
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
-import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -18,7 +16,7 @@ private const val LOCAL_PREMIUM_HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extens
 @Suppress("unused")
 val localTelegramPremiumPatch = bytecodePatch(
     name = "Local Telegram Premium",
-    description = "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar with fast staged batching\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram.",
+    description = "Client-side Telegram Premium features (toggles start OFF):\n• Native top chat & channel translation bar (native 20-message batching)\n• Optional translation of own outgoing messages\n• Premium app icons & local Premium UI options\nNote: Server-side limits (4 GB uploads, voice transcription, badge, >10 folders) stay enforced by Telegram.",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -97,10 +95,9 @@ val localTelegramPremiumPatch = bytecodePatch(
         }
 
         // 3. Dynamically locate TranslateController ("translate_chat_button"):
-        //    (a) Optimize auto-translate batch size from 20 (0x14) down to 6 (0x6) messages per request
-        //        so visible messages translate rapidly in small staged packets instead of stalling.
-        //    (b) Hook isTranslatable(MessageObject) so the optional "Translate my messages" toggle
-        //        allows translating the user's own outgoing messages in channels, groups, and chats.
+        //    Keep Telegram's native 20-message (0x14) / 25000-char (0x61a8) batching intact so channels
+        //    translate in minimal RPCs without triggering server-side FLOOD_WAIT, and hook
+        //    isTranslatable(MessageObject) so the optional "Translate my messages" toggle works.
         var translateCtrlType: String? = null
         classDefForEach { cls ->
             if (translateCtrlType != null) return@classDefForEach
@@ -117,30 +114,7 @@ val localTelegramPremiumPatch = bytecodePatch(
         if (translateCtrlType != null) {
             val mTranslateCtrl = mutableClassDefBy(translateCtrlType!!)
 
-            // (a) Stage batch size 20 -> 8 while keeping Telegram's 25000-char cap (0x61a8) intact
-            //     so long posts never stall and parallel requests stay below Telegram's rate-limit threshold.
-            for (m in mTranslateCtrl.methods) {
-                val insns = m.implementation?.instructions?.toList() ?: continue
-                for (i in insns.indices) {
-                    val lit = insns[i] as? WideLiteralInstruction ?: continue
-                    if (lit.wideLiteral == 0x61a8L) {
-                        val end = minOf(insns.size - 1, i + 15)
-                        for (j in (i + 1)..end) {
-                            val batchInsn = insns[j]
-                            if (batchInsn is WideLiteralInstruction &&
-                                batchInsn.wideLiteral == 0x14L &&
-                                (batchInsn.opcode == Opcode.CONST_16 || batchInsn.opcode == Opcode.CONST)
-                            ) {
-                                val reg = (batchInsn as OneRegisterInstruction).registerA
-                                m.replaceInstruction(j, "const/16 v$reg, 0x8")
-                                break
-                            }
-                        }
-                    }
-                }
-            }
-
-            // (b) Hook TranslateController.isTranslatable(MessageObject) to optionally include own outgoing messages
+            // Hook TranslateController.isTranslatable(MessageObject) to optionally include own outgoing messages
             val isTranslatableMethod = mTranslateCtrl.methods.firstOrNull { m ->
                 m.parameters.size == 1 &&
                     m.returnType == "Z" &&
