@@ -808,7 +808,7 @@ public class VortexGramSettingsActivity extends Activity {
             LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(boxSize, boxSize);
             ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setImageDrawable(VortexGramIcons.loadAppIconPreview(this, spec, imgSize));
+            iv.setImageDrawable(VortexGramIcons.loadAppIconPreview(this, spec));
             FrameLayout.LayoutParams imgLp = new FrameLayout.LayoutParams(imgSize, imgSize, Gravity.CENTER);
             box.addView(iv, imgLp);
 
@@ -830,10 +830,18 @@ public class VortexGramSettingsActivity extends Activity {
             labels[i] = lbl;
 
             col.setOnClickListener(v -> {
-                if (VortexGramIcons.applyAppIcon(this, spec.key)) {
-                    selectedKey[0] = spec.key;
-                    refreshSelection.run();
-                }
+                if (spec.key.equals(selectedKey[0])) return;
+                new android.app.AlertDialog.Builder(this)
+                    .setTitle(VortexGramLocales.t(this, "app_icon_restart_title"))
+                    .setMessage(VortexGramLocales.t(this, "app_icon_restart_msg"))
+                    .setPositiveButton(VortexGramLocales.t(this, "app_icon_restart_btn"), (d, w) -> {
+                        if (VortexGramIcons.applyAppIconAndRestart(this, spec.key)) {
+                            selectedKey[0] = spec.key;
+                            refreshSelection.run();
+                        }
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
             });
             strip.addView(col, colLp);
         }
@@ -889,7 +897,7 @@ public class VortexGramSettingsActivity extends Activity {
 
             ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setImageBitmap(VortexGramIcons.renderNotificationIconBitmap(spec.key, VortexGramOneUi.dp(this, 36)));
+            iv.setImageDrawable(VortexGramIcons.loadNotifIconPreview(this, spec));
             FrameLayout.LayoutParams imgLp = new FrameLayout.LayoutParams(imgSize, imgSize, Gravity.CENTER);
             box.addView(iv, imgLp);
 

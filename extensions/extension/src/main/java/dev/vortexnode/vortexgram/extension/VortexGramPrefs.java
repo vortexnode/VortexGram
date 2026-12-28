@@ -1333,7 +1333,7 @@ public final class VortexGramPrefs {
 
     public static void setAppIcon(Context ctx, String key) {
         SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putString(KEY_APP_ICON, key != null ? key : "default").apply();
+        if (p != null) p.edit().putString(KEY_APP_ICON, key != null ? key : "default").commit();
     }
 
     public static String getNotifIcon(Context ctx) {

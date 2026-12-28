@@ -28,26 +28,73 @@ private const val LONG_POSTS_CLASS = "Ldev/vortexnode/vortexgram/extension/Vorte
 private const val INPUT_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramInputTools;"
 private const val ICONS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramIcons;"
 private const val MANIFEST_ANDROID_NS = "http://schemas.android.com/apk/res/android"
-private data class VgIconSlot(
+private data class VgAdaptiveIconSlot(
     val aliasName: String,
+    val xmlResName: String,
+    val xmlApkPath: String,
+    val bgBundledPng: String,
+    val bgResId: Int,
+    val bgApkPath: String,
+    val fgResId: Int,
+)
+
+private data class VgNotifIconSlot(
     val bundledPng: String,
-    val resId: Int,
     val apkResPath: String,
 )
 
-// 10 verified unused MediaRouter xxxhdpi PNG slots in Telegram 13.4.6 (zero references in code, zero resources.arsc edits)
-private val VG_APP_ICON_SLOTS = listOf(
-    VgIconSlot("org.telegram.messenger.VgIconOcean",  "vg_icon_ocean.png",  0x7f080232, "res/eV7.png"),
-    VgIconSlot("org.telegram.messenger.VgIconRed",    "vg_icon_red.png",    0x7f080233, "res/wB6.png"),
-    VgIconSlot("org.telegram.messenger.VgIconGreen",  "vg_icon_green.png",  0x7f080234, "res/svM.png"),
-    VgIconSlot("org.telegram.messenger.VgIconYellow", "vg_icon_yellow.png", 0x7f080235, "res/7OI.png"),
-    VgIconSlot("org.telegram.messenger.VgIconGray",   "vg_icon_gray.png",   0x7f080236, "res/3nG.png"),
-    VgIconSlot("org.telegram.messenger.VgIconPurple", "vg_icon_purple.png", 0x7f080237, "res/YMW.png"),
-    VgIconSlot("org.telegram.messenger.VgIconPink",   "vg_icon_pink.png",   0x7f080238, "res/PWC.png"),
-    VgIconSlot("org.telegram.messenger.VgIconOrange", "vg_icon_orange.png", 0x7f080239, "res/Tre.png"),
-    VgIconSlot("org.telegram.messenger.VgIconBlack",  "vg_icon_black.png",  0x7f08023a, "res/u-a.png"),
-    VgIconSlot("org.telegram.messenger.VgIconWhite",  "vg_icon_white.png",  0x7f08023b, "res/Ob_.png"),
+// Telegram 13.4.6 native white paper-plane adaptive foreground (mipmap/icon_foreground_sa)
+private const val TG_NATIVE_FG_RES_ID = 0x7f0d0020
+// Verified 0-ref PNG slot for Graph Messenger dark charcoal plane foreground (used by White icon)
+private const val VG_DARK_FG_RES_ID = 0x7f08023b
+private const val VG_DARK_FG_APK_PATH = "res/Ob_.png"
+
+// 9 verified 0-ref MediaRouter XML slots + 9 0-ref PNG slots in Telegram 13.4.6 (zero resources.arsc edits)
+private val VG_ADAPTIVE_ICON_SLOTS = listOf(
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconRed",    "@drawable/mr_button_connected_dark",      "res/VRr.xml", "bg_red.png",    0x7f080232, "res/eV7.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconGreen",  "@drawable/mr_button_connected_light",     "res/9jP.xml", "bg_green.png",  0x7f080233, "res/wB6.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconYellow", "@drawable/mr_button_connecting_dark",     "res/vwk.xml", "bg_yellow.png", 0x7f080234, "res/svM.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconGray",   "@drawable/mr_button_connecting_light",    "res/kDf.xml", "bg_grey.png",   0x7f080235, "res/7OI.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconPurple", "@drawable/mr_button_dark",                "res/u5X.xml", "bg_purple.png", 0x7f080236, "res/3nG.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconPink",   "@drawable/mr_button_dark_static",         "res/5NQ.xml", "bg_pink.png",   0x7f080237, "res/YMW.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconOrange", "@drawable/mr_button_light",               "res/oDQ.xml", "bg_orange.png", 0x7f080238, "res/PWC.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconBlack",  "@drawable/mr_button_light_static",        "res/hBY.xml", "bg_black.png",  0x7f080239, "res/Tre.png", TG_NATIVE_FG_RES_ID),
+    VgAdaptiveIconSlot("org.telegram.messenger.VgIconWhite",  "@drawable/mr_cast_group_seekbar_track",   "res/p7X.xml", "bg_white.png",  0x7f08023a, "res/u-a.png", VG_DARK_FG_RES_ID),
 )
+
+// 8 verified 0-ref PNG slots (ic_group_expand_00..07, 0x7f080242..0x7f080249) for exact 72x72 Graph Messenger notification icons
+private val VG_NOTIF_ICON_SLOTS = listOf(
+    VgNotifIconSlot("notif_0.png", "res/Az6.png"),
+    VgNotifIconSlot("notif_1.png", "res/7q3.png"),
+    VgNotifIconSlot("notif_2.png", "res/eYT.png"),
+    VgNotifIconSlot("notif_3.png", "res/lj3.png"),
+    VgNotifIconSlot("notif_4.png", "res/SXo.png"),
+    VgNotifIconSlot("notif_5.png", "res/FMd.png"),
+    VgNotifIconSlot("notif_6.png", "res/TiU.png"),
+    VgNotifIconSlot("notif_7.png", "res/rjd.png"),
+)
+
+private fun patchAdaptiveIconAxml(template: ByteArray, bgResId: Int, fgResId: Int): ByteArray {
+    val out = template.copyOf()
+    fun replaceU32(oldVal: Int, newVal: Int) {
+        val o0 = (oldVal and 0xFF).toByte()
+        val o1 = ((oldVal ushr 8) and 0xFF).toByte()
+        val o2 = ((oldVal ushr 16) and 0xFF).toByte()
+        val o3 = ((oldVal ushr 24) and 0xFF).toByte()
+        for (i in 0..out.size - 4) {
+            if (out[i] == o0 && out[i + 1] == o1 && out[i + 2] == o2 && out[i + 3] == o3) {
+                out[i] = (newVal and 0xFF).toByte()
+                out[i + 1] = ((newVal ushr 8) and 0xFF).toByte()
+                out[i + 2] = ((newVal ushr 16) and 0xFF).toByte()
+                out[i + 3] = ((newVal ushr 24) and 0xFF).toByte()
+            }
+        }
+    }
+    // Template is Graph Messenger ic_red_launcher.xml: bg=0x7f08047a, fg=0x7f0e002f
+    replaceU32(0x7f08047a, bgResId)
+    replaceU32(0x7f0e002f, fgResId)
+    return out
+}
 private const val SETTINGS_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramSettingsActivity"
 private const val ABOUT_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramAboutActivity"
 
@@ -71,17 +118,36 @@ private val vortexGramResourcePatch = resourcePatch(
             writeText(metaText, Charsets.UTF_8)
         }
 
-        // Overwrite 10 verified unused xxxhdpi PNG slots in-place (zero resources.arsc edits)
-        val installedSlots = mutableListOf<VgIconSlot>()
+        // Install exact Graph Messenger adaptive icons + notification icons in verified 0-ref slots (zero resources.arsc edits)
         val cl = object {}.javaClass.classLoader
-        for (slot in VG_APP_ICON_SLOTS) {
-            val dest = get(slot.apkResPath)
-            if (!dest.exists() || !dest.isFile) continue
-            val stream = cl.getResourceAsStream("vortexgram/icons/${slot.bundledPng}")
-                ?: cl.getResourceAsStream("/vortexgram/icons/${slot.bundledPng}")
-                ?: error("Missing bundled app icon resource: vortexgram/icons/${slot.bundledPng}")
-            stream.use { input -> dest.writeBytes(input.readBytes()) }
+        fun readBundledIcon(name: String): ByteArray {
+            val stream = cl.getResourceAsStream("vortexgram/icons/$name")
+                ?: cl.getResourceAsStream("/vortexgram/icons/$name")
+                ?: error("Missing bundled icon resource: vortexgram/icons/$name")
+            return stream.use { it.readBytes() }
+        }
+
+        val adaptiveTemplate = readBundledIcon("adaptive_icon_template.xml")
+        val darkFgDest = get(VG_DARK_FG_APK_PATH)
+        if (darkFgDest.exists() && darkFgDest.isFile) {
+            darkFgDest.writeBytes(readBundledIcon("fg_black.png"))
+        }
+
+        val installedSlots = mutableListOf<VgAdaptiveIconSlot>()
+        for (slot in VG_ADAPTIVE_ICON_SLOTS) {
+            val xmlDest = get(slot.xmlApkPath)
+            val bgDest = get(slot.bgApkPath)
+            if (!xmlDest.exists() || !xmlDest.isFile || !bgDest.exists() || !bgDest.isFile) continue
+            bgDest.writeBytes(readBundledIcon(slot.bgBundledPng))
+            xmlDest.writeBytes(patchAdaptiveIconAxml(adaptiveTemplate, slot.bgResId, slot.fgResId))
             installedSlots.add(slot)
+        }
+
+        for (nSlot in VG_NOTIF_ICON_SLOTS) {
+            val dest = get(nSlot.apkResPath)
+            if (dest.exists() && dest.isFile) {
+                dest.writeBytes(readBundledIcon(nSlot.bundledPng))
+            }
         }
 
         document("AndroidManifest.xml").use { doc ->
@@ -132,12 +198,11 @@ private val vortexGramResourcePatch = resourcePatch(
                 if (defaultAlias != null) {
                     for (slot in installedSlots) {
                         if (existingAliasNames.contains(slot.aliasName)) continue
-                        val resRef = "@0x" + slot.resId.toString(16)
                         val clone = defaultAlias.cloneNode(true) as Element
                         setAttr(clone, "name", slot.aliasName)
                         setAttr(clone, "enabled", "false")
-                        setAttr(clone, "icon", resRef)
-                        setAttr(clone, "roundIcon", resRef)
+                        setAttr(clone, "icon", slot.xmlResName)
+                        setAttr(clone, "roundIcon", slot.xmlResName)
                         appNode.appendChild(clone)
                     }
                 }
