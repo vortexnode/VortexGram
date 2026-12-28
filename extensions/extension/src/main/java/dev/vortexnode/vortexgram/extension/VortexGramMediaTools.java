@@ -781,7 +781,7 @@ public final class VortexGramMediaTools {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null) return;
 
-            boolean verbose = VortexGramPrefs.isVerboseLogs(ctx);
+            boolean verbose = VortexGramPrefs.isVerboseLogging(ctx);
             long minBytes = verbose ? 32768L : 262144L;
             boolean hasIssue = s.retries > 0 || ("fail".equals(status) && reason != 1);
             if (s.totalBytes < minBytes && !hasIssue) return;

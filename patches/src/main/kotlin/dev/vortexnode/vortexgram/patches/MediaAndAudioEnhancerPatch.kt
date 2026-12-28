@@ -1138,7 +1138,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var dlDiagStatus = "miss"
 
         if (fileLoadOpType != null && updateParamsMethodName != null) {
-            val flDef = classDefByOrNull(fileLoadOpType!!)
+            val flDef = classDefByOrNull(fileLoadOpType)
             if (flDef != null) {
                 // Discover dc_id (I) and totalBytesCount (J) from <init>(Object, TLRPC$Document)
                 val docCtor = flDef.methods.firstOrNull { m ->
@@ -1544,7 +1544,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
 
         var hookedPopup = false
         if (sendLongClickType != null && hookPopupInsertIdx >= 0 && hookPopupPvReg in 0..15 && hookPopupOptReg in 0..15) {
-            mutableClassDefBy(sendLongClickType!!).methods.firstOrNull {
+            mutableClassDefBy(sendLongClickType).methods.firstOrNull {
                 it.name == "onLongClick" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/view/View;"
             }?.let { mOnLong ->
                 mOnLong.addInstructions(
