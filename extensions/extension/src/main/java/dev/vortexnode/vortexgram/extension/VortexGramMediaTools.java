@@ -73,6 +73,12 @@ public final class VortexGramMediaTools {
     private static volatile String dispatchQueuePostName = "";
     private static volatile String flPauseName = "";
     private static volatile String flPausedFieldName = "";
+    private static volatile String flClearOpName = "";
+    private static volatile String flAccountFieldName = "";
+    private static volatile String flFileNameFieldName = "";
+    private static volatile String fileLoaderClassName = "";
+    private static volatile String fileLoaderGetInstName = "";
+    private static volatile String fileLoaderCancelName = "";
     private static volatile boolean stage3ReflectionInit = false;
     private static Field fPvWindowView;
     private static Method mVpGetBufPos;
@@ -81,6 +87,11 @@ public final class VortexGramMediaTools {
     private static Method mFlStartDlReq;
     private static Method mFlPause;
     private static Field fFlPaused;
+    private static Method mFlClearOp;
+    private static Field fFlAccount;
+    private static Field fFlFileName;
+    private static Method mFileLoaderGetInst;
+    private static Method mFileLoaderCancel;
     private static Field fUtilStageQueue;
     private static Method mDispatchQueuePost;
     private static final Map<Object, WeakReference<Object>> loadControlToPlayer = Collections.synchronizedMap(new WeakHashMap<>());
@@ -290,6 +301,12 @@ public final class VortexGramMediaTools {
         if (p.length >= 8) dispatchQueuePostName = p[7];
         if (p.length >= 9) flPauseName = p[8];
         if (p.length >= 10) flPausedFieldName = p[9];
+        if (p.length >= 11) flClearOpName = p[10];
+        if (p.length >= 12) flAccountFieldName = p[11];
+        if (p.length >= 13) flFileNameFieldName = p[12];
+        if (p.length >= 14) fileLoaderClassName = p[13];
+        if (p.length >= 15) fileLoaderGetInstName = p[14];
+        if (p.length >= 16) fileLoaderCancelName = p[15];
         stage3ReflectionInit = false;
     }
 
@@ -1584,6 +1601,41 @@ public final class VortexGramMediaTools {
                     fFlPaused = flCls.getDeclaredField(flPausedFieldName);
                     fFlPaused.setAccessible(true);
                 }
+                if (flClearOpName != null && !flClearOpName.isEmpty()) {
+                    for (Method m : flCls.getDeclaredMethods()) {
+                        Class<?>[] pts = m.getParameterTypes();
+                        if (m.getName().equals(flClearOpName) && pts.length == 3
+                                && pts[1] == boolean.class && pts[2] == boolean.class) {
+                            m.setAccessible(true);
+                            mFlClearOp = m;
+                            break;
+                        }
+                    }
+                }
+                if (flAccountFieldName != null && !flAccountFieldName.isEmpty()) {
+                    fFlAccount = flCls.getDeclaredField(flAccountFieldName);
+                    fFlAccount.setAccessible(true);
+                }
+                if (flFileNameFieldName != null && !flFileNameFieldName.isEmpty()) {
+                    fFlFileName = flCls.getDeclaredField(flFileNameFieldName);
+                    fFlFileName.setAccessible(true);
+                }
+            }
+            if (fileLoaderClassName != null && !fileLoaderClassName.isEmpty()) {
+                Class<?> loaderCls = cl.loadClass(fileLoaderClassName);
+                if (fileLoaderGetInstName != null && !fileLoaderGetInstName.isEmpty()) {
+                    mFileLoaderGetInst = loaderCls.getDeclaredMethod(fileLoaderGetInstName, int.class);
+                    mFileLoaderGetInst.setAccessible(true);
+                }
+                if (fileLoaderCancelName != null && !fileLoaderCancelName.isEmpty()) {
+                    for (Method m : loaderCls.getDeclaredMethods()) {
+                        if (m.getName().equals(fileLoaderCancelName) && m.getParameterTypes().length == 6) {
+                            m.setAccessible(true);
+                            mFileLoaderCancel = m;
+                            break;
+                        }
+                    }
+                }
             }
             if (utilStageQueueFieldName != null && !utilStageQueueFieldName.isEmpty()
                     && dispatchQueuePostName != null && !dispatchQueuePostName.isEmpty()) {
@@ -1644,15 +1696,51 @@ public final class VortexGramMediaTools {
         if (videoPlayer == null) return;
         playerPausedMap.remove(videoPlayer);
         playerSeekGraceUntil.remove(videoPlayer);
-        // Never resume stream ops on release: PhotoViewer is closing and cancelling FileLoadOperation.
-        synchronized (pausedStreamOps) {
-            pausedStreamOps.clear();
-        }
         WeakReference<Object> activeVpRef = activePhotoViewerPlayerRef;
-        if (activeVpRef != null && activeVpRef.get() == videoPlayer) {
+        boolean isActivePv = activeVpRef != null && activeVpRef.get() == videoPlayer;
+        if (isActivePv) {
+            cancelActiveStreamOpsOnExit(videoPlayer.getClass().getClassLoader());
             activePhotoViewerPlayerRef = null;
             lastKnownBufAheadMs = -1L;
             stopVideoHud("player_released");
+        }
+        synchronized (pausedStreamOps) {
+            pausedStreamOps.clear();
+        }
+    }
+
+    private static void cancelActiveStreamOpsOnExit(ClassLoader cl) {
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isPauseVideoPrefetch(ctx)) return;
+        if (activeStreamOps.isEmpty()) return;
+        final List<Object> ops = new ArrayList<>();
+        synchronized (activeStreamOps) {
+            ops.addAll(activeStreamOps);
+        }
+        if (ops.isEmpty()) return;
+        ensureStage3Reflection(cl);
+        int cancelled = 0;
+        for (Object op : ops) {
+            if (op == null) continue;
+            try {
+                if (mFlPause != null) {
+                    mFlPause.invoke(op);
+                }
+                if (fFlAccount != null && fFlFileName != null && mFileLoaderGetInst != null && mFileLoaderCancel != null) {
+                    int account = fFlAccount.getInt(op);
+                    Object fname = fFlFileName.get(op);
+                    if (fname instanceof String && !((String) fname).isEmpty()) {
+                        Object fl = mFileLoaderGetInst.invoke(null, account);
+                        if (fl != null) {
+                            mFileLoaderCancel.invoke(fl, null, null, null, null, null, fname);
+                            cancelled++;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (cancelled > 0) {
+            VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: cancelled " + cancelled + " stream op(s) on exit");
         }
     }
 
@@ -1675,13 +1763,21 @@ public final class VortexGramMediaTools {
         if (!Boolean.TRUE.equals(playerPausedMap.get(vp))) return false;
         Long graceUntil = playerSeekGraceUntil.get(vp);
         if (graceUntil != null && SystemClock.uptimeMillis() < graceUntil) return false;
-        // Keep at least 2 seconds buffered ahead so resuming is instant
-        return bufferedDurationUs >= 2_000_000L;
+        return true;
     }
 
     public static void onStreamLoadOpActive(Object fileLoadOp) {
-        if (fileLoadOp != null) {
-            activeStreamOps.add(fileLoadOp);
+        if (fileLoadOp == null) return;
+        activeStreamOps.add(fileLoadOp);
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isPauseVideoPrefetch(ctx)) return;
+        WeakReference<Object> vpRef = activePhotoViewerPlayerRef;
+        Object vp = vpRef != null ? vpRef.get() : null;
+        if (vp != null && Boolean.TRUE.equals(playerPausedMap.get(vp))) {
+            Long graceUntil = playerSeekGraceUntil.get(vp);
+            if (graceUntil == null || SystemClock.uptimeMillis() >= graceUntil) {
+                pauseSingleStreamOp(fileLoadOp, vp.getClass().getClassLoader());
+            }
         }
     }
 
@@ -1702,13 +1798,8 @@ public final class VortexGramMediaTools {
         Long graceUntil = playerSeekGraceUntil.get(vp);
         if (graceUntil != null && SystemClock.uptimeMillis() < graceUntil) return false;
 
-        // Read main-thread-cached buffer ahead (never call ExoPlayer from Utilities.stageQueue!)
-        long cachedAhead = lastKnownBufAheadMs;
-        if (cachedAhead >= 0 && cachedAhead < 2000L) {
-            return false;
-        }
-
         pausedStreamOps.add(fileLoadOp);
+        long cachedAhead = lastKnownBufAheadMs;
         long now = SystemClock.uptimeMillis();
         if (now - lastPrefetchBlockLogMs > 5000L) {
             lastPrefetchBlockLogMs = now;
@@ -1718,29 +1809,53 @@ public final class VortexGramMediaTools {
         return true;
     }
 
+    private static boolean pauseSingleStreamOp(Object op, ClassLoader cl) {
+        if (op == null) return false;
+        ensureStage3Reflection(cl);
+        pausedStreamOps.add(op);
+        try {
+            if (fFlPaused != null) {
+                fFlPaused.setBoolean(op, true);
+            }
+            if (mFlClearOp != null && fUtilStageQueue != null && mDispatchQueuePost != null) {
+                Object dq = fUtilStageQueue.get(null);
+                if (dq != null) {
+                    Runnable r = () -> {
+                        try {
+                            mFlClearOp.invoke(op, null, false, true);
+                        } catch (Throwable ignored) {}
+                    };
+                    mDispatchQueuePost.invoke(dq, r);
+                    return true;
+                }
+            }
+            if (mFlPause != null) {
+                mFlPause.invoke(op);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     private static void pauseActiveStreamOpsIfEnabled(Object vp) {
         Context ctx = VortexGramPrefs.getAppContext();
         if (ctx == null || !VortexGramPrefs.isPauseVideoPrefetch(ctx)) return;
         WeakReference<Object> activeVpRef = activePhotoViewerPlayerRef;
         if (activeVpRef == null || activeVpRef.get() != vp) return;
-        long cachedAhead = lastKnownBufAheadMs;
-        if (cachedAhead >= 0 && cachedAhead < 2000L) return;
-        ensureStage3Reflection(vp.getClass().getClassLoader());
-        if (mFlPause == null || activeStreamOps.isEmpty()) return;
+        if (activeStreamOps.isEmpty()) return;
         final List<Object> ops = new ArrayList<>();
         synchronized (activeStreamOps) {
             ops.addAll(activeStreamOps);
         }
         int pausedNow = 0;
+        ClassLoader cl = vp.getClass().getClassLoader();
         for (Object op : ops) {
-            if (op == null) continue;
-            try {
-                pausedStreamOps.add(op);
-                mFlPause.invoke(op);
+            if (pauseSingleStreamOp(op, cl)) {
                 pausedNow++;
-            } catch (Throwable ignored) {}
+            }
         }
         if (pausedNow > 0) {
+            long cachedAhead = lastKnownBufAheadMs;
             VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: paused " + pausedNow
                 + " stream op(s) immediately (bufAhead=" + (cachedAhead >= 0 ? (cachedAhead / 1000L) + "s" : "?") + ")");
         }
@@ -2065,7 +2180,7 @@ public final class VortexGramMediaTools {
             this.paint.setStrokeWidth(1.9f * density);
             this.paint.setStrokeCap(Paint.Cap.ROUND);
             this.paint.setStrokeJoin(Paint.Join.ROUND);
-            this.paint.setColor(type == TYPE_DONE ? 0xFF66E080 : Color.WHITE);
+            this.paint.setColor(type == TYPE_PAUSE ? 0xFFFFD54F : 0xFF66E080);
             this.path = new Path();
         }
 

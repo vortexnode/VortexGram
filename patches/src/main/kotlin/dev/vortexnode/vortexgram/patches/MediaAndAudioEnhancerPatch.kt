@@ -2261,6 +2261,12 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var flStartDlReqName = ""
         var flPauseName = ""
         var flPausedField = ""
+        var flClearOpName = ""
+        var flAccountField = ""
+        var flFileNameField = ""
+        var fileLoaderClassName = ""
+        var fileLoaderGetInstName = ""
+        var fileLoaderCancelName = ""
         var utilStageQueueField = ""
         var dispatchQueuePostName = ""
         var pvWindowViewFieldInPv = ""
@@ -2609,6 +2615,51 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
                     if (insn.opcode == Opcode.IPUT_BOOLEAN && fr != null && fr.definingClass == fileLoadOpType) fr.name else null
                 } ?: ""
+                // Discover b74 Runnable -> FileLoader.getInstance(op.R).cancelLoadFile(..., op.r) structurally
+                val b74Type = mPause.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                    val tr = (insn as? ReferenceInstruction)?.reference as? TypeReference
+                    if (insn.opcode == Opcode.NEW_INSTANCE && tr != null) tr.type else null
+                } ?: ""
+                if (b74Type.isNotEmpty()) {
+                    val b74Def = classDefByOrNull(b74Type)
+                    val runM = b74Def?.methods?.firstOrNull { it.name == "run" && it.parameters.isEmpty() }
+                    val rInsns = runM?.implementation?.instructions?.toList().orEmpty()
+                    for (i in rInsns.indices) {
+                        val mr = (rInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                        if (rInsns[i].opcode == Opcode.INVOKE_VIRTUAL && mr.definingClass == fileLoadOpType && mr.name == flPauseName) {
+                            for (j in (i + 1) until minOf(rInsns.size, i + 18)) {
+                                val insn = rInsns[j]
+                                val ref = (insn as? ReferenceInstruction)?.reference
+                                if (insn.opcode == Opcode.IGET && ref is FieldReference && ref.definingClass == fileLoadOpType && ref.type == "I" && flAccountField.isEmpty()) {
+                                    flAccountField = ref.name
+                                } else if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference && ref.definingClass == fileLoadOpType && ref.type == "Ljava/lang/String;" && flFileNameField.isEmpty()) {
+                                    flFileNameField = ref.name
+                                } else if (insn.opcode == Opcode.INVOKE_STATIC && ref is MethodReference && ref.parameterTypes == listOf("I") && ref.returnType == ref.definingClass && fileLoaderClassName.isEmpty()) {
+                                    fileLoaderClassName = ref.definingClass.removePrefix("L").removeSuffix(";").replace('/', '.')
+                                    fileLoaderGetInstName = ref.name
+                                } else if (insn.opcode == Opcode.INVOKE_VIRTUAL && ref is MethodReference && ref.parameterTypes.size == 6 && ref.returnType == "V" && fileLoaderCancelName.isEmpty()) {
+                                    fileLoaderCancelName = ref.name
+                                }
+                            }
+                            if (fileLoaderCancelName.isNotEmpty()) break
+                        }
+                    }
+                }
+            }
+            // Discover FileLoadOperation.clearOperation(RequestInfo, boolean, boolean) (c) structurally
+            mFl.methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                    m.parameters.size == 3 &&
+                    m.parameters[0].type.startsWith("L") &&
+                    m.parameters[1].type == "Z" &&
+                    m.parameters[2].type == "Z" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val mr = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        mr != null && mr.definingClass.contains("ConnectionsManager") && mr.name == "cancelRequest"
+                    } == true
+            }?.let { mClear ->
+                flClearOpName = mClear.name
             }
         }
 
@@ -2735,6 +2786,12 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             dispatchQueuePostName,
             flPauseName,
             flPausedField,
+            flClearOpName,
+            flAccountField,
+            flFileNameField,
+            fileLoaderClassName,
+            fileLoaderGetInstName,
+            fileLoaderCancelName,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
