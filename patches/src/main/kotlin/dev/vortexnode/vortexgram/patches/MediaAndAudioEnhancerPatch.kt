@@ -2259,6 +2259,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var hookedStreamOp = false
         var hookedFlReq = false
         var flStartDlReqName = ""
+        var flPauseName = ""
+        var flPausedField = ""
         var utilStageQueueField = ""
         var dispatchQueuePostName = ""
         var pvWindowViewFieldInPv = ""
@@ -2583,6 +2585,31 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                 )
                 hookedFlReq = true
             }
+            // Discover FileLoadOperation.pause()V (j) and paused:Z (Z) structurally
+            mFl.methods.firstOrNull { m ->
+                (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                    m.parameters.isEmpty() &&
+                    m.returnType == "V" &&
+                    (m.implementation?.instructions?.count() ?: 999) < 25 &&
+                    m.implementation?.instructions?.any { insn ->
+                        val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        insn.opcode == Opcode.IPUT_BOOLEAN && fr != null && fr.definingClass == fileLoadOpType
+                    } == true &&
+                    m.implementation?.instructions?.any { insn ->
+                        val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        insn.opcode == Opcode.IPUT_WIDE && fr != null && fr.definingClass == fileLoadOpType
+                    } == true &&
+                    m.implementation?.instructions?.any { insn ->
+                        val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        insn.opcode == Opcode.SGET_OBJECT && fr != null && fr.definingClass == "Lorg/telegram/messenger/Utilities;"
+                    } == true
+            }?.let { mPause ->
+                flPauseName = mPause.name
+                flPausedField = mPause.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                    val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (insn.opcode == Opcode.IPUT_BOOLEAN && fr != null && fr.definingClass == fileLoadOpType) fr.name else null
+                } ?: ""
+            }
         }
 
         // 50e. PhotoViewer WindowView field for compact Video Speed & Buffer HUD
@@ -2706,6 +2733,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             flStartDlReqName,
             utilStageQueueField,
             dispatchQueuePostName,
+            flPauseName,
+            flPausedField,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {

@@ -12,8 +12,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.TrafficStats;
 import android.os.Process;
@@ -65,12 +71,16 @@ public final class VortexGramMediaTools {
     private static volatile String flStartDlReqName = "";
     private static volatile String utilStageQueueFieldName = "";
     private static volatile String dispatchQueuePostName = "";
+    private static volatile String flPauseName = "";
+    private static volatile String flPausedFieldName = "";
     private static volatile boolean stage3ReflectionInit = false;
     private static Field fPvWindowView;
     private static Method mVpGetBufPos;
     private static Method mVpGetCurPos;
     private static Method mVpGetDur;
     private static Method mFlStartDlReq;
+    private static Method mFlPause;
+    private static Field fFlPaused;
     private static Field fUtilStageQueue;
     private static Method mDispatchQueuePost;
     private static final Map<Object, WeakReference<Object>> loadControlToPlayer = Collections.synchronizedMap(new WeakHashMap<>());
@@ -85,6 +95,7 @@ public final class VortexGramMediaTools {
     private static volatile long hudStartUptimeMs = 0L;
     private static volatile boolean hudLoggedFirstTick = false;
     private static WeakReference<TextView> hudViewRef = null;
+    private static int hudLastIconType = -1;
     private static Runnable hudTickRunnable = null;
     private static long hudLastRxBytes = -1L;
     private static long hudLastSampleMs = 0L;
@@ -277,6 +288,8 @@ public final class VortexGramMediaTools {
         if (p.length >= 6) flStartDlReqName = p[5];
         if (p.length >= 7) utilStageQueueFieldName = p[6];
         if (p.length >= 8) dispatchQueuePostName = p[7];
+        if (p.length >= 9) flPauseName = p[8];
+        if (p.length >= 10) flPausedFieldName = p[9];
         stage3ReflectionInit = false;
     }
 
@@ -1557,10 +1570,20 @@ public final class VortexGramMediaTools {
                     mVpGetDur.setAccessible(true);
                 }
             }
-            if (flClassName != null && !flClassName.isEmpty() && flStartDlReqName != null && !flStartDlReqName.isEmpty()) {
+            if (flClassName != null && !flClassName.isEmpty()) {
                 Class<?> flCls = cl.loadClass(flClassName);
-                mFlStartDlReq = flCls.getDeclaredMethod(flStartDlReqName, int.class);
-                mFlStartDlReq.setAccessible(true);
+                if (flStartDlReqName != null && !flStartDlReqName.isEmpty()) {
+                    mFlStartDlReq = flCls.getDeclaredMethod(flStartDlReqName, int.class);
+                    mFlStartDlReq.setAccessible(true);
+                }
+                if (flPauseName != null && !flPauseName.isEmpty()) {
+                    mFlPause = flCls.getDeclaredMethod(flPauseName);
+                    mFlPause.setAccessible(true);
+                }
+                if (flPausedFieldName != null && !flPausedFieldName.isEmpty()) {
+                    fFlPaused = flCls.getDeclaredField(flPausedFieldName);
+                    fFlPaused.setAccessible(true);
+                }
             }
             if (utilStageQueueFieldName != null && !utilStageQueueFieldName.isEmpty()
                     && dispatchQueuePostName != null && !dispatchQueuePostName.isEmpty()) {
@@ -1591,6 +1614,7 @@ public final class VortexGramMediaTools {
         if (videoPlayer == null) return;
         playerPausedMap.put(videoPlayer, Boolean.TRUE);
         updateBufAheadFromMainThread(videoPlayer);
+        pauseActiveStreamOpsIfEnabled(videoPlayer);
     }
 
     public static void onVideoPlayerPlaying(Object videoPlayer) {
@@ -1606,6 +1630,7 @@ public final class VortexGramMediaTools {
             resumePausedStreamOps(videoPlayer.getClass().getClassLoader());
         } else {
             updateBufAheadFromMainThread(videoPlayer);
+            pauseActiveStreamOpsIfEnabled(videoPlayer);
         }
     }
 
@@ -1693,6 +1718,34 @@ public final class VortexGramMediaTools {
         return true;
     }
 
+    private static void pauseActiveStreamOpsIfEnabled(Object vp) {
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isPauseVideoPrefetch(ctx)) return;
+        WeakReference<Object> activeVpRef = activePhotoViewerPlayerRef;
+        if (activeVpRef == null || activeVpRef.get() != vp) return;
+        long cachedAhead = lastKnownBufAheadMs;
+        if (cachedAhead >= 0 && cachedAhead < 2000L) return;
+        ensureStage3Reflection(vp.getClass().getClassLoader());
+        if (mFlPause == null || activeStreamOps.isEmpty()) return;
+        final List<Object> ops = new ArrayList<>();
+        synchronized (activeStreamOps) {
+            ops.addAll(activeStreamOps);
+        }
+        int pausedNow = 0;
+        for (Object op : ops) {
+            if (op == null) continue;
+            try {
+                pausedStreamOps.add(op);
+                mFlPause.invoke(op);
+                pausedNow++;
+            } catch (Throwable ignored) {}
+        }
+        if (pausedNow > 0) {
+            VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: paused " + pausedNow
+                + " stream op(s) immediately (bufAhead=" + (cachedAhead >= 0 ? (cachedAhead / 1000L) + "s" : "?") + ")");
+        }
+    }
+
     private static void resumePausedStreamOps(ClassLoader cl) {
         if (pausedStreamOps.isEmpty()) return;
         WeakReference<Object> activeVpRef = activePhotoViewerPlayerRef;
@@ -1719,6 +1772,9 @@ public final class VortexGramMediaTools {
                 for (Object op : toResume) {
                     try {
                         if (op != null && activeStreamOps.contains(op)) {
+                            if (fFlPaused != null) {
+                                fFlPaused.setBoolean(op, false);
+                            }
                             mFlStartDlReq.invoke(op, -1);
                         }
                     } catch (Throwable ignored) {}
@@ -1808,7 +1864,9 @@ public final class VortexGramMediaTools {
                     tv.bringToFront();
                     hudViewRef = new WeakReference<>(tv);
                 }
-                tv.setText("↓ ...");
+                hudLastIconType = -1;
+                applyHudIcon(tv, HudIconDrawable.TYPE_DOWNLOAD);
+                tv.setText("...");
                 tv.setVisibility(View.VISIBLE);
                 tv.bringToFront();
                 hudLastRxBytes = TrafficStats.getUidRxBytes(Process.myUid());
@@ -1883,7 +1941,12 @@ public final class VortexGramMediaTools {
             if (curRx >= 0 && hudLastRxBytes >= 0 && nowMs > hudLastSampleMs) {
                 long deltaBytes = Math.max(0L, curRx - hudLastRxBytes);
                 double instantBps = (deltaBytes * 1000.0) / (nowMs - hudLastSampleMs);
-                hudSmoothedBps = hudSmoothedBps <= 0.0 ? instantBps : (hudSmoothedBps * 0.45 + instantBps * 0.55);
+                if (instantBps < 1024.0) {
+                    hudSmoothedBps = hudSmoothedBps * 0.25;
+                    if (hudSmoothedBps < 1024.0) hudSmoothedBps = 0.0;
+                } else {
+                    hudSmoothedBps = hudSmoothedBps <= 0.0 ? instantBps : (hudSmoothedBps * 0.4 + instantBps * 0.6);
+                }
             }
             hudLastRxBytes = curRx;
             hudLastSampleMs = nowMs;
@@ -1901,14 +1964,17 @@ public final class VortexGramMediaTools {
             }
 
             String text;
+            int iconType;
             if (durMs > 0 && bufMs >= durMs - 1000L) {
-                text = "✓ 100%";
+                iconType = HudIconDrawable.TYPE_DONE;
+                text = "100%";
             } else {
                 long aheadSec = (posMs >= 0 && bufMs >= 0) ? Math.max(0L, (bufMs - posMs) / 1000L) : 0L;
                 String speedStr = formatHudSpeed(hudSmoothedBps);
-                String prefix = playing ? "↓ " : "⏸ ";
-                text = prefix + speedStr + " · +" + aheadSec + "s";
+                iconType = playing ? HudIconDrawable.TYPE_DOWNLOAD : HudIconDrawable.TYPE_PAUSE;
+                text = speedStr + " · +" + aheadSec + "s";
             }
+            applyHudIcon(tv, iconType);
             tv.setText(text);
             tv.setVisibility(View.VISIBLE);
             if (!hudLoggedFirstTick) {
@@ -1952,22 +2018,110 @@ public final class VortexGramMediaTools {
         TextView tv = new TextView(ctx);
         float d = ctx.getResources().getDisplayMetrics().density;
         tv.setTextColor(Color.WHITE);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        tv.setGravity(Gravity.CENTER_VERTICAL);
+        tv.setCompoundDrawablePadding(Math.round(5f * d));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             tv.setFontFeatureSettings("tnum");
         }
-        int padH = Math.round(8f * d);
-        int padV = Math.round(3.5f * d);
+        int padH = Math.round(10f * d);
+        int padV = Math.round(4.5f * d);
         tv.setPadding(padH, padV, padH, padV);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x99000000);
-        bg.setCornerRadius(10f * d);
+        bg.setColor(0xA6000000);
+        bg.setCornerRadius(12f * d);
         tv.setBackground(bg);
         tv.setClickable(false);
         tv.setFocusable(false);
         tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return tv;
+    }
+
+    private static void applyHudIcon(TextView tv, int iconType) {
+        if (tv == null || hudLastIconType == iconType) return;
+        hudLastIconType = iconType;
+        float d = tv.getResources().getDisplayMetrics().density;
+        tv.setCompoundDrawablesWithIntrinsicBounds(new HudIconDrawable(iconType, d), null, null, null);
+    }
+
+    private static final class HudIconDrawable extends Drawable {
+        static final int TYPE_DOWNLOAD = 0;
+        static final int TYPE_PAUSE = 1;
+        static final int TYPE_DONE = 2;
+
+        private final int type;
+        private final float density;
+        private final int sizePx;
+        private final Paint paint;
+        private final Path path;
+
+        HudIconDrawable(int type, float density) {
+            this.type = type;
+            this.density = density;
+            this.sizePx = Math.round(13f * density);
+            this.paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(1.9f * density);
+            this.paint.setStrokeCap(Paint.Cap.ROUND);
+            this.paint.setStrokeJoin(Paint.Join.ROUND);
+            this.paint.setColor(type == TYPE_DONE ? 0xFF66E080 : Color.WHITE);
+            this.path = new Path();
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return sizePx;
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return sizePx;
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            float w = sizePx;
+            float h = sizePx;
+            path.reset();
+            if (type == TYPE_DOWNLOAD) {
+                float cx = w * 0.5f;
+                path.moveTo(cx, h * 0.14f);
+                path.lineTo(cx, h * 0.78f);
+                path.moveTo(w * 0.22f, h * 0.52f);
+                path.lineTo(cx, h * 0.82f);
+                path.lineTo(w * 0.78f, h * 0.52f);
+                canvas.drawPath(path, paint);
+            } else if (type == TYPE_PAUSE) {
+                float x1 = w * 0.32f;
+                float x2 = w * 0.68f;
+                path.moveTo(x1, h * 0.18f);
+                path.lineTo(x1, h * 0.82f);
+                path.moveTo(x2, h * 0.18f);
+                path.lineTo(x2, h * 0.82f);
+                canvas.drawPath(path, paint);
+            } else {
+                path.moveTo(w * 0.16f, h * 0.54f);
+                path.lineTo(w * 0.42f, h * 0.80f);
+                path.lineTo(w * 0.86f, h * 0.24f);
+                canvas.drawPath(path, paint);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
     }
 
     private static int getStatusBarHeightPx(Context ctx) {
