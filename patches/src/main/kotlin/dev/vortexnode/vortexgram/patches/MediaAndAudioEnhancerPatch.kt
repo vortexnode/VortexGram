@@ -1318,6 +1318,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var ioType = ""
         var ioPvAddItemName = ""
         var ioGalAddItemName = ""
+        var ioDismissName = ""
 
         var caType = ""
         var caPhotoLayoutField = ""
@@ -1338,6 +1339,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
 
         var veiType = ""
         var veiRoundField = ""
+        var veiMutedField = ""
         var veiStartField = ""
         var veiEndField = ""
         var veiEstDurField = ""
@@ -1657,6 +1659,22 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
+        // ItemOptions.dismiss()V (unique ()V calling a method named "dismiss")
+        if (ioType.isNotEmpty()) {
+            val ioDef = classDefByOrNull(ioType)
+            if (ioDef != null) {
+                ioDismissName = ioDef.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.isEmpty() &&
+                        m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            insn.opcode == Opcode.INVOKE_VIRTUAL && r != null && r.name == "dismiss"
+                        } == true
+                }?.name ?: ""
+            }
+        }
+
         // ChatAttachAlert.sendPressed()V (unique ()V calling performHapticFeedback)
         if (caType.isNotEmpty()) {
             val caDef = classDefByOrNull(caType)
@@ -1740,6 +1758,10 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     val rets = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
                     for (idx in rets.reversed()) {
                         mUpd.addInstructions(
+                            idx + 1,
+                            "return-void",
+                        )
+                        mUpd.replaceInstruction(
                             idx,
                             "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onGalleryMenuUpdated(Ljava/lang/Object;)V",
                         )
@@ -1763,23 +1785,40 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                 val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                 if (insn.opcode == Opcode.IPUT_BOOLEAN && fr.definingClass == cls.superclass && fr.type == "Z") {
                     peIsVideoField = fr.name
-                    if (veiRoundField.isEmpty() && veiType.isNotEmpty() && cls.superclass != null) {
-                        val superDef = classDefByOrNull(cls.superclass!!)
-                        if (superDef != null) {
-                            for (sm in superDef.methods) {
-                                val sInsns = sm.implementation?.instructions ?: continue
-                                for (si in sInsns) {
-                                    val sfr = (si as? ReferenceInstruction)?.reference as? FieldReference ?: continue
-                                    if (si.opcode == Opcode.IGET_BOOLEAN && sfr.definingClass == veiType && sfr.type == "Z") {
-                                        veiRoundField = sfr.name
+
+                    break
+                }
+            }
+        }
+
+        // VideoEditedInfo.roundVideo:Z & mutedVideo:Z via non-obfuscated ConvertVideoParams.isRound / muted
+        if (veiType.isNotEmpty()) {
+            val cvpDef = classDefByOrNull("Lorg/telegram/messenger/video/MediaCodecVideoConvertor\$ConvertVideoParams;")
+            if (cvpDef != null) {
+                for (m in cvpDef.methods) {
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    for (i in insns.indices) {
+                        val fr = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (insns[i].opcode == Opcode.IPUT_BOOLEAN && fr.definingClass == cvpDef.type) {
+                            if (fr.name == "isRound" && veiRoundField.isEmpty()) {
+                                for (j in (i - 1) downTo maxOf(0, i - 4)) {
+                                    val gfr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                    if (insns[j].opcode == Opcode.IGET_BOOLEAN && gfr.definingClass == veiType && gfr.type == "Z") {
+                                        veiRoundField = gfr.name
                                         break
                                     }
                                 }
-                                if (veiRoundField.isNotEmpty()) break
+                            } else if (fr.name == "muted" && veiMutedField.isEmpty()) {
+                                for (j in (i - 1) downTo maxOf(0, i - 4)) {
+                                    val gfr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                    if (insns[j].opcode == Opcode.IGET_BOOLEAN && gfr.definingClass == veiType && gfr.type == "Z") {
+                                        veiMutedField = gfr.name
+                                        break
+                                    }
+                                }
                             }
                         }
                     }
-                    break
                 }
             }
         }
@@ -1842,17 +1881,18 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     smiVeiField = classDefByOrNull(smiType)?.fields?.firstOrNull { it.type == veiType }?.name ?: ""
                 }
 
-                // Find smiIsVideoField: first IPUT_BOOLEAN on smiType right after IPUT_OBJECT smiVeiField
-                if (smiType.isNotEmpty() && smiVeiField.isNotEmpty()) {
+                // Find smiIsVideoField: first IGET_BOOLEAN on smiType right after createVei call
+                if (smiType.isNotEmpty()) {
                     for (i in pInsns.indices) {
-                        val fr = (pInsns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
-                        if (pInsns[i].opcode == Opcode.IPUT_OBJECT &&
-                            fr.definingClass == smiType &&
-                            fr.name == smiVeiField
+                        val r = (pInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                        if (pInsns[i].opcode == Opcode.INVOKE_STATIC &&
+                            r.definingClass == cls.type &&
+                            r.name == createVeiM.name &&
+                            r.returnType == veiType
                         ) {
-                            for (j in (i + 1) until minOf(pInsns.size, i + 6)) {
+                            for (j in (i + 1) until minOf(pInsns.size, i + 20)) {
                                 val fr2 = (pInsns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
-                                if (pInsns[j].opcode == Opcode.IPUT_BOOLEAN && fr2.definingClass == smiType && fr2.type == "Z") {
+                                if (pInsns[j].opcode == Opcode.IGET_BOOLEAN && fr2.definingClass == smiType && fr2.type == "Z") {
                                     smiIsVideoField = fr2.name
                                     break
                                 }
@@ -2007,13 +2047,14 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     val rets = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
                     for (idx in rets.reversed()) {
                         mUpd.addInstructions(
-                            idx,
+                            idx + 1,
                             """
-                            move-object/from16 v0, p0
                             iget-object v0, v0, $dialogsActType->$dlgClearCacheField:$dlgClearCacheFieldType
                             invoke-static {v0}, $MEDIA_TOOLS_CLASS->onDialogsUpdateClearCacheItem(Ljava/lang/Object;)V
+                            return-void
                             """.trimIndent(),
                         )
+                        mUpd.replaceInstruction(idx, "move-object/from16 v0, p0")
                     }
                     if (rets.isNotEmpty()) hookedUpd = true
                 }
@@ -2062,6 +2103,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             veiResHField,
             veiBitrateField,
             veiOrigPathField,
+            veiMutedField,
+            ioDismissName,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {

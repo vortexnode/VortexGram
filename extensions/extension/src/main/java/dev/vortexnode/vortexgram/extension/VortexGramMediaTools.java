@@ -78,6 +78,7 @@ public final class VortexGramMediaTools {
     private static volatile String ioClassName = "";
     private static volatile String ioPvAddItemName = "";
     private static volatile String ioGalAddItemName = "";
+    private static volatile String ioDismissName = "";
 
     private static volatile String caClassName = "";
     private static volatile String caPhotoLayoutFieldName = "";
@@ -97,6 +98,7 @@ public final class VortexGramMediaTools {
 
     private static volatile String veiClassName = "";
     private static volatile String veiRoundFieldName = "";
+    private static volatile String veiMutedFieldName = "";
     private static volatile String veiStartFieldName = "";
     private static volatile String veiEndFieldName = "";
     private static volatile String veiEstDurFieldName = "";
@@ -134,6 +136,7 @@ public final class VortexGramMediaTools {
     private static Method mPvSendPressed;
     private static Method mIoPvAddItem;
     private static Method mIoGalAddItem;
+    private static Method mIoDismiss;
 
     private static Field fCaPhotoLayout;
     private static Method mCaSendPressed;
@@ -150,6 +153,7 @@ public final class VortexGramMediaTools {
 
     private static Class<?> clsVei;
     private static Field fVeiRound;
+    private static Field fVeiMuted;
     private static Field fVeiStart;
     private static Field fVeiEnd;
     private static Field fVeiEstDur;
@@ -268,6 +272,8 @@ public final class VortexGramMediaTools {
         if (p.length >= 32) veiResHFieldName = p[31];
         if (p.length >= 33) veiBitrateFieldName = p[32];
         if (p.length >= 34) veiOrigPathFieldName = p[33];
+        if (p.length >= 35) veiMutedFieldName = p[34];
+        if (p.length >= 36) ioDismissName = p[35];
         stage2ReflectionInit = false;
     }
 
@@ -401,6 +407,10 @@ public final class VortexGramMediaTools {
                             );
                             mIoGalAddItem.setAccessible(true);
                         }
+                        if (!ioDismissName.isEmpty()) {
+                            mIoDismiss = ioCls.getDeclaredMethod(ioDismissName);
+                            mIoDismiss.setAccessible(true);
+                        }
                     }
                 } catch (Throwable ignored) {}
 
@@ -435,6 +445,7 @@ public final class VortexGramMediaTools {
                     if (!veiClassName.isEmpty()) {
                         clsVei = Class.forName(veiClassName, false, loader);
                         if (!veiRoundFieldName.isEmpty()) fVeiRound = findFieldInHierarchy(clsVei, veiRoundFieldName);
+                        if (!veiMutedFieldName.isEmpty()) fVeiMuted = findFieldInHierarchy(clsVei, veiMutedFieldName);
                         if (!veiStartFieldName.isEmpty()) fVeiStart = findFieldInHierarchy(clsVei, veiStartFieldName);
                         if (!veiEndFieldName.isEmpty()) fVeiEnd = findFieldInHierarchy(clsVei, veiEndFieldName);
                         if (!veiEstDurFieldName.isEmpty()) fVeiEstDur = findFieldInHierarchy(clsVei, veiEstDurFieldName);
@@ -892,6 +903,7 @@ public final class VortexGramMediaTools {
                 int roundIcon = resolveDrawableId(ctx, "input_video", 0x7f080321);
                 String roundLabel = VortexGramLocales.t(ctx, "send_video_as_round_action");
                 Runnable roundAction = () -> {
+                    dismissItemOptions(itemOptions);
                     forceNextVideoAsRound = true;
                     forceNextVideoAsRoundTs = SystemClock.uptimeMillis();
                     try {
@@ -908,6 +920,7 @@ public final class VortexGramMediaTools {
                 int fileIcon = resolveDrawableId(ctx, "msg_filehq", 0x7f080591);
                 String fileLabel = VortexGramLocales.t(ctx, "send_without_compression_action");
                 Runnable fileAction = () -> {
+                    dismissItemOptions(itemOptions);
                     try {
                         mPlMenuClick.invoke(photoLayout, 0);
                     } catch (Throwable t) {
@@ -920,6 +933,7 @@ public final class VortexGramMediaTools {
             int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f080685);
             String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
             Runnable spoilerAction = () -> {
+                dismissItemOptions(itemOptions);
                 forceNextMediaSpoiler = true;
                 forceNextMediaSpoilerTs = SystemClock.uptimeMillis();
                 try {
@@ -1050,11 +1064,14 @@ public final class VortexGramMediaTools {
                 if (wantSpoiler && fSmiSpoiler != null) {
                     fSmiSpoiler.setBoolean(item, true);
                 }
-                if (wantRound && fSmiIsVideo != null && fSmiIsVideo.getBoolean(item)) {
+                if (wantRound) {
                     Object vei = fSmiVei != null ? fSmiVei.get(item) : null;
-                    if (vei == null && fSmiPath != null) {
-                        String path = (String) fSmiPath.get(item);
-                        if (path != null && !path.isEmpty()) {
+                    String path = fSmiPath != null ? (String) fSmiPath.get(item) : null;
+                    boolean isVid = (fSmiIsVideo != null && fSmiIsVideo.getBoolean(item))
+                        || vei != null
+                        || isVideoPath(path);
+                    if (isVid) {
+                        if (vei == null && path != null && !path.isEmpty()) {
                             if (mSmhCreateVei != null) {
                                 vei = mSmhCreateVei.invoke(null, 0L, path);
                             }
@@ -1063,11 +1080,12 @@ public final class VortexGramMediaTools {
                                 if (fVeiOrigPath != null) fVeiOrigPath.set(vei, path);
                             }
                         }
-                    }
-                    if (vei != null) {
-                        applyRoundVideoParams(ctx, vei);
-                        if (fSmiVei != null) fSmiVei.set(item, vei);
-                        wantRound = false;
+                        if (vei != null) {
+                            applyRoundVideoParams(ctx, vei);
+                            if (fSmiVei != null) fSmiVei.set(item, vei);
+                            if (fSmiIsVideo != null) fSmiIsVideo.setBoolean(item, true);
+                            wantRound = false;
+                        }
                     }
                 }
             }
@@ -1081,9 +1099,28 @@ public final class VortexGramMediaTools {
         }
     }
 
+    private static void dismissItemOptions(Object itemOptions) {
+        if (itemOptions == null || mIoDismiss == null) return;
+        try {
+            mIoDismiss.invoke(itemOptions);
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean isVideoPath(String path) {
+        if (path == null || path.isEmpty()) return false;
+        String lower = path.toLowerCase(Locale.US);
+        return lower.endsWith(".mp4")
+            || lower.endsWith(".mov")
+            || lower.endsWith(".mkv")
+            || lower.endsWith(".webm")
+            || lower.endsWith(".3gp")
+            || lower.endsWith(".m4v");
+    }
+
     private static void applyRoundVideoParams(Context ctx, Object vei) throws Throwable {
         if (vei == null || fVeiRound == null) return;
         fVeiRound.setBoolean(vei, true);
+        if (fVeiMuted != null) fVeiMuted.setBoolean(vei, false);
         if (fVeiResW != null) fVeiResW.setInt(vei, 384);
         if (fVeiResH != null) fVeiResH.setInt(vei, 384);
         if (fVeiBitrate != null) fVeiBitrate.setInt(vei, 1000000);
@@ -1109,7 +1146,7 @@ public final class VortexGramMediaTools {
         }
 
         if (ctx != null) {
-            VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: applied (384x384, trimmed60s=" + trimmed + ")");
+            VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: applied (384x384, muted=false, trimmed60s=" + trimmed + ")");
         }
     }
 
