@@ -116,17 +116,17 @@ val localTelegramPremiumPatch = bytecodePatch(
         if (translateCtrlType != null) {
             val mTranslateCtrl = mutableClassDefBy(translateCtrlType!!)
 
-            // Restore stabilized 8-message batch cap (0x14 -> 0x8) alongside 25000-char (0x61a8) limit
-            val batchMethod = mTranslateCtrl.methods.firstOrNull { m ->
+            // Restore stabilized 8-message batch cap (0x14 -> 0x8) in ALL TranslateController batching methods
+            // (both text-batch and message-batch methods contain 0x61a8 + 0x14)
+            mTranslateCtrl.methods.filter { m ->
                 m.implementation?.instructions?.any { insn ->
                     (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x61a8
                 } == true &&
                     m.implementation?.instructions?.any { insn ->
                         (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x14
                     } == true
-            }
-            val batchInsns = batchMethod?.implementation?.instructions?.toList()
-            if (batchMethod != null && batchInsns != null) {
+            }.forEach { batchMethod ->
+                val batchInsns = batchMethod.implementation?.instructions?.toList() ?: return@forEach
                 val limitIdx = batchInsns.indexOfFirst { insn ->
                     (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x14
                 }
@@ -214,10 +214,20 @@ val localTelegramPremiumPatch = bytecodePatch(
             }
             if (toLangIdx >= 0) {
                 val reqReg = (mInsns[toLangIdx] as? TwoRegisterInstruction)?.registerB ?: -1
-                if (reqReg in 0..15) {
+                var batchReg = -1
+                for (j in (toLangIdx - 1) downTo maxOf(0, toLangIdx - 6)) {
+                    if (mInsns[j].opcode == Opcode.IGET_OBJECT) {
+                        val fr = (mInsns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fr != null && fr.type == "Ljava/lang/String;") {
+                            batchReg = (mInsns[j] as? TwoRegisterInstruction)?.registerB ?: -1
+                            break
+                        }
+                    }
+                }
+                if (reqReg in 0..15 && batchReg in 0..15) {
                     mMut.addInstructions(
                         toLangIdx + 1,
-                        "invoke-static {v$reqReg}, $LOCAL_PREMIUM_HOOKS_CLASS->logTranslateDispatch(Ljava/lang/Object;)V",
+                        "invoke-static {v$reqReg, v$batchReg}, $LOCAL_PREMIUM_HOOKS_CLASS->prepareTranslateRequest(Ljava/lang/Object;Ljava/lang/Object;)V",
                     )
                     loggedTranslateDispatch = true
                 }

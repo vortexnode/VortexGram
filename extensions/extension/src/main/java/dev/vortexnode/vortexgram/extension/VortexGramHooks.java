@@ -3025,30 +3025,75 @@ public final class VortexGramHooks {
         }
     }
 
-    public static void logTranslateDispatch(Object req) {
+    public static void prepareTranslateRequest(Object req, Object batch) {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null || req == null) return;
+            boolean localPrem = VortexGramPrefs.isLocalPremium(ctx);
+            boolean switchedToText = false;
+
+            java.lang.reflect.Field fFlags = null;
+            java.lang.reflect.Field fPeer = null;
+            java.lang.reflect.Field fId = null;
+            java.lang.reflect.Field fText = null;
+            java.lang.reflect.Field fLang = null;
+            try { fFlags = req.getClass().getField("flags"); } catch (Throwable ignored) {}
+            try { fPeer = req.getClass().getField("peer"); } catch (Throwable ignored) {}
+            try { fId = req.getClass().getField("id"); } catch (Throwable ignored) {}
+            try { fText = req.getClass().getField("text"); } catch (Throwable ignored) {}
+            try { fLang = req.getClass().getField("to_lang"); } catch (Throwable ignored) {}
+
+            // When Local Premium is enabled, Telegram's server rejects or stalls peer+id batch
+            // translation for non-Premium accounts on non-cached channels, whereas text-mode
+            // (flags |= 2, identical to manual single-post translation) works immediately.
+            if (localPrem && batch != null && fFlags != null && fId != null && fText != null) {
+                Object idsObj = fId.get(req);
+                Object textObj = fText.get(req);
+                boolean hasIds = (idsObj instanceof java.util.List) && !((java.util.List<?>) idsObj).isEmpty();
+                boolean hasTexts = (textObj instanceof java.util.List) && !((java.util.List<?>) textObj).isEmpty();
+                if (hasIds && !hasTexts) {
+                    java.util.List<?> batchTexts = null;
+                    for (java.lang.reflect.Field bf : batch.getClass().getDeclaredFields()) {
+                        if (java.util.ArrayList.class.isAssignableFrom(bf.getType())) {
+                            bf.setAccessible(true);
+                            Object val = bf.get(batch);
+                            if (val instanceof java.util.List && !((java.util.List<?>) val).isEmpty()) {
+                                Object first = ((java.util.List<?>) val).get(0);
+                                if (first != null && first.getClass().getName().endsWith("TL_textWithEntities")) {
+                                    batchTexts = (java.util.List<?>) val;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (batchTexts != null && !batchTexts.isEmpty()) {
+                        // Replace req.id with a fresh empty list (NEVER clear in place, since req.id aliases batch.ids!)
+                        fId.set(req, new java.util.ArrayList<Integer>());
+                        if (fPeer != null) fPeer.set(req, null);
+                        fText.set(req, new java.util.ArrayList<Object>(batchTexts));
+                        int flags = fFlags.getInt(req);
+                        fFlags.setInt(req, (flags & ~1) | 2);
+                        switchedToText = true;
+                    }
+                }
+            }
+
             int idCount = -1;
             int textCount = -1;
             String toLang = "?";
             try {
-                java.lang.reflect.Field fId = req.getClass().getField("id");
-                Object ids = fId.get(req);
+                Object ids = fId != null ? fId.get(req) : null;
                 if (ids instanceof java.util.List) idCount = ((java.util.List<?>) ids).size();
             } catch (Throwable ignored) {}
             try {
-                java.lang.reflect.Field fText = req.getClass().getField("text");
-                Object texts = fText.get(req);
+                Object texts = fText != null ? fText.get(req) : null;
                 if (texts instanceof java.util.List) textCount = ((java.util.List<?>) texts).size();
             } catch (Throwable ignored) {}
             try {
-                java.lang.reflect.Field fLang = req.getClass().getField("to_lang");
-                Object lang = fLang.get(req);
+                Object lang = fLang != null ? fLang.get(req) : null;
                 if (lang != null) toLang = String.valueOf(lang);
             } catch (Throwable ignored) {}
-            boolean localPrem = VortexGramPrefs.isLocalPremium(ctx);
-            VortexGramLogManager.i(ctx, "[TranslateDiag] dispatch server | ids=" + idCount + " | texts=" + textCount + " | to=" + toLang + " | localPrem=" + localPrem);
+            VortexGramLogManager.i(ctx, "[TranslateDiag] dispatch server | ids=" + idCount + " | texts=" + textCount + " | to=" + toLang + " | textMode=" + switchedToText);
         } catch (Throwable ignored) {}
     }
 
