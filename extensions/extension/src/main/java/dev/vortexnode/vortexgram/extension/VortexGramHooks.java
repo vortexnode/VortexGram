@@ -3097,6 +3097,28 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) {}
     }
 
+    private static volatile long translateAltCooldownUntilMs = 0L;
+    private static volatile long translateAltLastLogMs = 0L;
+
+    public static boolean shouldUseAltTranslateNow() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isLocalPremium(ctx)) return false;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (now < translateAltCooldownUntilMs) {
+                if (now - translateAltLastLogMs >= 5000L) {
+                    translateAltLastLogMs = now;
+                    long remSec = Math.max(1L, (translateAltCooldownUntilMs - now) / 1000L);
+                    VortexGramLogManager.i(ctx, "[TranslateDiag] dispatch alt (cooldown " + remSec + "s left)");
+                }
+                return true;
+            }
+            return false;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean shouldFallbackToAltTranslate(Object tlError) {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
@@ -3113,6 +3135,19 @@ public final class VortexGramHooks {
             }
             boolean localPrem = ctx != null && VortexGramPrefs.isLocalPremium(ctx);
             boolean fallback = localPrem && !"TO_LANG_INVALID".equalsIgnoreCase(text);
+            if (fallback && text != null) {
+                String upper = text.toUpperCase(java.util.Locale.US);
+                if (upper.startsWith("FLOOD_WAIT_") || upper.contains("QUOTA_EXCEEDED") || upper.contains("PREMIUM_ACCOUNT_REQUIRED") || upper.contains("TRANSLATIONS_DISABLED")) {
+                    long cooldownSec = 60L;
+                    if (upper.startsWith("FLOOD_WAIT_")) {
+                        try {
+                            long parsed = Long.parseLong(upper.substring("FLOOD_WAIT_".length()).trim());
+                            cooldownSec = Math.max(15L, Math.min(120L, parsed + 5L));
+                        } catch (Throwable ignored) {}
+                    }
+                    translateAltCooldownUntilMs = android.os.SystemClock.elapsedRealtime() + cooldownSec * 1000L;
+                }
+            }
             if (ctx != null) {
                 VortexGramLogManager.i(ctx, "[TranslateDiag] server error | code=" + code + " | text=" + text + " | fallbackAlt=" + fallback);
             }

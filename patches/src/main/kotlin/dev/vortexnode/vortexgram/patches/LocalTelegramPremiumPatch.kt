@@ -231,6 +231,32 @@ val localTelegramPremiumPatch = bytecodePatch(
                     )
                     loggedTranslateDispatch = true
                 }
+
+                // Also route directly to Telegram's built-in Google Translate ("alternative") during
+                // server FLOOD_WAIT/QUOTA_EXCEEDED cooldowns so batches don't waste a round-trip.
+                val altIdx = mInsns.indexOfFirst {
+                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "alternative"
+                }
+                if (altIdx >= 0) {
+                    for (j in (altIdx + 1) until minOf(mInsns.size, altIdx + 6)) {
+                        if (mInsns[j].opcode == Opcode.MOVE_RESULT) {
+                            val eqReg = (mInsns[j] as? OneRegisterInstruction)?.registerA ?: -1
+                            if (eqReg in 0..15) {
+                                mMut.addInstructions(
+                                    j + 1,
+                                    """
+                                    if-nez v$eqReg, :vg_alt_direct_ready
+                                    invoke-static {}, $LOCAL_PREMIUM_HOOKS_CLASS->shouldUseAltTranslateNow()Z
+                                    move-result v$eqReg
+                                    :vg_alt_direct_ready
+                                    nop
+                                    """.trimIndent(),
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
             }
         }
 
@@ -245,11 +271,14 @@ val localTelegramPremiumPatch = bytecodePatch(
                 val hasAltDisabled = mInsns.any {
                     ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "TRANSLATIONS_DISABLED_ALT"
                 }
+                val hasQuotaExceeded = mInsns.any {
+                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "QUOTA_EXCEEDED"
+                }
                 val hasResType = mInsns.any {
                     ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
                         "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_translateResult;"
                 }
-                hasAltDisabled && hasResType
+                hasAltDisabled && hasQuotaExceeded && hasResType
             } ?: return@classDefForEach
 
             val mMut = mutableClassDefBy(cls.type).methods.firstOrNull {
@@ -280,7 +309,7 @@ val localTelegramPremiumPatch = bytecodePatch(
                         break
                     }
                 }
-                if (moveResIdx >= 0 && errReg in 0..15 && resReg in 0..15) {
+                if (moveResIdx >= 0 && errReg in 0..15 && resReg in 0..15 && errReg != resReg) {
                     mMut.addInstructions(
                         moveResIdx + 1,
                         """
