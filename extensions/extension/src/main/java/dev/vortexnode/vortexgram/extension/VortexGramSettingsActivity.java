@@ -831,23 +831,161 @@ public class VortexGramSettingsActivity extends Activity {
 
             col.setOnClickListener(v -> {
                 if (spec.key.equals(selectedKey[0])) return;
-                new android.app.AlertDialog.Builder(this)
-                    .setTitle(VortexGramLocales.t(this, "app_icon_restart_title"))
-                    .setMessage(VortexGramLocales.t(this, "app_icon_restart_msg"))
-                    .setPositiveButton(VortexGramLocales.t(this, "app_icon_restart_btn"), (d, w) -> {
-                        if (VortexGramIcons.applyAppIconAndRestart(this, spec.key)) {
-                            selectedKey[0] = spec.key;
-                            refreshSelection.run();
-                        }
-                    })
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show();
+                showAppIconConfirmDialog(spec, () -> {
+                    if (VortexGramIcons.applyAppIconAndRestart(this, spec.key)) {
+                        selectedKey[0] = spec.key;
+                        refreshSelection.run();
+                    }
+                });
             });
             strip.addView(col, colLp);
         }
 
         refreshSelection.run();
         return container;
+    }
+
+    private void showAppIconConfirmDialog(VortexGramIcons.AppIconSpec spec, Runnable onConfirm) {
+        final android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        boolean dark = VortexGramOneUi.isDark(this);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        int padH = VortexGramOneUi.dp(this, 24);
+        int padV = VortexGramOneUi.dp(this, 22);
+        card.setPadding(padH, padV, padH, padV);
+
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(VortexGramOneUi.cardColor(this));
+        cardBg.setCornerRadius(VortexGramOneUi.dpf(this, 26f));
+        cardBg.setStroke(VortexGramOneUi.dp(this, 1), VortexGramOneUi.dividerColor(this));
+        card.setBackground(cardBg);
+
+        // Selected icon 56dp preview badge
+        int boxSize = VortexGramOneUi.dp(this, 68);
+        int imgSize = VortexGramOneUi.dp(this, 56);
+        FrameLayout iconBox = new FrameLayout(this);
+        GradientDrawable boxBg = new GradientDrawable();
+        boxBg.setColor(dark ? 0xFF232328 : 0xFFF2F3F5);
+        boxBg.setCornerRadius(VortexGramOneUi.dpf(this, 20f));
+        boxBg.setStroke(VortexGramOneUi.dp(this, 2), 0xFF00A884);
+        iconBox.setBackground(boxBg);
+        ImageView previewIv = new ImageView(this);
+        previewIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        previewIv.setImageDrawable(VortexGramIcons.loadAppIconPreview(this, spec));
+        iconBox.addView(previewIv, new FrameLayout.LayoutParams(imgSize, imgSize, Gravity.CENTER));
+        LinearLayout.LayoutParams iconBoxLp = new LinearLayout.LayoutParams(boxSize, boxSize);
+        iconBoxLp.bottomMargin = VortexGramOneUi.dp(this, 8);
+        card.addView(iconBox, iconBoxLp);
+
+        // Icon name label
+        TextView nameTv = new TextView(this);
+        nameTv.setText(VortexGramLocales.t(this, spec.labelKey));
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        nameTv.setTextColor(0xFF00A884);
+        nameTv.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        nameLp.bottomMargin = VortexGramOneUi.dp(this, 10);
+        card.addView(nameTv, nameLp);
+
+        // Title
+        TextView titleTv = new TextView(this);
+        titleTv.setText(VortexGramLocales.t(this, "app_icon_restart_title"));
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleTv.setTextColor(VortexGramOneUi.textPrimary(this));
+        titleTv.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        titleLp.bottomMargin = VortexGramOneUi.dp(this, 8);
+        card.addView(titleTv, titleLp);
+
+        // Subtitle
+        TextView msgTv = new TextView(this);
+        msgTv.setText(VortexGramLocales.t(this, "app_icon_restart_msg"));
+        msgTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        msgTv.setTextColor(VortexGramOneUi.textSecondary(this));
+        msgTv.setGravity(Gravity.CENTER);
+        msgTv.setLineSpacing(0f, 1.25f);
+        LinearLayout.LayoutParams msgLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        msgLp.bottomMargin = VortexGramOneUi.dp(this, 20);
+        card.addView(msgTv, msgLp);
+
+        // Side-by-side buttons row
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER);
+        int btnHeight = VortexGramOneUi.dp(this, 44);
+        int btnGap = VortexGramOneUi.dp(this, 10);
+
+        TextView cancelBtn = new TextView(this);
+        cancelBtn.setText(VortexGramLocales.t(this, "app_icon_restart_cancel"));
+        cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        cancelBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        cancelBtn.setTextColor(VortexGramOneUi.textPrimary(this));
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setSingleLine(true);
+        cancelBtn.setEllipsize(TextUtils.TruncateAt.END);
+        GradientDrawable cancelBg = new GradientDrawable();
+        cancelBg.setColor(dark ? 0xFF2A2A2F : 0xFFEAECEF);
+        cancelBg.setCornerRadius(VortexGramOneUi.dpf(this, 22f));
+        cancelBtn.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(VortexGramOneUi.rippleColor(this)),
+            cancelBg,
+            null
+        ));
+        cancelBtn.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(0, btnHeight, 1f);
+        cancelLp.rightMargin = btnGap / 2;
+        btnRow.addView(cancelBtn, cancelLp);
+
+        TextView applyBtn = new TextView(this);
+        applyBtn.setText(VortexGramLocales.t(this, "app_icon_restart_btn"));
+        applyBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        applyBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        applyBtn.setTextColor(0xFFFFFFFF);
+        applyBtn.setGravity(Gravity.CENTER);
+        applyBtn.setSingleLine(true);
+        applyBtn.setEllipsize(TextUtils.TruncateAt.END);
+        GradientDrawable applyBg = new GradientDrawable();
+        applyBg.setColor(0xFF00A884);
+        applyBg.setCornerRadius(VortexGramOneUi.dpf(this, 22f));
+        applyBtn.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33FFFFFF),
+            applyBg,
+            null
+        ));
+        applyBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (onConfirm != null) onConfirm.run();
+        });
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(0, btnHeight, 1f);
+        applyLp.leftMargin = btnGap / 2;
+        btnRow.addView(applyBtn, applyLp);
+
+        card.addView(btnRow, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        dialog.setContentView(card);
+        android.view.Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            int maxW = Math.min(
+                (int) (getResources().getDisplayMetrics().widthPixels * 0.88f),
+                VortexGramOneUi.dp(this, 360)
+            );
+            w.setLayout(maxW, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
     }
 
     private View buildNotifIconPickerRow() {

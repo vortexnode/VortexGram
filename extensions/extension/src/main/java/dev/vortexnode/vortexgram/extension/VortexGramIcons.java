@@ -108,17 +108,64 @@ public final class VortexGramIcons {
         return bridgeStatus;
     }
 
+    private static volatile boolean loggedResetBlock = false;
+
+    public static boolean shouldBlockStockIconReset() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return false;
+            String saved = VortexGramPrefs.getAppIcon(ctx);
+            if (saved == null || saved.isEmpty()) return false;
+            AppIconSpec custom = null;
+            for (AppIconSpec spec : APP_ICONS) {
+                if (spec.key.equals(saved) && spec.aliasClass.contains("VgIcon")) {
+                    custom = spec;
+                    break;
+                }
+            }
+            if (custom == null) return false;
+            PackageManager pm = ctx.getPackageManager();
+            String pkg = ctx.getPackageName();
+            ComponentName customCn = new ComponentName(pkg, custom.aliasClass);
+            if (pm.getComponentEnabledSetting(customCn) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                try {
+                    ComponentName defaultCn = new ComponentName(pkg, "org.telegram.messenger.DefaultIcon");
+                    if (pm.getComponentEnabledSetting(defaultCn) != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                        pm.setComponentEnabledSetting(
+                            defaultCn,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        );
+                    }
+                } catch (Throwable ignored) {}
+                if (!loggedResetBlock) {
+                    loggedResetBlock = true;
+                    VortexGramLogManager.i(ctx, "[Icons] Blocked stock DefaultIcon reset (active custom: " + saved + ")");
+                }
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     public static String getActiveAppIconKey(Context ctx) {
         if (ctx == null) return "default";
         try {
             PackageManager pm = ctx.getPackageManager();
             String pkg = ctx.getPackageName();
+            // Check non-default aliases first so a custom alias always wins over a stale DefaultIcon
             for (AppIconSpec spec : APP_ICONS) {
+                if ("default".equals(spec.key)) continue;
                 ComponentName cn = new ComponentName(pkg, spec.aliasClass);
-                int state = pm.getComponentEnabledSetting(cn);
-                if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                if (pm.getComponentEnabledSetting(cn) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                     return spec.key;
                 }
+            }
+            ComponentName defCn = new ComponentName(pkg, "org.telegram.messenger.DefaultIcon");
+            int defState = pm.getComponentEnabledSetting(defCn);
+            if (defState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    || defState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+                return "default";
             }
         } catch (Throwable ignored) {}
         String saved = VortexGramPrefs.getAppIcon(ctx);
@@ -205,25 +252,19 @@ public final class VortexGramIcons {
                 } catch (Throwable ignored) {}
             }
 
-            // 3. Relaunch cleanly on the newly enabled alias and terminate current process
-            try {
-                Intent restart = Intent.makeRestartActivityTask(targetCn);
-                restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                activity.startActivity(restart);
-            } catch (Throwable t) {
-                VortexGramLogManager.w(ctx, "[Icons] Relaunch intent warning: " + t.getMessage());
-            }
-
-            try {
-                activity.finishAffinity();
-            } catch (Throwable ignored) {}
-
+            // 3. Relaunch cleanly on the newly enabled alias without killing the newly launched task
             new Handler(Looper.getMainLooper()).postDelayed(() -> {
                 try {
-                    android.os.Process.killProcess(android.os.Process.myPid());
+                    Intent restart = Intent.makeRestartActivityTask(targetCn);
+                    restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    ctx.startActivity(restart);
+                } catch (Throwable t) {
+                    VortexGramLogManager.w(ctx, "[Icons] Relaunch intent warning: " + t.getMessage());
+                }
+                try {
+                    activity.finishAffinity();
                 } catch (Throwable ignored) {}
-                System.exit(0);
-            }, 250L);
+            }, 150L);
 
             return true;
         } catch (Throwable t) {

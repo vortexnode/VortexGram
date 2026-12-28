@@ -3591,6 +3591,58 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
+            // Stage 3.3 (0.1.0-test68-fix5): Guard LauncherIconController.setIcon(Icon) against startup reset to DefaultIcon
+            var iconResetGuardStatus = "miss"
+            var launcherIconSetClass: String? = null
+            var launcherIconSetMethod: String? = null
+            var launcherIconSetParam: String? = null
+            classDefForEach { cls ->
+                if (launcherIconSetClass != null) return@classDefForEach
+                if (cls.type.startsWith("Ldev/vortexnode/vortexgram/")) return@classDefForEach
+                for (m in cls.methods) {
+                    if (m.parameters.size != 1 || m.returnType != "V") continue
+                    if ((m.accessFlags and com.android.tools.smali.dexlib2.AccessFlags.STATIC.value) == 0) continue
+                    val callsSetComponent = m.implementation?.instructions?.any { insn ->
+                        if (insn.opcode != Opcode.INVOKE_VIRTUAL && insn.opcode != Opcode.INVOKE_VIRTUAL_RANGE) {
+                            return@any false
+                        }
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return@any false
+                        ref.definingClass == "Landroid/content/pm/PackageManager;" &&
+                            ref.name == "setComponentEnabledSetting" &&
+                            ref.parameterTypes == listOf("Landroid/content/ComponentName;", "I", "I")
+                    } == true
+                    if (callsSetComponent) {
+                        launcherIconSetClass = cls.type
+                        launcherIconSetMethod = m.name
+                        launcherIconSetParam = m.parameters[0].type
+                        break
+                    }
+                }
+            }
+            if (launcherIconSetClass != null && launcherIconSetMethod != null && launcherIconSetParam != null) {
+                val targetCls = mutableClassDefBy(launcherIconSetClass!!)
+                val targetMethod = targetCls.methods.firstOrNull {
+                    it.name == launcherIconSetMethod &&
+                        it.parameters.size == 1 &&
+                        it.parameters[0].type == launcherIconSetParam &&
+                        it.returnType == "V"
+                }
+                if (targetMethod != null) {
+                    targetMethod.addInstructions(
+                        0,
+                        """
+                        invoke-static {}, $ICONS_CLASS->shouldBlockStockIconReset()Z
+                        move-result v0
+                        if-eqz v0, :vg_allow_stock_icon
+                        return-void
+                        :vg_allow_stock_icon
+                        nop
+                        """.trimIndent(),
+                    )
+                    iconResetGuardStatus = "ok"
+                }
+            }
+
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
@@ -3602,7 +3654,7 @@ val vortexGramCorePatch = bytecodePatch(
                 invoke-static {v0}, $HOOKS_CLASS->registerStickersBridge(Ljava/lang/String;)V
                 const-string v0, "$qolBridgeStatus|$chatScrollMethodName|$pinnedBridgeExtra"
                 invoke-static {v0}, $INPUT_TOOLS_CLASS->registerQolBridge(Ljava/lang/String;)V
-                const-string v0, "notif_hooks=$notifIconHookCount"
+                const-string v0, "notif_hooks=$notifIconHookCount,reset_guard=$iconResetGuardStatus"
                 invoke-static {v0}, $ICONS_CLASS->registerBridge(Ljava/lang/String;)V
                 """.trimIndent(),
             )
