@@ -1536,7 +1536,8 @@ public final class VortexGramMediaTools {
         try {
             if (pvWindowViewFieldName != null && !pvWindowViewFieldName.isEmpty()) {
                 Class<?> pvCls = cl.loadClass("org.telegram.ui.PhotoViewer");
-                fPvWindowView = findFieldRecursive(pvCls, pvWindowViewFieldName);
+                fPvWindowView = pvCls.getDeclaredField(pvWindowViewFieldName);
+                fPvWindowView.setAccessible(true);
             }
             if (vpClassName != null && !vpClassName.isEmpty()) {
                 Class<?> vpCls = cl.loadClass(vpClassName);
