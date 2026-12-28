@@ -1550,6 +1550,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         // 48c. Discover Gallery Send OnLongClickListener (ChatAttachAlert + ItemOptions) & ChatAttachAlertPhotoLayout
         var galSendLongClickType: String? = null
         var galShowIdx = -1
+        var galShowName = ""
         var galCaReg = -1
         var galOptReg = -1
 
@@ -1629,6 +1630,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             caPhotoLayoutField = foundPlField
                             ioGalAddItemName = foundAddName
                             galShowIdx = k
+                            galShowName = rk.name
                             galCaReg = foundCaReg
                             galOptReg = optReg
                             break
@@ -1639,11 +1641,15 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         }
 
         var hookedGalPopup = false
-        if (galSendLongClickType != null && galShowIdx >= 0 && galCaReg in 0..15 && galOptReg in 0..15) {
+        if (galSendLongClickType != null && galShowIdx >= 0 && galShowName.isNotEmpty() && galCaReg in 0..15 && galOptReg in 0..15) {
             mutableClassDefBy(galSendLongClickType!!).methods.firstOrNull {
                 it.name == "onLongClick" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/view/View;"
             }?.let { mOnLong ->
                 mOnLong.addInstructions(
+                    galShowIdx + 1,
+                    "invoke-virtual {v$galOptReg}, $ioType->$galShowName()V",
+                )
+                mOnLong.replaceInstruction(
                     galShowIdx,
                     "invoke-static {v$galCaReg, v$galOptReg}, $MEDIA_TOOLS_CLASS->onGallerySendPopup(Ljava/lang/Object;Ljava/lang/Object;)V",
                 )
@@ -1757,6 +1763,22 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                 val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                 if (insn.opcode == Opcode.IPUT_BOOLEAN && fr.definingClass == cls.superclass && fr.type == "Z") {
                     peIsVideoField = fr.name
+                    if (veiRoundField.isEmpty() && veiType.isNotEmpty() && cls.superclass != null) {
+                        val superDef = classDefByOrNull(cls.superclass!!)
+                        if (superDef != null) {
+                            for (sm in superDef.methods) {
+                                val sInsns = sm.implementation?.instructions ?: continue
+                                for (si in sInsns) {
+                                    val sfr = (si as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                    if (si.opcode == Opcode.IGET_BOOLEAN && sfr.definingClass == veiType && sfr.type == "Z") {
+                                        veiRoundField = sfr.name
+                                        break
+                                    }
+                                }
+                                if (veiRoundField.isNotEmpty()) break
+                            }
+                        }
+                    }
                     break
                 }
             }
@@ -1896,6 +1918,9 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var chatCacheStatus = "miss"
         var dialogsActType = ""
         var dialogsActMethodName = ""
+        var dlgClearCacheField = ""
+        var dlgClearCacheFieldType = ""
+        var dlgUpdateMenuMethodName = ""
         classDefForEach { cls ->
             if (dialogsActType.isNotEmpty()) return@classDefForEach
             val targetM = cls.methods.firstOrNull { m ->
@@ -1908,18 +1933,47 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     m.parameters[4].type == "Ljava/util/HashSet;" &&
                     m.returnType == "V"
             } ?: return@classDefForEach
-            val hasClearIcon = cls.methods.any { m ->
-                m.implementation?.instructions?.any { insn ->
-                    (insn as? NarrowLiteralInstruction)?.narrowLiteral == 0x7f080569
-                } == true
+            var foundField = ""
+            var foundFieldType = ""
+            for (m in cls.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                for (i in insns.indices) {
+                    if ((insns[i] as? NarrowLiteralInstruction)?.narrowLiteral == 0x7f080569) {
+                        for (j in (i + 1) until minOf(insns.size, i + 10)) {
+                            val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (insns[j].opcode == Opcode.IPUT_OBJECT && fr.definingClass == cls.type) {
+                                foundField = fr.name
+                                foundFieldType = fr.type
+                                break
+                            }
+                        }
+                        if (foundField.isNotEmpty()) break
+                    }
+                }
+                if (foundField.isNotEmpty()) break
             }
-            if (hasClearIcon) {
+            if (foundField.isNotEmpty()) {
                 dialogsActType = cls.type
                 dialogsActMethodName = targetM.name
+                dlgClearCacheField = foundField
+                dlgClearCacheFieldType = foundFieldType
+                dlgUpdateMenuMethodName = cls.methods.firstOrNull { m ->
+                    (m.accessFlags and AccessFlags.STATIC.value) == 0 &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type == "Z" &&
+                        m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            insn.opcode == Opcode.IGET_OBJECT && fr != null && fr.definingClass == cls.type && fr.name == foundField
+                        } == true
+                }?.name ?: ""
             }
         }
         if (dialogsActType.isNotEmpty() && dialogsActMethodName.isNotEmpty()) {
-            mutableClassDefBy(dialogsActType).methods.firstOrNull { m ->
+            val mDlg = mutableClassDefBy(dialogsActType)
+            var hookedAct = false
+            var hookedUpd = false
+            mDlg.methods.firstOrNull { m ->
                 m.name == dialogsActMethodName &&
                     m.parameters.size == 5 &&
                     m.parameters[0].type == "Ljava/util/ArrayList;" &&
@@ -1940,8 +1994,31 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     nop
                     """.trimIndent(),
                 )
-                chatCacheStatus = "ok"
+                hookedAct = true
             }
+            if (dlgUpdateMenuMethodName.isNotEmpty() && dlgClearCacheField.isNotEmpty() && dlgClearCacheFieldType.isNotEmpty()) {
+                mDlg.methods.firstOrNull { m ->
+                    m.name == dlgUpdateMenuMethodName &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type == "Z" &&
+                        m.returnType == "V"
+                }?.let { mUpd ->
+                    val insns = mUpd.implementation?.instructions?.toList().orEmpty()
+                    val rets = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }
+                    for (idx in rets.reversed()) {
+                        mUpd.addInstructions(
+                            idx,
+                            """
+                            move-object/from16 v0, p0
+                            iget-object v0, v0, $dialogsActType->$dlgClearCacheField:$dlgClearCacheFieldType
+                            invoke-static {v0}, $MEDIA_TOOLS_CLASS->onDialogsUpdateClearCacheItem(Ljava/lang/Object;)V
+                            """.trimIndent(),
+                        )
+                    }
+                    if (rets.isNotEmpty()) hookedUpd = true
+                }
+            }
+            chatCacheStatus = if (hookedAct && hookedUpd) "ok" else "part($hookedAct/$hookedUpd)"
         }
 
         val flJavaClass = (fileLoadOpType ?: "").removePrefix("L").removeSuffix(";").replace('/', '.')

@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
  */
 public final class VortexGramMediaTools {
 
-    public static final int OPTION_CLEAR_CHAT_CACHE = 126;
+    public static final int OPTION_CLEAR_CHAT_CACHE = 124;
 
     private static volatile boolean mediaEnhancerPatched = false;
     private static volatile String mediaBridgeStatus = "none";
@@ -1133,6 +1133,25 @@ public final class VortexGramMediaTools {
         scanAndPromptClearCache(ctx, account, ids);
     }
 
+    public static void onDialogsUpdateClearCacheItem(Object subItem) {
+        if (!(subItem instanceof android.view.View)) return;
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx == null || !VortexGramPrefs.isClearChatCache(ctx)) return;
+        try {
+            ((android.view.View) subItem).setVisibility(android.view.View.VISIBLE);
+            int iconRes = resolveDrawableId(ctx, "msg_clearcache", 0x7f08056c);
+            String label = VortexGramLocales.t(ctx, "clear_chat_cache_menu");
+            try {
+                Method mSetIcon = subItem.getClass().getMethod("setIcon", int.class);
+                mSetIcon.invoke(subItem, iconRes);
+            } catch (Throwable ignored) {}
+            try {
+                Method mSetText = subItem.getClass().getMethod("setText", CharSequence.class);
+                mSetText.invoke(subItem, label);
+            } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+    }
+
     public static boolean onDialogsSelectedAction(Object dialogsActivity, ArrayList<?> selectedDialogs, int actionId) {
         if (actionId != 103) return false; // 0x67 = Clear from cache in DialogsActivity
         Context appCtx = VortexGramPrefs.getAppContext();
@@ -1225,7 +1244,7 @@ public final class VortexGramMediaTools {
                 .replace("%d", String.valueOf(paths.size()))
                 .replace("%s", sizeStr);
             String okText = VortexGramLocales.t(ctx, "clear_chat_cache_btn");
-            String cancelText = VortexGramLocales.t(ctx, "cancel");
+            String cancelText = VortexGramLocales.t(ctx, "btn_cancel");
 
             int theme = VortexGramOneUi.isDark(ctx)
                 ? android.R.style.Theme_DeviceDefault_Dialog_Alert
