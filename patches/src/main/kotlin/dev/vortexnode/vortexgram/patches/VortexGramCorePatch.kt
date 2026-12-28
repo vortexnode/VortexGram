@@ -28,17 +28,25 @@ private const val LONG_POSTS_CLASS = "Ldev/vortexnode/vortexgram/extension/Vorte
 private const val INPUT_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramInputTools;"
 private const val ICONS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramIcons;"
 private const val MANIFEST_ANDROID_NS = "http://schemas.android.com/apk/res/android"
-private val VG_APP_ICON_ALIASES = listOf(
-    "org.telegram.messenger.VgIconOcean" to "vg_icon_ocean.png",
-    "org.telegram.messenger.VgIconRed" to "vg_icon_red.png",
-    "org.telegram.messenger.VgIconGreen" to "vg_icon_green.png",
-    "org.telegram.messenger.VgIconYellow" to "vg_icon_yellow.png",
-    "org.telegram.messenger.VgIconGray" to "vg_icon_gray.png",
-    "org.telegram.messenger.VgIconPurple" to "vg_icon_purple.png",
-    "org.telegram.messenger.VgIconPink" to "vg_icon_pink.png",
-    "org.telegram.messenger.VgIconOrange" to "vg_icon_orange.png",
-    "org.telegram.messenger.VgIconBlack" to "vg_icon_black.png",
-    "org.telegram.messenger.VgIconWhite" to "vg_icon_white.png",
+private data class VgIconSlot(
+    val aliasName: String,
+    val bundledPng: String,
+    val resId: Int,
+    val apkResPath: String,
+)
+
+// 10 verified unused MediaRouter xxxhdpi PNG slots in Telegram 13.4.6 (zero references in code, zero resources.arsc edits)
+private val VG_APP_ICON_SLOTS = listOf(
+    VgIconSlot("org.telegram.messenger.VgIconOcean",  "vg_icon_ocean.png",  0x7f080232, "res/eV7.png"),
+    VgIconSlot("org.telegram.messenger.VgIconRed",    "vg_icon_red.png",    0x7f080233, "res/wB6.png"),
+    VgIconSlot("org.telegram.messenger.VgIconGreen",  "vg_icon_green.png",  0x7f080234, "res/svM.png"),
+    VgIconSlot("org.telegram.messenger.VgIconYellow", "vg_icon_yellow.png", 0x7f080235, "res/7OI.png"),
+    VgIconSlot("org.telegram.messenger.VgIconGray",   "vg_icon_gray.png",   0x7f080236, "res/3nG.png"),
+    VgIconSlot("org.telegram.messenger.VgIconPurple", "vg_icon_purple.png", 0x7f080237, "res/YMW.png"),
+    VgIconSlot("org.telegram.messenger.VgIconPink",   "vg_icon_pink.png",   0x7f080238, "res/PWC.png"),
+    VgIconSlot("org.telegram.messenger.VgIconOrange", "vg_icon_orange.png", 0x7f080239, "res/Tre.png"),
+    VgIconSlot("org.telegram.messenger.VgIconBlack",  "vg_icon_black.png",  0x7f08023a, "res/u-a.png"),
+    VgIconSlot("org.telegram.messenger.VgIconWhite",  "vg_icon_white.png",  0x7f08023b, "res/Ob_.png"),
 )
 private const val SETTINGS_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramSettingsActivity"
 private const val ABOUT_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramAboutActivity"
@@ -63,23 +71,17 @@ private val vortexGramResourcePatch = resourcePatch(
             writeText(metaText, Charsets.UTF_8)
         }
 
-        // Copy 10 custom VortexGram launcher icon PNGs and register them in resources.arsc
-        val iconResPaths = mutableListOf<String>()
+        // Overwrite 10 verified unused xxxhdpi PNG slots in-place (zero resources.arsc edits)
+        val installedSlots = mutableListOf<VgIconSlot>()
         val cl = object {}.javaClass.classLoader
-        for ((_, pngName) in VG_APP_ICON_ALIASES) {
-            val stream = cl.getResourceAsStream("vortexgram/icons/$pngName")
-                ?: cl.getResourceAsStream("/vortexgram/icons/$pngName")
-                ?: error("Missing bundled app icon resource: vortexgram/icons/$pngName")
-            val dest = get("res/$pngName")
-            dest.parentFile?.mkdirs()
+        for (slot in VG_APP_ICON_SLOTS) {
+            val dest = get(slot.apkResPath)
+            if (!dest.exists() || !dest.isFile) continue
+            val stream = cl.getResourceAsStream("vortexgram/icons/${slot.bundledPng}")
+                ?: cl.getResourceAsStream("/vortexgram/icons/${slot.bundledPng}")
+                ?: error("Missing bundled app icon resource: vortexgram/icons/${slot.bundledPng}")
             stream.use { input -> dest.writeBytes(input.readBytes()) }
-            iconResPaths.add("res/$pngName")
-        }
-        val arscFile = get("resources.arsc")
-        val allocatedIconIds = if (arscFile.exists() && arscFile.isFile) {
-            registerMipmapIconsInArsc(arscFile, iconResPaths)
-        } else {
-            emptyList()
+            installedSlots.add(slot)
         }
 
         document("AndroidManifest.xml").use { doc ->
@@ -115,7 +117,7 @@ private val vortexGramResourcePatch = resourcePatch(
             ensureActivity(SETTINGS_ACTIVITY)
             ensureActivity(ABOUT_ACTIVITY)
 
-            if (allocatedIconIds.size == VG_APP_ICON_ALIASES.size) {
+            if (installedSlots.isNotEmpty()) {
                 val aliases = appNode.getElementsByTagName("activity-alias")
                 var defaultAlias: Element? = null
                 val existingAliasNames = HashSet<String>()
@@ -128,12 +130,11 @@ private val vortexGramResourcePatch = resourcePatch(
                     }
                 }
                 if (defaultAlias != null) {
-                    for (idx in VG_APP_ICON_ALIASES.indices) {
-                        val aliasName = VG_APP_ICON_ALIASES[idx].first
-                        if (existingAliasNames.contains(aliasName)) continue
-                        val resRef = "@0x" + allocatedIconIds[idx].toString(16)
+                    for (slot in installedSlots) {
+                        if (existingAliasNames.contains(slot.aliasName)) continue
+                        val resRef = "@0x" + slot.resId.toString(16)
                         val clone = defaultAlias.cloneNode(true) as Element
-                        setAttr(clone, "name", aliasName)
+                        setAttr(clone, "name", slot.aliasName)
                         setAttr(clone, "enabled", "false")
                         setAttr(clone, "icon", resRef)
                         setAttr(clone, "roundIcon", resRef)
@@ -3563,248 +3564,3 @@ val vortexGramCorePatch = bytecodePatch(
 }
 
 
-private fun readArscStringPoolEntry(data: ByteArray, spOff: Int, index: Int): String? {
-    val buf = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    val spType = buf.getShort(spOff).toInt() and 0xFFFF
-    val spHdrSize = buf.getShort(spOff + 2).toInt() and 0xFFFF
-    val spChunkSize = buf.getInt(spOff + 4)
-    if (spType != 0x0001 || spHdrSize < 28 || spOff + spChunkSize > data.size) return null
-    val strCount = buf.getInt(spOff + 8)
-    if (index < 0 || index >= strCount) return null
-    val flags = buf.getInt(spOff + 16)
-    val stringsStart = buf.getInt(spOff + 20)
-    val isUtf8 = (flags and 0x100) != 0
-    val relOff = buf.getInt(spOff + 28 + index * 4)
-    var p = spOff + stringsStart + relOff
-    if (p < spOff + stringsStart || p >= spOff + spChunkSize) return null
-    return if (isUtf8) {
-        val b1 = data[p++].toInt() and 0xFF
-        if ((b1 and 0x80) != 0) p++
-        var u8Len = data[p++].toInt() and 0xFF
-        if ((u8Len and 0x80) != 0) {
-            u8Len = ((u8Len and 0x7F) shl 8) or (data[p++].toInt() and 0xFF)
-        }
-        if (p + u8Len > data.size) return null
-        String(data, p, u8Len, Charsets.UTF_8)
-    } else {
-        var u16Len = buf.getShort(p).toInt() and 0xFFFF
-        p += 2
-        if ((u16Len and 0x8000) != 0) {
-            u16Len = ((u16Len and 0x7FFF) shl 16) or (buf.getShort(p).toInt() and 0xFFFF)
-            p += 2
-        }
-        if (p + u16Len * 2 > data.size) return null
-        String(data, p, u16Len * 2, Charsets.UTF_16LE)
-    }
-}
-
-private fun encodeArscString(value: String, isUtf8: Boolean): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
-    if (isUtf8) {
-        val u8 = value.toByteArray(Charsets.UTF_8)
-        val u16Len = value.length
-        if (u16Len >= 0x80) {
-            out.write(0x80 or ((u16Len shr 8) and 0x7F))
-            out.write(u16Len and 0xFF)
-        } else {
-            out.write(u16Len)
-        }
-        if (u8.size >= 0x80) {
-            out.write(0x80 or ((u8.size shr 8) and 0x7F))
-            out.write(u8.size and 0xFF)
-        } else {
-            out.write(u8.size)
-        }
-        out.write(u8)
-        out.write(0)
-    } else {
-        val u16 = value.toByteArray(Charsets.UTF_16LE)
-        val len = value.length
-        out.write(len and 0xFF)
-        out.write((len shr 8) and 0xFF)
-        out.write(u16)
-        out.write(0)
-        out.write(0)
-    }
-    return out.toByteArray()
-}
-
-private fun registerMipmapIconsInArsc(arscFile: java.io.File, resPaths: List<String>): List<Int> {
-    if (resPaths.isEmpty()) return emptyList()
-    val data = arscFile.readBytes()
-    if (data.size < 40) return emptyList()
-    val buf = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    val tableType = buf.getShort(0).toInt() and 0xFFFF
-    val tableHdrSize = buf.getShort(2).toInt() and 0xFFFF
-    if (tableType != 0x0002 || tableHdrSize < 12) return emptyList()
-
-    val spOff = tableHdrSize
-    val spType = buf.getShort(spOff).toInt() and 0xFFFF
-    val spHdrSize = buf.getShort(spOff + 2).toInt() and 0xFFFF
-    val spChunkSize = buf.getInt(spOff + 4)
-    if (spType != 0x0001 || spHdrSize < 28 || spOff + spChunkSize > data.size) return emptyList()
-
-    val origPkgOff = spOff + spChunkSize
-    if (origPkgOff + 284 > data.size) return emptyList()
-    val pkgType = buf.getShort(origPkgOff).toInt() and 0xFFFF
-    val pkgHdrSize = buf.getShort(origPkgOff + 2).toInt() and 0xFFFF
-    val origPkgChunkSize = buf.getInt(origPkgOff + 4)
-    if (pkgType != 0x0200 || origPkgOff + origPkgChunkSize > data.size) return emptyList()
-
-    val pkgId = buf.getInt(origPkgOff + 8)
-    val typeStringsRel = buf.getInt(origPkgOff + 268)
-    val typeStringsOff = origPkgOff + typeStringsRel
-    if (typeStringsOff + 28 > data.size) return emptyList()
-    val typeStrCount = buf.getInt(typeStringsOff + 8)
-    var mipmapTypeId = -1
-    for (i in 0 until typeStrCount) {
-        if (readArscStringPoolEntry(data, typeStringsOff, i) == "mipmap") {
-            mipmapTypeId = i + 1
-            break
-        }
-    }
-    if (mipmapTypeId <= 0) return emptyList()
-
-    // Locate RES_TABLE_TYPE_SPEC_TYPE (0x0202) for mipmapTypeId inside package
-    var tsPos = -1
-    var tsSize = 0
-    var oldEntryCount = 0
-    var pos = origPkgOff + pkgHdrSize
-    val origPkgEnd = origPkgOff + origPkgChunkSize
-    while (pos + 16 <= origPkgEnd) {
-        val cType = buf.getShort(pos).toInt() and 0xFFFF
-        val cSize = buf.getInt(pos + 4)
-        if (cSize <= 0 || pos + cSize > origPkgEnd) break
-        if (cType == 0x0202) {
-            val id = data[pos + 8].toInt() and 0xFF
-            if (id == mipmapTypeId) {
-                tsPos = pos
-                tsSize = cSize
-                oldEntryCount = buf.getInt(pos + 12)
-                break
-            }
-        }
-        pos += cSize
-    }
-    if (tsPos < 0 || tsSize < 16) return emptyList()
-
-    // Step 1: Append resPaths to Global StringPool
-    val n = resPaths.size
-    val strCount = buf.getInt(spOff + 8)
-    val styleCount = buf.getInt(spOff + 12)
-    val flags = buf.getInt(spOff + 16)
-    val stringsStart = buf.getInt(spOff + 20)
-    val stylesStart = buf.getInt(spOff + 24)
-    val isUtf8 = (flags and 0x100) != 0
-
-    val oldStrEnd = if (stylesStart != 0) (spOff + stylesStart) else (spOff + spChunkSize)
-    val oldStrDataLen = oldStrEnd - (spOff + stringsStart)
-
-    val appendedStrBuf = java.io.ByteArrayOutputStream()
-    val newRelOffsets = IntArray(n)
-    for (k in 0 until n) {
-        newRelOffsets[k] = oldStrDataLen + appendedStrBuf.size()
-        appendedStrBuf.write(encodeArscString(resPaths[k], isUtf8))
-    }
-    val rawAddedLen = appendedStrBuf.size()
-    val pad = (4 - ((oldStrDataLen + rawAddedLen) % 4)) % 4
-    for (pIdx in 0 until pad) appendedStrBuf.write(0)
-    val appendedStrBytes = appendedStrBuf.toByteArray()
-
-    val newStringsStart = stringsStart + n * 4
-    val newStylesStart = if (stylesStart != 0) (stylesStart + n * 4 + appendedStrBytes.size) else 0
-    val newSpChunkSize = spChunkSize + n * 4 + appendedStrBytes.size
-
-    // Step 2: Build new default-config RES_TABLE_TYPE_TYPE (0x0201) for our n new mipmap entries
-    val newEntryCount = oldEntryCount + n
-    val newTsSize = tsSize + n * 4
-    val typeHdrSize = 84
-    val entriesStart = typeHdrSize + newEntryCount * 4
-    val typeChunkSize = entriesStart + n * 16
-    val typeBuf = java.nio.ByteBuffer.allocate(typeChunkSize).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    typeBuf.putShort(0, 0x0201.toShort())
-    typeBuf.putShort(2, typeHdrSize.toShort())
-    typeBuf.putInt(4, typeChunkSize)
-    typeBuf.put(8, mipmapTypeId.toByte())
-    typeBuf.put(9, 0.toByte())
-    typeBuf.putShort(10, 0.toShort())
-    typeBuf.putInt(12, newEntryCount)
-    typeBuf.putInt(16, entriesStart)
-    typeBuf.putInt(20, 64) // ResTable_config.size = 64 (default config)
-    for (i in 0 until oldEntryCount) {
-        typeBuf.putInt(typeHdrSize + i * 4, -1)
-    }
-    for (k in 0 until n) {
-        typeBuf.putInt(typeHdrSize + (oldEntryCount + k) * 4, k * 16)
-    }
-    for (k in 0 until n) {
-        val ep = entriesStart + k * 16
-        typeBuf.putShort(ep, 8.toShort())      // ResTable_entry.size
-        typeBuf.putShort(ep + 2, 0.toShort())  // ResTable_entry.flags
-        typeBuf.putInt(ep + 4, 0)              // ResTable_entry.key.index
-        typeBuf.putShort(ep + 8, 8.toShort())  // Res_value.size
-        typeBuf.put(ep + 10, 0.toByte())       // Res_value.res0
-        typeBuf.put(ep + 11, 3.toByte())       // Res_value.dataType = TYPE_STRING
-        typeBuf.putInt(ep + 12, strCount + k)  // Res_value.data = global string pool index
-    }
-
-    val pkgDelta = n * 4 + typeChunkSize
-    val out = java.io.ByteArrayOutputStream(data.size + n * 4 + appendedStrBytes.size + pkgDelta)
-
-    // Table header
-    out.write(data, 0, tableHdrSize)
-
-    // Updated Global StringPool
-    val spHdr = java.nio.ByteBuffer.allocate(28).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    spHdr.putShort(spType.toShort())
-    spHdr.putShort(spHdrSize.toShort())
-    spHdr.putInt(newSpChunkSize)
-    spHdr.putInt(strCount + n)
-    spHdr.putInt(styleCount)
-    spHdr.putInt(flags)
-    spHdr.putInt(newStringsStart)
-    spHdr.putInt(newStylesStart)
-    out.write(spHdr.array())
-
-    val strOffsEnd = spOff + 28 + strCount * 4
-    val styleOffsEnd = spOff + stringsStart
-    out.write(data, spOff + 28, strOffsEnd - (spOff + 28))
-    val newOffsBuf = java.nio.ByteBuffer.allocate(n * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    for (off in newRelOffsets) newOffsBuf.putInt(off)
-    out.write(newOffsBuf.array())
-    if (styleOffsEnd > strOffsEnd) {
-        out.write(data, strOffsEnd, styleOffsEnd - strOffsEnd)
-    }
-    out.write(data, spOff + stringsStart, oldStrDataLen)
-    out.write(appendedStrBytes)
-    if (stylesStart != 0) {
-        out.write(data, spOff + stylesStart, (spOff + spChunkSize) - (spOff + stylesStart))
-    }
-
-    // Updated Package chunk
-    val newPkgOff = out.size()
-    out.write(data, origPkgOff, tsPos - origPkgOff)
-
-    val tsHdr = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    tsHdr.putShort(0x0202.toShort())
-    tsHdr.putShort(16.toShort())
-    tsHdr.putInt(newTsSize)
-    tsHdr.put(mipmapTypeId.toByte())
-    tsHdr.put(0.toByte())
-    tsHdr.putShort(0.toShort())
-    tsHdr.putInt(newEntryCount)
-    out.write(tsHdr.array())
-    out.write(data, tsPos + 16, tsSize - 16)
-    out.write(ByteArray(n * 4))
-
-    out.write(typeBuf.array())
-    out.write(data, tsPos + tsSize, data.size - (tsPos + tsSize))
-
-    val patched = out.toByteArray()
-    val pBuf = java.nio.ByteBuffer.wrap(patched).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    pBuf.putInt(4, patched.size)
-    pBuf.putInt(newPkgOff + 4, origPkgChunkSize + pkgDelta)
-
-    arscFile.writeBytes(patched)
-    return (0 until n).map { k -> (pkgId shl 24) or (mipmapTypeId shl 16) or (oldEntryCount + k) }
-}
