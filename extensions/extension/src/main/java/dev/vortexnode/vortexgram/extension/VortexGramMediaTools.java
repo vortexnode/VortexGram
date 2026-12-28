@@ -107,6 +107,7 @@ public final class VortexGramMediaTools {
     private static volatile boolean hudLoggedFirstTick = false;
     private static WeakReference<TextView> hudViewRef = null;
     private static int hudLastIconType = -1;
+    private static int hudLastLayoutMode = -1;
     private static Runnable hudTickRunnable = null;
     private static long hudLastRxBytes = -1L;
     private static long hudLastSampleMs = 0L;
@@ -1966,9 +1967,6 @@ public final class VortexGramMediaTools {
                         Gravity.TOP | Gravity.END
                     );
                     float density = hostView.getResources().getDisplayMetrics().density;
-                    int statusBarH = getStatusBarHeightPx(hostView.getContext());
-                    lp.topMargin = statusBarH + Math.round(56f * density);
-                    lp.rightMargin = Math.round(12f * density);
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                         tv.setElevation(24f * density);
                         tv.setTranslationZ(24f * density);
@@ -1977,6 +1975,8 @@ public final class VortexGramMediaTools {
                     tv.bringToFront();
                     hudViewRef = new WeakReference<>(tv);
                 }
+                hudLastLayoutMode = -1;
+                updateHudLayoutForOrientation(tv, hostView);
                 hudLastIconType = -1;
                 applyHudIcon(tv, HudIconDrawable.TYPE_DOWNLOAD);
                 tv.setText("...");
@@ -2087,6 +2087,9 @@ public final class VortexGramMediaTools {
                 iconType = playing ? HudIconDrawable.TYPE_DOWNLOAD : HudIconDrawable.TYPE_PAUSE;
                 text = speedStr + " · +" + aheadSec + "s";
             }
+            if (tv.getParent() instanceof View) {
+                updateHudLayoutForOrientation(tv, (View) tv.getParent());
+            }
             applyHudIcon(tv, iconType);
             tv.setText(text);
             tv.setVisibility(View.VISIBLE);
@@ -2122,6 +2125,7 @@ public final class VortexGramMediaTools {
                 }
             }
             hudViewRef = null;
+            hudLastLayoutMode = -1;
             hudLastRxBytes = -1L;
             hudSmoothedBps = 0.0;
         });
@@ -2149,6 +2153,39 @@ public final class VortexGramMediaTools {
         tv.setFocusable(false);
         tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         return tv;
+    }
+
+    private static void updateHudLayoutForOrientation(TextView tv, View hostView) {
+        if (tv == null || hostView == null) return;
+        int w = hostView.getWidth();
+        int h = hostView.getHeight();
+        boolean isLandscape;
+        if (w > 0 && h > 0) {
+            isLandscape = w > h;
+        } else {
+            isLandscape = hostView.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        }
+        int mode = isLandscape ? 1 : 0;
+        if (hudLastLayoutMode == mode) return;
+        ViewGroup.LayoutParams rawLp = tv.getLayoutParams();
+        if (!(rawLp instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) rawLp;
+        float density = hostView.getResources().getDisplayMetrics().density;
+        if (isLandscape) {
+            // Top bar in landscape: sit on the top row in the open gap between "X of Y" and Share/Settings/More
+            lp.gravity = Gravity.TOP | Gravity.END;
+            lp.topMargin = Math.round(10f * density);
+            lp.rightMargin = Math.round(156f * density);
+        } else {
+            // Portrait: sit cleanly in the top-right letterbox right below the action bar
+            int statusBarH = getStatusBarHeightPx(hostView.getContext());
+            lp.gravity = Gravity.TOP | Gravity.END;
+            lp.topMargin = statusBarH + Math.round(56f * density);
+            lp.rightMargin = Math.round(12f * density);
+        }
+        hudLastLayoutMode = mode;
+        tv.setLayoutParams(lp);
     }
 
     private static void applyHudIcon(TextView tv, int iconType) {
