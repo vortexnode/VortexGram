@@ -189,10 +189,13 @@ val localTelegramPremiumPatch = bytecodePatch(
             }
         }
 
-        // 4. Diagnostics: log outgoing batch TL_messages_translateText requests (ids/texts/to_lang/localPrem)
-        var loggedTranslateDispatch = false
+        // 4. Route Local Premium auto-translate directly to Telegram's built-in "alternative"
+        //    translator (Google Translate translate.googleapis.com/translate_a/single?client=gtx),
+        //    matching how Nekogram/exteraGram/Cherrygram provide instant, quota-free chat translation
+        //    without Telegram's server-side Premium checks or peer+id stalls.
+        var hookedAltTranslate = false
         classDefForEach { cls ->
-            if (loggedTranslateDispatch) return@classDefForEach
+            if (hookedAltTranslate) return@classDefForEach
             val targetM = cls.methods.firstOrNull { m ->
                 val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
                 val hasAlt = mInsns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "alternative" }
@@ -204,123 +207,28 @@ val localTelegramPremiumPatch = bytecodePatch(
                 it.name == targetM.name && it.parameterTypes == targetM.parameterTypes && it.returnType == targetM.returnType
             } ?: return@classDefForEach
             val mInsns = mMut.implementation?.instructions?.toList() ?: return@classDefForEach
-            val toLangIdx = mInsns.indexOfFirst { insn ->
-                insn.opcode == Opcode.IPUT_OBJECT &&
-                    ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
-                        ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_translateText;" &&
-                            ref.name == "to_lang" &&
-                            ref.type == "Ljava/lang/String;"
-                    } == true
+            val altIdx = mInsns.indexOfFirst {
+                ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "alternative"
             }
-            if (toLangIdx >= 0) {
-                val reqReg = (mInsns[toLangIdx] as? TwoRegisterInstruction)?.registerB ?: -1
-                var batchReg = -1
-                for (j in (toLangIdx - 1) downTo maxOf(0, toLangIdx - 6)) {
-                    if (mInsns[j].opcode == Opcode.IGET_OBJECT) {
-                        val fr = (mInsns[j] as? ReferenceInstruction)?.reference as? FieldReference
-                        if (fr != null && fr.type == "Ljava/lang/String;") {
-                            batchReg = (mInsns[j] as? TwoRegisterInstruction)?.registerB ?: -1
-                            break
+            if (altIdx >= 0) {
+                for (j in (altIdx + 1) until minOf(mInsns.size, altIdx + 6)) {
+                    if (mInsns[j].opcode == Opcode.MOVE_RESULT) {
+                        val eqReg = (mInsns[j] as? OneRegisterInstruction)?.registerA ?: -1
+                        if (eqReg in 0..15) {
+                            mMut.addInstructions(
+                                j + 1,
+                                """
+                                if-nez v$eqReg, :vg_alt_direct_ready
+                                invoke-static {}, $LOCAL_PREMIUM_HOOKS_CLASS->shouldUseAltTranslateNow()Z
+                                move-result v$eqReg
+                                :vg_alt_direct_ready
+                                nop
+                                """.trimIndent(),
+                            )
+                            hookedAltTranslate = true
                         }
-                    }
-                }
-                if (reqReg in 0..15 && batchReg in 0..15) {
-                    mMut.addInstructions(
-                        toLangIdx + 1,
-                        "invoke-static {v$reqReg, v$batchReg}, $LOCAL_PREMIUM_HOOKS_CLASS->prepareTranslateRequest(Ljava/lang/Object;Ljava/lang/Object;)V",
-                    )
-                    loggedTranslateDispatch = true
-                }
-
-                // Also route directly to Telegram's built-in Google Translate ("alternative") during
-                // server FLOOD_WAIT/QUOTA_EXCEEDED cooldowns so batches don't waste a round-trip.
-                val altIdx = mInsns.indexOfFirst {
-                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "alternative"
-                }
-                if (altIdx >= 0) {
-                    for (j in (altIdx + 1) until minOf(mInsns.size, altIdx + 6)) {
-                        if (mInsns[j].opcode == Opcode.MOVE_RESULT) {
-                            val eqReg = (mInsns[j] as? OneRegisterInstruction)?.registerA ?: -1
-                            if (eqReg in 0..15) {
-                                mMut.addInstructions(
-                                    j + 1,
-                                    """
-                                    if-nez v$eqReg, :vg_alt_direct_ready
-                                    invoke-static {}, $LOCAL_PREMIUM_HOOKS_CLASS->shouldUseAltTranslateNow()Z
-                                    move-result v$eqReg
-                                    :vg_alt_direct_ready
-                                    nop
-                                    """.trimIndent(),
-                                )
-                            }
-                            break
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Instant fallback to Telegram's built-in Google Translate (alternativeTranslate) when
-        //    TL_messages_translateText fails with any server error (e.g. FLOOD_WAIT / QUOTA_EXCEEDED /
-        //    PREMIUM_ACCOUNT_REQUIRED) instead of looping retries every second.
-        var hookedTranslateFallback = false
-        classDefForEach { cls ->
-            if (hookedTranslateFallback) return@classDefForEach
-            val targetM = cls.methods.firstOrNull { m ->
-                val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
-                val hasAltDisabled = mInsns.any {
-                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "TRANSLATIONS_DISABLED_ALT"
-                }
-                val hasQuotaExceeded = mInsns.any {
-                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "QUOTA_EXCEEDED"
-                }
-                val hasResType = mInsns.any {
-                    ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
-                        "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_translateResult;"
-                }
-                hasAltDisabled && hasQuotaExceeded && hasResType
-            } ?: return@classDefForEach
-
-            val mMut = mutableClassDefBy(cls.type).methods.firstOrNull {
-                it.name == targetM.name && it.parameterTypes == targetM.parameterTypes && it.returnType == targetM.returnType
-            } ?: return@classDefForEach
-            val mInsns = mMut.implementation?.instructions?.toList() ?: return@classDefForEach
-
-            val altStrIdx = mInsns.indexOfFirst {
-                ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "TRANSLATIONS_DISABLED_ALT"
-            }
-            if (altStrIdx >= 0) {
-                var errReg = -1
-                var moveResIdx = -1
-                var resReg = -1
-                for (j in (altStrIdx + 1) until minOf(mInsns.size, altStrIdx + 8)) {
-                    val insn = mInsns[j]
-                    if (insn.opcode == Opcode.IGET_OBJECT) {
-                        val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference
-                        if (fr != null &&
-                            fr.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_error;" &&
-                            fr.name == "text"
-                        ) {
-                            errReg = (insn as? TwoRegisterInstruction)?.registerB ?: -1
-                        }
-                    } else if (insn.opcode == Opcode.MOVE_RESULT && errReg >= 0) {
-                        moveResIdx = j
-                        resReg = (insn as? OneRegisterInstruction)?.registerA ?: -1
                         break
                     }
-                }
-                if (moveResIdx >= 0 && errReg in 0..15 && resReg in 0..15 && errReg != resReg) {
-                    mMut.addInstructions(
-                        moveResIdx + 1,
-                        """
-                        if-nez v$resReg, :vg_alt_translate_ready
-                        invoke-static {v$errReg}, $LOCAL_PREMIUM_HOOKS_CLASS->shouldFallbackToAltTranslate(Ljava/lang/Object;)Z
-                        move-result v$resReg
-                        :vg_alt_translate_ready
-                        nop
-                        """.trimIndent(),
-                    )
-                    hookedTranslateFallback = true
                 }
             }
         }
