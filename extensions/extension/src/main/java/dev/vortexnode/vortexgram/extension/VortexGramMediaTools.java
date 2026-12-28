@@ -81,6 +81,9 @@ public final class VortexGramMediaTools {
     private static volatile WeakReference<Object> activePhotoViewerRef = null;
     private static volatile WeakReference<Object> activePhotoViewerPlayerRef = null;
     private static volatile long lastPrefetchBlockLogMs = 0L;
+    private static volatile long lastKnownBufAheadMs = -1L;
+    private static volatile long hudStartUptimeMs = 0L;
+    private static volatile boolean hudLoggedFirstTick = false;
     private static WeakReference<TextView> hudViewRef = null;
     private static Runnable hudTickRunnable = null;
     private static long hudLastRxBytes = -1L;
@@ -1587,6 +1590,7 @@ public final class VortexGramMediaTools {
     public static void onVideoPlayerPaused(Object videoPlayer) {
         if (videoPlayer == null) return;
         playerPausedMap.put(videoPlayer, Boolean.TRUE);
+        updateBufAheadFromMainThread(videoPlayer);
     }
 
     public static void onVideoPlayerPlaying(Object videoPlayer) {
@@ -1600,6 +1604,8 @@ public final class VortexGramMediaTools {
         playerPausedMap.put(videoPlayer, !playWhenReady);
         if (playWhenReady) {
             resumePausedStreamOps(videoPlayer.getClass().getClassLoader());
+        } else {
+            updateBufAheadFromMainThread(videoPlayer);
         }
     }
 
@@ -1613,12 +1619,25 @@ public final class VortexGramMediaTools {
         if (videoPlayer == null) return;
         playerPausedMap.remove(videoPlayer);
         playerSeekGraceUntil.remove(videoPlayer);
+        // Never resume stream ops on release: PhotoViewer is closing and cancelling FileLoadOperation.
+        synchronized (pausedStreamOps) {
+            pausedStreamOps.clear();
+        }
         WeakReference<Object> activeVpRef = activePhotoViewerPlayerRef;
         if (activeVpRef != null && activeVpRef.get() == videoPlayer) {
             activePhotoViewerPlayerRef = null;
-            stopVideoHud();
+            lastKnownBufAheadMs = -1L;
+            stopVideoHud("player_released");
         }
-        resumePausedStreamOps(videoPlayer.getClass().getClassLoader());
+    }
+
+    private static void updateBufAheadFromMainThread(Object vp) {
+        if (vp == null || Looper.myLooper() != Looper.getMainLooper()) return;
+        long posMs = invokeLongGetter(mVpGetCurPos, vp);
+        long bufMs = invokeLongGetter(mVpGetBufPos, vp);
+        if (posMs >= 0 && bufMs >= 0) {
+            lastKnownBufAheadMs = Math.max(0L, bufMs - posMs);
+        }
     }
 
     public static boolean shouldBlockPausedPrefetch(Object loadControl, long bufferedDurationUs) {
@@ -1658,10 +1677,9 @@ public final class VortexGramMediaTools {
         Long graceUntil = playerSeekGraceUntil.get(vp);
         if (graceUntil != null && SystemClock.uptimeMillis() < graceUntil) return false;
 
-        // Allow initial 2s buffer to finish before cutting stream requests
-        long posMs = invokeLongGetter(mVpGetCurPos, vp);
-        long bufMs = invokeLongGetter(mVpGetBufPos, vp);
-        if (posMs >= 0 && bufMs >= 0 && (bufMs - posMs) < 2000L) {
+        // Read main-thread-cached buffer ahead (never call ExoPlayer from Utilities.stageQueue!)
+        long cachedAhead = lastKnownBufAheadMs;
+        if (cachedAhead >= 0 && cachedAhead < 2000L) {
             return false;
         }
 
@@ -1670,13 +1688,20 @@ public final class VortexGramMediaTools {
         if (now - lastPrefetchBlockLogMs > 5000L) {
             lastPrefetchBlockLogMs = now;
             VortexGramLogManager.i(ctx, "[DownloadDiag] PausePrefetch: blocked paused video stream request (bufAhead="
-                + (posMs >= 0 && bufMs >= 0 ? Math.max(0L, (bufMs - posMs) / 1000L) + "s" : "?") + ")");
+                + (cachedAhead >= 0 ? (cachedAhead / 1000L) + "s" : "cached") + ")");
         }
         return true;
     }
 
     private static void resumePausedStreamOps(ClassLoader cl) {
         if (pausedStreamOps.isEmpty()) return;
+        WeakReference<Object> activeVpRef = activePhotoViewerPlayerRef;
+        if (activeVpRef == null || activeVpRef.get() == null) {
+            synchronized (pausedStreamOps) {
+                pausedStreamOps.clear();
+            }
+            return;
+        }
         final List<Object> toResume = new ArrayList<>();
         synchronized (pausedStreamOps) {
             toResume.addAll(pausedStreamOps);
@@ -1689,6 +1714,8 @@ public final class VortexGramMediaTools {
             Object dq = fUtilStageQueue.get(null);
             if (dq == null) return;
             Runnable r = () -> {
+                WeakReference<Object> curVpRef = activePhotoViewerPlayerRef;
+                if (curVpRef == null || curVpRef.get() == null) return;
                 for (Object op : toResume) {
                     try {
                         if (op != null && activeStreamOps.contains(op)) {
@@ -1728,18 +1755,25 @@ public final class VortexGramMediaTools {
 
     private static void startOrRefreshVideoHud(Context ctx, Object photoViewer, Object videoPlayer) {
         if (ctx == null || photoViewer == null || videoPlayer == null || !VortexGramPrefs.isVideoPlayerHud(ctx)) {
-            stopVideoHud();
+            stopVideoHud("disabled_or_null");
             return;
         }
         mainHandler.post(() -> {
             try {
                 if (!VortexGramPrefs.isVideoPlayerHud(ctx)) {
-                    stopVideoHud();
+                    stopVideoHud("pref_off");
                     return;
                 }
-                if (fPvWindowView == null) return;
+                if (fPvWindowView == null) {
+                    VortexGramLogManager.w(ctx, "[MediaTools] VideoHUD: fPvWindowView is null");
+                    return;
+                }
                 Object winObj = fPvWindowView.get(photoViewer);
-                if (!(winObj instanceof FrameLayout)) return;
+                if (!(winObj instanceof FrameLayout)) {
+                    VortexGramLogManager.w(ctx, "[MediaTools] VideoHUD: windowView is not FrameLayout ("
+                        + (winObj != null ? winObj.getClass().getName() : "null") + ")");
+                    return;
+                }
                 FrameLayout windowView = (FrameLayout) winObj;
 
                 TextView tv = hudViewRef != null ? hudViewRef.get() : null;
@@ -1757,13 +1791,24 @@ public final class VortexGramMediaTools {
                     int statusBarH = getStatusBarHeightPx(windowView.getContext());
                     lp.topMargin = statusBarH + Math.round(56f * density);
                     lp.rightMargin = Math.round(12f * density);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        tv.setElevation(24f * density);
+                        tv.setTranslationZ(24f * density);
+                    }
                     windowView.addView(tv, lp);
+                    tv.bringToFront();
                     hudViewRef = new WeakReference<>(tv);
                 }
+                tv.setText("↓ ...");
                 tv.setVisibility(View.VISIBLE);
+                tv.bringToFront();
                 hudLastRxBytes = TrafficStats.getUidRxBytes(Process.myUid());
                 hudLastSampleMs = SystemClock.uptimeMillis();
+                hudStartUptimeMs = hudLastSampleMs;
+                hudLoggedFirstTick = false;
                 hudSmoothedBps = 0.0;
+                VortexGramLogManager.i(ctx, "[MediaTools] VideoHUD: attached to " + windowView.getClass().getSimpleName()
+                    + " (attached=" + windowView.isAttachedToWindow() + ")");
 
                 if (hudTickRunnable != null) {
                     mainHandler.removeCallbacks(hudTickRunnable);
@@ -1774,7 +1819,7 @@ public final class VortexGramMediaTools {
                         tickVideoHud(ctx);
                     }
                 };
-                mainHandler.post(hudTickRunnable);
+                mainHandler.postDelayed(hudTickRunnable, 250L);
             } catch (Throwable t) {
                 VortexGramLogManager.w(ctx, "[MediaTools] VideoHUD attach error: " + t.getMessage());
             }
@@ -1783,31 +1828,48 @@ public final class VortexGramMediaTools {
 
     private static void tickVideoHud(Context ctx) {
         if (ctx == null || !VortexGramPrefs.isVideoPlayerHud(ctx)) {
-            stopVideoHud();
+            stopVideoHud("pref_off");
             return;
         }
         Object pv = activePhotoViewerRef != null ? activePhotoViewerRef.get() : null;
         TextView tv = hudViewRef != null ? hudViewRef.get() : null;
-        if (pv == null || tv == null || !tv.isAttachedToWindow()) {
-            stopVideoHud();
+        if (pv == null || tv == null) {
+            stopVideoHud("null_ref");
+            return;
+        }
+        long nowMs = SystemClock.uptimeMillis();
+        boolean inStartupGrace = (nowMs - hudStartUptimeMs) < 2500L;
+        if (!tv.isAttachedToWindow()) {
+            if (inStartupGrace && hudTickRunnable != null) {
+                mainHandler.postDelayed(hudTickRunnable, 300L);
+                return;
+            }
+            stopVideoHud("detached");
             return;
         }
         try {
             if (mPvIsVisible != null) {
                 Object vis = mPvIsVisible.invoke(pv);
                 if (!(vis instanceof Boolean) || !((Boolean) vis)) {
-                    stopVideoHud();
+                    if (inStartupGrace && hudTickRunnable != null) {
+                        mainHandler.postDelayed(hudTickRunnable, 300L);
+                        return;
+                    }
+                    stopVideoHud("pv_hidden");
                     return;
                 }
             }
             Object vp = fPvVideoPlayer != null ? fPvVideoPlayer.get(pv) : null;
             if (vp == null) {
-                stopVideoHud();
+                if (inStartupGrace && hudTickRunnable != null) {
+                    mainHandler.postDelayed(hudTickRunnable, 300L);
+                    return;
+                }
+                stopVideoHud("vp_null");
                 return;
             }
             activePhotoViewerPlayerRef = new WeakReference<>(vp);
 
-            long nowMs = SystemClock.uptimeMillis();
             long curRx = TrafficStats.getUidRxBytes(Process.myUid());
             if (curRx >= 0 && hudLastRxBytes >= 0 && nowMs > hudLastSampleMs) {
                 long deltaBytes = Math.max(0L, curRx - hudLastRxBytes);
@@ -1820,6 +1882,9 @@ public final class VortexGramMediaTools {
             long posMs = invokeLongGetter(mVpGetCurPos, vp);
             long bufMs = invokeLongGetter(mVpGetBufPos, vp);
             long durMs = invokeLongGetter(mVpGetDur, vp);
+            if (posMs >= 0 && bufMs >= 0) {
+                lastKnownBufAheadMs = Math.max(0L, bufMs - posMs);
+            }
             boolean playing = false;
             if (mVpIsPlaying != null) {
                 Object r = mVpIsPlaying.invoke(vp);
@@ -1837,15 +1902,21 @@ public final class VortexGramMediaTools {
             }
             tv.setText(text);
             tv.setVisibility(View.VISIBLE);
+            if (!hudLoggedFirstTick) {
+                hudLoggedFirstTick = true;
+                tv.bringToFront();
+                VortexGramLogManager.i(ctx, "[MediaTools] VideoHUD: live (" + text + ")");
+            }
             if (hudTickRunnable != null) {
                 mainHandler.postDelayed(hudTickRunnable, 500L);
             }
-        } catch (Throwable ignored) {
-            stopVideoHud();
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[MediaTools] VideoHUD tick error: " + t.getMessage());
+            stopVideoHud("tick_err");
         }
     }
 
-    private static void stopVideoHud() {
+    private static void stopVideoHud(String reason) {
         mainHandler.post(() -> {
             if (hudTickRunnable != null) {
                 mainHandler.removeCallbacks(hudTickRunnable);
@@ -1856,6 +1927,10 @@ public final class VortexGramMediaTools {
                 tv.setVisibility(View.GONE);
                 if (tv.getParent() instanceof ViewGroup) {
                     ((ViewGroup) tv.getParent()).removeView(tv);
+                }
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) {
+                    VortexGramLogManager.i(ctx, "[MediaTools] VideoHUD: stopped (" + reason + ")");
                 }
             }
             hudViewRef = null;
