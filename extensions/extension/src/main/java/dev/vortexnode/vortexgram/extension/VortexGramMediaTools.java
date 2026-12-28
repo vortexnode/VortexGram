@@ -904,6 +904,7 @@ public final class VortexGramMediaTools {
                 String roundLabel = VortexGramLocales.t(ctx, "send_video_as_round_action");
                 Runnable roundAction = () -> {
                     dismissItemOptions(itemOptions);
+                    forceNextMediaSpoiler = false;
                     forceNextVideoAsRound = true;
                     forceNextVideoAsRoundTs = SystemClock.uptimeMillis();
                     try {
@@ -921,8 +922,11 @@ public final class VortexGramMediaTools {
                 String fileLabel = VortexGramLocales.t(ctx, "send_without_compression_action");
                 Runnable fileAction = () -> {
                     dismissItemOptions(itemOptions);
+                    forceNextVideoAsRound = false;
+                    forceNextMediaSpoiler = false;
                     try {
-                        mPlMenuClick.invoke(photoLayout, 0);
+                        // id=1 in ChatAttachAlertPhotoLayout.onMenuItemClick -> SendWithoutCompression (button=4)
+                        mPlMenuClick.invoke(photoLayout, 1);
                     } catch (Throwable t) {
                         VortexGramLogManager.w(ctx, "[MediaTools] Gallery SendUncompressed error: " + t.getMessage());
                     }
@@ -934,6 +938,7 @@ public final class VortexGramMediaTools {
             String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
             Runnable spoilerAction = () -> {
                 dismissItemOptions(itemOptions);
+                forceNextVideoAsRound = false;
                 forceNextMediaSpoiler = true;
                 forceNextMediaSpoilerTs = SystemClock.uptimeMillis();
                 try {
@@ -998,6 +1003,7 @@ public final class VortexGramMediaTools {
                 int iconRes = resolveDrawableId(ctx, "input_video", 0x7f080321);
                 String label = VortexGramLocales.t(ctx, "send_video_as_round_action");
                 Runnable action = () -> {
+                    forceNextMediaSpoiler = false;
                     forceNextVideoAsRound = true;
                     forceNextVideoAsRoundTs = SystemClock.uptimeMillis();
                     try {
@@ -1013,6 +1019,7 @@ public final class VortexGramMediaTools {
             int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f080685);
             String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
             Runnable spoilerAction = () -> {
+                forceNextVideoAsRound = false;
                 forceNextMediaSpoiler = true;
                 forceNextMediaSpoilerTs = SystemClock.uptimeMillis();
                 try {
@@ -1147,6 +1154,31 @@ public final class VortexGramMediaTools {
 
         if (ctx != null) {
             VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: applied (384x384, muted=false, trimmed60s=" + trimmed + ")");
+        }
+    }
+
+    private static volatile Field fDocAttrRoundMsg = null;
+
+    public static void applyRoundVideoAttribute(Object docAttr, Object vei) {
+        if (docAttr == null || vei == null) return;
+        try {
+            ensureStage2Reflection(vei.getClass().getClassLoader());
+            if (fVeiRound == null || !fVeiRound.getBoolean(vei)) return;
+            if (fDocAttrRoundMsg == null) {
+                fDocAttrRoundMsg = findFieldInHierarchy(docAttr.getClass(), "round_message");
+            }
+            if (fDocAttrRoundMsg != null) {
+                fDocAttrRoundMsg.setBoolean(docAttr, true);
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) {
+                    VortexGramLogManager.i(ctx, "[MediaTools] SendVideoAsRound: round_message=true applied");
+                }
+            }
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.w(ctx, "[MediaTools] applyRoundVideoAttribute error: " + t.getMessage());
+            }
         }
     }
 

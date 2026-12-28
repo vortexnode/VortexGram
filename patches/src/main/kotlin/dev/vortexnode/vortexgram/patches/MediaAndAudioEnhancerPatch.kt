@@ -1355,49 +1355,61 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             val hasEnc = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC\$InputEncryptedFile;" }
             if (hasInput && hasEnc) {
                 veiType = cls.type
-                // Parse exact field order from VideoEditedInfo.getString() right before "-1_"
-                val getStrM = cls.methods.firstOrNull { m ->
-                    m.parameters.isEmpty() && m.returnType == "Ljava/lang/String;" &&
-                        m.implementation?.instructions?.any { insn ->
-                            ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "-1_"
-                        } == true
-                }
-                val sInsns = getStrM?.implementation?.instructions?.toList().orEmpty()
-                val negIdx = sInsns.indexOfFirst {
-                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "-1_"
-                }
-                if (negIdx > 10) {
+            }
+        }
+
+        // Resolve VideoEditedInfo fields structurally from MediaController.convertVideo (unique caller of ConvertVideoParams.of)
+        // Exact source-code read order in convertVideo:
+        //   String[0] = originalPath
+        //   long[0..3] = estimatedSize, startTime, avatarStartTime, endTime
+        //   int[0..7]  = resultWidth, resultHeight, rotationValue, originalWidth, originalHeight, framerate, bitrate, originalBitrate
+        if (veiType.isNotEmpty()) {
+            classDefForEach { cls ->
+                if (veiResWField.isNotEmpty()) return@classDefForEach
+                for (m in cls.methods) {
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    val callsCvpOf = insns.any { insn ->
+                        val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        insn.opcode == Opcode.INVOKE_STATIC_RANGE &&
+                            r != null &&
+                            r.definingClass == "Lorg/telegram/messenger/video/MediaCodecVideoConvertor\$ConvertVideoParams;" &&
+                            r.name == "of"
+                    }
+                    if (!callsCvpOf) continue
+                    val strFields = mutableListOf<String>()
                     val longFields = mutableListOf<String>()
                     val intFields = mutableListOf<String>()
-                    for (j in maxOf(0, negIdx - 24) until negIdx) {
-                        val ref = (sInsns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
-                        if (ref.definingClass != cls.type) continue
-                        if (sInsns[j].opcode == Opcode.IGET_WIDE && ref.type == "J") {
-                            longFields.add(ref.name)
-                        } else if (sInsns[j].opcode == Opcode.IGET && ref.type == "I") {
-                            intFields.add(ref.name)
-                        } else if (sInsns[j].opcode == Opcode.IGET_OBJECT && ref.type == "Ljava/lang/String;") {
-                            veiOrigPathField = ref.name
+                    for (insn in insns) {
+                        val fr = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (fr.definingClass != veiType) continue
+                        if (insn.opcode == Opcode.IGET_OBJECT && fr.type == "Ljava/lang/String;" && !strFields.contains(fr.name)) {
+                            strFields.add(fr.name)
+                        } else if (insn.opcode == Opcode.IGET_WIDE && fr.type == "J" && !longFields.contains(fr.name)) {
+                            longFields.add(fr.name)
+                        } else if (insn.opcode == Opcode.IGET && fr.type == "I" && !intFields.contains(fr.name)) {
+                            intFields.add(fr.name)
                         }
+                        if (strFields.size >= 1 && longFields.size >= 4 && intFields.size >= 8) break
                     }
-                    // Order before "-1_": a(start), b(end), g(rot), h(origW), i(origH), m(bitrate), k(resW), l(resH), ..., o(origPath)
-                    if (longFields.size >= 2) {
-                        veiStartField = longFields[0]
-                        veiEndField = longFields[1]
+                    if (strFields.size >= 1) veiOrigPathField = strFields[0]
+                    if (longFields.size >= 4) {
+                        veiStartField = longFields[1]
+                        veiEndField = longFields[3]
                     }
-                    if (intFields.size >= 6) {
-                        veiBitrateField = intFields[3]
-                        veiResWField = intFields[4]
-                        veiResHField = intFields[5]
+                    if (intFields.size >= 7) {
+                        veiResWField = intFields[0]
+                        veiResHField = intFields[1]
+                        veiBitrateField = intFields[6]
                     }
+                    break
                 }
             }
         }
 
-        // Resolve veiRoundField (t:Z) and veiEstDurField (r:J) where DocumentAttribute.round_message is populated
+        // Resolve veiEstDurField (estimatedDuration:J) where DocumentAttribute.round_message is populated
         if (veiType.isNotEmpty()) {
             classDefForEach { cls ->
-                if (veiRoundField.isNotEmpty() && veiEstDurField.isNotEmpty()) return@classDefForEach
+                if (veiEstDurField.isNotEmpty()) return@classDefForEach
                 for (m in cls.methods) {
                     val insns = m.implementation?.instructions?.toList() ?: continue
                     val hasRoundMsg = insns.any { insn ->
@@ -1410,19 +1422,6 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     if (!hasRoundMsg) continue
                     for (i in insns.indices) {
                         val r = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
-                        if (veiRoundField.isEmpty() &&
-                            insns[i].opcode == Opcode.IPUT_BOOLEAN &&
-                            r.definingClass == "Lorg/telegram/tgnet/TLRPC\$DocumentAttribute;" &&
-                            r.name == "round_message"
-                        ) {
-                            for (j in (i - 1) downTo maxOf(0, i - 6)) {
-                                val r2 = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
-                                if (insns[j].opcode == Opcode.IGET_BOOLEAN && r2 != null && r2.definingClass == veiType && r2.type == "Z") {
-                                    veiRoundField = r2.name
-                                    break
-                                }
-                            }
-                        }
                         if (veiEstDurField.isEmpty() &&
                             insns[i].opcode == Opcode.IGET_WIDE &&
                             r.definingClass == veiType &&
@@ -1931,6 +1930,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
+        var hookedRoundAttr = false
         if (smhType.isNotEmpty() && smhPrepareName.isNotEmpty()) {
             mutableClassDefBy(smhType).methods.firstOrNull { m ->
                 (m.accessFlags and AccessFlags.STATIC.value) != 0 &&
@@ -1939,6 +1939,55 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     m.parameters[0].type == "Ljava/util/ArrayList;" &&
                     m.returnType == "V"
             }?.let { mPrep ->
+                // Bottom-up: first hook TL_documentAttributeVideo creation in prepareSendingMedia so round_message=true is set
+                val prepInsns = mPrep.implementation?.instructions?.toList().orEmpty()
+                for (i in prepInsns.indices) {
+                    val tr = (prepInsns[i] as? ReferenceInstruction)?.reference as? TypeReference ?: continue
+                    if (prepInsns[i].opcode == Opcode.NEW_INSTANCE &&
+                        tr.type == "Lorg/telegram/tgnet/TLRPC\$TL_documentAttributeVideo;"
+                    ) {
+                        var addIdx = -1
+                        var attrReg = -1
+                        var veiReg = -1
+                        for (j in (i + 1) until minOf(prepInsns.size, i + 16)) {
+                            val mr = (prepInsns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (prepInsns[j].opcode == Opcode.INVOKE_VIRTUAL &&
+                                mr.definingClass == "Ljava/util/ArrayList;" &&
+                                mr.name == "add" &&
+                                mr.parameterTypes == listOf("Ljava/lang/Object;")
+                            ) {
+                                addIdx = j
+                                attrReg = (prepInsns[j] as? FiveRegisterInstruction)?.registerD ?: -1
+                                break
+                            }
+                        }
+                        if (addIdx >= 0 && attrReg in 0..15) {
+                            for (k in (addIdx + 1) until minOf(prepInsns.size, addIdx + 5)) {
+                                if (prepInsns[k].opcode == Opcode.IF_EQZ) {
+                                    val candidateReg = (prepInsns[k] as? OneRegisterInstruction)?.registerA ?: -1
+                                    val nextMr = (prepInsns.getOrNull(k + 1) as? ReferenceInstruction)?.reference as? MethodReference
+                                    if (candidateReg in 0..15 &&
+                                        nextMr != null &&
+                                        nextMr.definingClass == veiType &&
+                                        nextMr.parameterTypes.isEmpty() &&
+                                        nextMr.returnType == "Z"
+                                    ) {
+                                        veiReg = candidateReg
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                        if (addIdx >= 0 && attrReg in 0..15 && veiReg in 0..15) {
+                            mPrep.addInstructions(
+                                addIdx + 1,
+                                "invoke-static {v$attrReg, v$veiReg}, $MEDIA_TOOLS_CLASS->applyRoundVideoAttribute(Ljava/lang/Object;Ljava/lang/Object;)V",
+                            )
+                            hookedRoundAttr = true
+                            break
+                        }
+                    }
+                }
                 mPrep.addInstructions(
                     0,
                     "invoke-static/range {p0 .. p0}, $MEDIA_TOOLS_CLASS->onPrepareSendingMedia(Ljava/util/ArrayList;)V",
@@ -1947,10 +1996,10 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
-        val sendMenuStatus = if (hookedPvPopup && hookedGalPopup && hookedGalMenu && hookedPrepareMedia && veiRoundField.isNotEmpty() && smiSpoilerField.isNotEmpty()) {
+        val sendMenuStatus = if (hookedPvPopup && hookedGalPopup && hookedGalMenu && hookedPrepareMedia && hookedRoundAttr && veiRoundField.isNotEmpty() && veiResWField.isNotEmpty() && smiSpoilerField.isNotEmpty()) {
             "ok"
         } else {
-            "part($hookedPvPopup/$hookedGalPopup/$hookedGalMenu/$hookedPrepareMedia/${veiRoundField.isNotEmpty()}/${smiSpoilerField.isNotEmpty()})"
+            "part($hookedPvPopup/$hookedGalPopup/$hookedGalMenu/$hookedPrepareMedia/$hookedRoundAttr/${veiRoundField.isNotEmpty()}/${veiResWField.isNotEmpty()}/${smiSpoilerField.isNotEmpty()})"
         }
 
         // 49. Media Stage 2: Clear Chat Cache in DialogsActivity multi-select (actionId == 103)
