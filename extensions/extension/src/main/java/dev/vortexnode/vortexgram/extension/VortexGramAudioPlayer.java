@@ -3142,19 +3142,19 @@ public final class VortexGramAudioPlayer {
         if (now - lastLiveEqApplyMs < 60L) return;
         lastLiveEqApplyMs = now;
         try {
-            if (vortexEqualizer == null) {
-                vortexEqualizer = new Equalizer(0, 0);
+            if (activeEqualizer == null) {
+                activeEqualizer = new Equalizer(0, 0);
             }
-            vortexEqualizer.setEnabled(true);
-            short numBands = vortexEqualizer.getNumberOfBands();
+            activeEqualizer.setEnabled(true);
+            short numBands = activeEqualizer.getNumberOfBands();
             if (numBands > 0) {
                 int clamped = Math.max(-1000, Math.min(1000, levelMb));
-                short[] range = vortexEqualizer.getBandLevelRange();
+                short[] range = activeEqualizer.getBandLevelRange();
                 short minLvl = range != null && range.length >= 2 ? range[0] : (short) -1500;
                 short maxLvl = range != null && range.length >= 2 ? range[1] : (short) 1500;
                 short targetBand = (short) Math.min(numBands - 1, Math.round(bandIdx * (numBands - 1) / 4.0f));
                 short targetLvl = (short) Math.max(minLvl, Math.min(maxLvl, clamped));
-                vortexEqualizer.setBandLevel(targetBand, targetLvl);
+                activeEqualizer.setBandLevel(targetBand, targetLvl);
             }
         } catch (Throwable ignored) {}
     }
@@ -3165,12 +3165,12 @@ public final class VortexGramAudioPlayer {
         if (now - lastLiveEqApplyMs < 60L) return;
         lastLiveEqApplyMs = now;
         try {
-            if (vortexBassBoost == null) {
-                vortexBassBoost = new BassBoost(0, 0);
+            if (activeBassBoost == null) {
+                activeBassBoost = new BassBoost(0, 0);
             }
             short s = (short) Math.max(0, Math.min(1000, strength));
-            vortexBassBoost.setEnabled(s > 0);
-            if (s > 0) vortexBassBoost.setStrength(s);
+            activeBassBoost.setEnabled(s > 0);
+            if (s > 0) activeBassBoost.setStrength(s);
         } catch (Throwable ignored) {}
     }
 
