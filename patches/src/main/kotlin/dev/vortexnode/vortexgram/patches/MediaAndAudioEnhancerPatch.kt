@@ -2879,7 +2879,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var mcIsPausedMethodName = ""
         var mcGetCurPosMethodName = ""
         var msgOwnerFieldName = ""
-        var ioType = ""
+        var playerIoType = ""
         var ioAddDrawableMethodName = ""
         var ioAddGapMethodName = ""
         var ioThemeClassName = ""
@@ -3015,7 +3015,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                 }
                 if (foundIoType.isNotEmpty() && lastAddIdx >= 0 && lastIoReg in 0..15) {
                     optionsListenerType = cls.type
-                    ioType = foundIoType
+                    playerIoType = foundIoType
                     ioAddIfMethodName = foundAddIfName
                     injectAfterIndex = lastAddIdx
                     injectIoReg = lastIoReg
@@ -3024,8 +3024,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         }
 
         // Resolve ItemOptions methods (add(Drawable,...) and addGap()) and native Theme color keys
-        if (ioType.isNotEmpty()) {
-            val ioDef = classDefByOrNull(ioType)
+        if (playerIoType.isNotEmpty()) {
+            val ioDef = classDefByOrNull(playerIoType)
             if (ioDef != null) {
                 ioAddDrawableMethodName = ioDef.methods.firstOrNull { m ->
                     m.parameters.size == 7 &&
