@@ -2886,8 +2886,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var hookedAudioUpdate = false
         var hookedAudioClick = false
 
-        if (mcClsDef != null && vpClassName.isNotEmpty()) {
-            // 1. MediaController.audioPlayer field (first IGET_OBJECT of vpClassName in pauseMessage)
+        if (mcClsDef != null && vpType.isNotEmpty()) {
+            // 1. MediaController.audioPlayer field (first IGET_OBJECT of vpType in pauseMessage)
             if (mcPauseMessageName.isNotEmpty()) {
                 val pm = mcClsDef.methods.firstOrNull {
                     it.name == mcPauseMessageName && it.parameters.size == 2 && it.parameters[1].type == "Z"
@@ -2897,7 +2897,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     val ref = (insn as? ReferenceInstruction)?.reference
                     if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference &&
                         ref.definingClass == "Lorg/telegram/messenger/MediaController;" &&
-                        ref.type == vpClassName
+                        ref.type == vpType
                     ) {
                         mcAudioPlayerFieldName = ref.name
                     }
@@ -2936,7 +2936,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                             if (ref.name == mcPlayingMsgFieldName) readsPlaying = true
                             if (ref.name == mcAudioPlayerFieldName) readsPlayer = true
                         } else if (insn.opcode == Opcode.INVOKE_VIRTUAL && ref is MethodReference &&
-                            ref.definingClass == vpClassName && ref.name == vpGetCurPosName
+                            ref.definingClass == vpType && ref.name == vpGetCurPosName
                         ) {
                             callsCurPos = true
                         }
