@@ -597,7 +597,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Скорость",
         "audio_player_queue_empty", "Очередь пуста",
         "audio_player_add_profile", "Добавить в профиль",
-        "audio_player_more_tg", "Ещё в Telegram"
+        "audio_player_more_tg", "Ещё в Telegram",
+        "audio_player_eq", "Эквалайзер",
+        "audio_player_eq_enable", "Включить эквалайзер",
+        "audio_player_eq_bass", "Усиление баса",
+        "audio_player_eq_system", "Системный эквалайзер / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Обычный",
+        "audio_player_eq_preset_bass", "Бас",
+        "audio_player_eq_preset_vocal", "Вокал",
+        "audio_player_eq_preset_rock", "Рок",
+        "audio_player_eq_preset_elec", "Электро",
+        "audio_player_eq_preset_night", "Ночной",
+        "audio_player_dock_timer", "Таймер",
+        "audio_player_dock_lyrics", "Текст",
+        "audio_player_lyrics_sync_here", "Синхронизировать с этой строкой",
+        "audio_player_lyrics_synced_toast", "Синхронизация сохранена"
         );
     }
 
@@ -1090,7 +1104,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Швидкість",
         "audio_player_queue_empty", "Черга порожня",
         "audio_player_add_profile", "Додати в профіль",
-        "audio_player_more_tg", "Ще в Telegram"
+        "audio_player_more_tg", "Ще в Telegram",
+        "audio_player_eq", "Еквалайзер",
+        "audio_player_eq_enable", "Увімкнути еквалайзер",
+        "audio_player_eq_bass", "Підсилення басу",
+        "audio_player_eq_system", "Системний еквалайзер / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Звичайний",
+        "audio_player_eq_preset_bass", "Бас",
+        "audio_player_eq_preset_vocal", "Вокал",
+        "audio_player_eq_preset_rock", "Рок",
+        "audio_player_eq_preset_elec", "Електро",
+        "audio_player_eq_preset_night", "Нічний",
+        "audio_player_dock_timer", "Таймер",
+        "audio_player_dock_lyrics", "Текст",
+        "audio_player_lyrics_sync_here", "Синхронізувати з цим рядком",
+        "audio_player_lyrics_synced_toast", "Синхронізацію збережено"
         );
     }
 
@@ -1583,7 +1611,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Velocidad",
         "audio_player_queue_empty", "La cola está vacía",
         "audio_player_add_profile", "Añadir al perfil",
-        "audio_player_more_tg", "Más en Telegram"
+        "audio_player_more_tg", "Más en Telegram",
+        "audio_player_eq", "Ecualizador",
+        "audio_player_eq_enable", "Activar ecualizador",
+        "audio_player_eq_bass", "Refuerzo de graves",
+        "audio_player_eq_system", "Ecualizador del sistema / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Plano",
+        "audio_player_eq_preset_bass", "Graves",
+        "audio_player_eq_preset_vocal", "Voz",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Electro",
+        "audio_player_eq_preset_night", "Noche",
+        "audio_player_dock_timer", "Temporizador",
+        "audio_player_dock_lyrics", "Letra",
+        "audio_player_lyrics_sync_here", "Sincronizar con esta línea",
+        "audio_player_lyrics_synced_toast", "Sincronización guardada"
         );
     }
 
@@ -2076,7 +2118,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Velocidade",
         "audio_player_queue_empty", "A fila está vazia",
         "audio_player_add_profile", "Adicionar ao perfil",
-        "audio_player_more_tg", "Mais no Telegram"
+        "audio_player_more_tg", "Mais no Telegram",
+        "audio_player_eq", "Equalizador",
+        "audio_player_eq_enable", "Ativar equalizador",
+        "audio_player_eq_bass", "Reforço de graves",
+        "audio_player_eq_system", "Equalizador do sistema / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Normal",
+        "audio_player_eq_preset_bass", "Graves",
+        "audio_player_eq_preset_vocal", "Voz",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Eletro",
+        "audio_player_eq_preset_night", "Noite",
+        "audio_player_dock_timer", "Timer",
+        "audio_player_dock_lyrics", "Letra",
+        "audio_player_lyrics_sync_here", "Sincronizar com esta linha",
+        "audio_player_lyrics_synced_toast", "Sincronização salva"
         );
     }
 
@@ -2569,7 +2625,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Tempo",
         "audio_player_queue_empty", "Warteschlange ist leer",
         "audio_player_add_profile", "Zum Profil hinzufügen",
-        "audio_player_more_tg", "Mehr in Telegram"
+        "audio_player_more_tg", "Mehr in Telegram",
+        "audio_player_eq", "Equalizer",
+        "audio_player_eq_enable", "Equalizer aktivieren",
+        "audio_player_eq_bass", "Bassverstärkung",
+        "audio_player_eq_system", "System-Equalizer / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Normal",
+        "audio_player_eq_preset_bass", "Bass",
+        "audio_player_eq_preset_vocal", "Gesang",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Elektro",
+        "audio_player_eq_preset_night", "Nacht",
+        "audio_player_dock_timer", "Timer",
+        "audio_player_dock_lyrics", "Text",
+        "audio_player_lyrics_sync_here", "Mit dieser Zeile synchronisieren",
+        "audio_player_lyrics_synced_toast", "Synchronisierung gespeichert"
         );
     }
 
@@ -3062,7 +3132,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Vitesse",
         "audio_player_queue_empty", "File d'attente vide",
         "audio_player_add_profile", "Ajouter au profil",
-        "audio_player_more_tg", "Plus dans Telegram"
+        "audio_player_more_tg", "Plus dans Telegram",
+        "audio_player_eq", "Égaliseur",
+        "audio_player_eq_enable", "Activer l'égaliseur",
+        "audio_player_eq_bass", "Amplification des basses",
+        "audio_player_eq_system", "Égaliseur système / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Plat",
+        "audio_player_eq_preset_bass", "Basses",
+        "audio_player_eq_preset_vocal", "Voix",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Électro",
+        "audio_player_eq_preset_night", "Nuit",
+        "audio_player_dock_timer", "Minuteur",
+        "audio_player_dock_lyrics", "Paroles",
+        "audio_player_lyrics_sync_here", "Synchroniser sur cette ligne",
+        "audio_player_lyrics_synced_toast", "Synchronisation enregistrée"
         );
     }
 
@@ -3555,7 +3639,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Velocità",
         "audio_player_queue_empty", "La coda è vuota",
         "audio_player_add_profile", "Aggiungi al profilo",
-        "audio_player_more_tg", "Altro su Telegram"
+        "audio_player_more_tg", "Altro su Telegram",
+        "audio_player_eq", "Equalizzatore",
+        "audio_player_eq_enable", "Attiva equalizzatore",
+        "audio_player_eq_bass", "Potenziamento bassi",
+        "audio_player_eq_system", "Equalizzatore di sistema / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Normale",
+        "audio_player_eq_preset_bass", "Bassi",
+        "audio_player_eq_preset_vocal", "Voce",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Elettronica",
+        "audio_player_eq_preset_night", "Notte",
+        "audio_player_dock_timer", "Timer",
+        "audio_player_dock_lyrics", "Testo",
+        "audio_player_lyrics_sync_here", "Sincronizza con questa riga",
+        "audio_player_lyrics_synced_toast", "Sincronizzazione salvata"
         );
     }
 
@@ -4048,7 +4146,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Prędkość",
         "audio_player_queue_empty", "Kolejka jest pusta",
         "audio_player_add_profile", "Dodaj do profilu",
-        "audio_player_more_tg", "Więcej w Telegramie"
+        "audio_player_more_tg", "Więcej w Telegramie",
+        "audio_player_eq", "Korektor",
+        "audio_player_eq_enable", "Włącz korektor",
+        "audio_player_eq_bass", "Podbicie basu",
+        "audio_player_eq_system", "Korektor systemowy / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Zwykły",
+        "audio_player_eq_preset_bass", "Bas",
+        "audio_player_eq_preset_vocal", "Wokal",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Elektro",
+        "audio_player_eq_preset_night", "Nocny",
+        "audio_player_dock_timer", "Timer",
+        "audio_player_dock_lyrics", "Tekst",
+        "audio_player_lyrics_sync_here", "Synchronizuj z tym wersem",
+        "audio_player_lyrics_synced_toast", "Synchronizacja zapisana"
         );
     }
 
@@ -4541,7 +4653,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Hız",
         "audio_player_queue_empty", "Sıra boş",
         "audio_player_add_profile", "Profile ekle",
-        "audio_player_more_tg", "Telegram'da daha fazla"
+        "audio_player_more_tg", "Telegram'da daha fazla",
+        "audio_player_eq", "Ekolayzer",
+        "audio_player_eq_enable", "Ekolayzeri aç",
+        "audio_player_eq_bass", "Bas güçlendirme",
+        "audio_player_eq_system", "Sistem ekolayzeri / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Düz",
+        "audio_player_eq_preset_bass", "Bas",
+        "audio_player_eq_preset_vocal", "Vokal",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Elektronik",
+        "audio_player_eq_preset_night", "Gece",
+        "audio_player_dock_timer", "Zamanlayıcı",
+        "audio_player_dock_lyrics", "Sözler",
+        "audio_player_lyrics_sync_here", "Bu satırla eşitle",
+        "audio_player_lyrics_synced_toast", "Eşitleme kaydedildi"
         );
     }
 
@@ -5034,7 +5160,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "السرعة",
         "audio_player_queue_empty", "قائمة الانتظار فارغة",
         "audio_player_add_profile", "إضافة إلى الملف الشخصي",
-        "audio_player_more_tg", "المزيد في Telegram"
+        "audio_player_more_tg", "المزيد في Telegram",
+        "audio_player_eq", "المعادل",
+        "audio_player_eq_enable", "تفعيل المعادل",
+        "audio_player_eq_bass", "تعزيز الجهير",
+        "audio_player_eq_system", "معادل النظام / Dolby Atmos",
+        "audio_player_eq_preset_flat", "عادي",
+        "audio_player_eq_preset_bass", "جهير",
+        "audio_player_eq_preset_vocal", "صوتي",
+        "audio_player_eq_preset_rock", "روك",
+        "audio_player_eq_preset_elec", "إلكتروني",
+        "audio_player_eq_preset_night", "ليلي",
+        "audio_player_dock_timer", "المؤقت",
+        "audio_player_dock_lyrics", "الكلمات",
+        "audio_player_lyrics_sync_here", "مزامنة مع هذا السطر",
+        "audio_player_lyrics_synced_toast", "تم حفظ المزامنة"
         );
     }
 
@@ -5527,7 +5667,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "سرعت",
         "audio_player_queue_empty", "صف پخش خالی است",
         "audio_player_add_profile", "افزودن به پروفایل",
-        "audio_player_more_tg", "بیشتر در تلگرام"
+        "audio_player_more_tg", "بیشتر در تلگرام",
+        "audio_player_eq", "اکولایزر",
+        "audio_player_eq_enable", "فعال کردن اکولایزر",
+        "audio_player_eq_bass", "تقویت باس",
+        "audio_player_eq_system", "اکولایزر سیستم / Dolby Atmos",
+        "audio_player_eq_preset_flat", "عادی",
+        "audio_player_eq_preset_bass", "باس",
+        "audio_player_eq_preset_vocal", "وکال",
+        "audio_player_eq_preset_rock", "راک",
+        "audio_player_eq_preset_elec", "الکترونیک",
+        "audio_player_eq_preset_night", "شبانه",
+        "audio_player_dock_timer", "تایمر",
+        "audio_player_dock_lyrics", "متن",
+        "audio_player_lyrics_sync_here", "همگام‌سازی با این خط",
+        "audio_player_lyrics_synced_toast", "همگام‌سازی ذخیره شد"
         );
     }
 
@@ -6020,7 +6174,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "गति",
         "audio_player_queue_empty", "कतार खाली है",
         "audio_player_add_profile", "प्रोफ़ाइल में जोड़ें",
-        "audio_player_more_tg", "Telegram में और"
+        "audio_player_more_tg", "Telegram में और",
+        "audio_player_eq", "इक्वलाइज़र",
+        "audio_player_eq_enable", "इक्वलाइज़र चालू करें",
+        "audio_player_eq_bass", "बेस बूस्ट",
+        "audio_player_eq_system", "सिस्टम इक्वलाइज़र / Dolby Atmos",
+        "audio_player_eq_preset_flat", "सामान्य",
+        "audio_player_eq_preset_bass", "बेस",
+        "audio_player_eq_preset_vocal", "वोकल",
+        "audio_player_eq_preset_rock", "रॉक",
+        "audio_player_eq_preset_elec", "इलेक्ट्रो",
+        "audio_player_eq_preset_night", "नाइट",
+        "audio_player_dock_timer", "टाइमर",
+        "audio_player_dock_lyrics", "बोल",
+        "audio_player_lyrics_sync_here", "इस लाइन से सिंक करें",
+        "audio_player_lyrics_synced_toast", "सिंक सहेजा गया"
         );
     }
 
@@ -6513,7 +6681,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "倍速",
         "audio_player_queue_empty", "播放队列为空",
         "audio_player_add_profile", "添加到个人资料",
-        "audio_player_more_tg", "更多 Telegram 选项"
+        "audio_player_more_tg", "更多 Telegram 选项",
+        "audio_player_eq", "均衡器",
+        "audio_player_eq_enable", "启用均衡器",
+        "audio_player_eq_bass", "低音增强",
+        "audio_player_eq_system", "系统均衡器 / Dolby Atmos",
+        "audio_player_eq_preset_flat", "标准",
+        "audio_player_eq_preset_bass", "低音",
+        "audio_player_eq_preset_vocal", "人声",
+        "audio_player_eq_preset_rock", "摇滚",
+        "audio_player_eq_preset_elec", "电子",
+        "audio_player_eq_preset_night", "夜间",
+        "audio_player_dock_timer", "定时",
+        "audio_player_dock_lyrics", "歌词",
+        "audio_player_lyrics_sync_here", "同步到此行",
+        "audio_player_lyrics_synced_toast", "同步已保存"
         );
     }
 
@@ -7006,7 +7188,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "速度",
         "audio_player_queue_empty", "キューは空です",
         "audio_player_add_profile", "プロフィールに追加",
-        "audio_player_more_tg", "Telegramのその他"
+        "audio_player_more_tg", "Telegramのその他",
+        "audio_player_eq", "イコライザー",
+        "audio_player_eq_enable", "イコライザーを有効化",
+        "audio_player_eq_bass", "バスブースト",
+        "audio_player_eq_system", "システムイコライザー / Dolby Atmos",
+        "audio_player_eq_preset_flat", "フラット",
+        "audio_player_eq_preset_bass", "低音",
+        "audio_player_eq_preset_vocal", "ボーカル",
+        "audio_player_eq_preset_rock", "ロック",
+        "audio_player_eq_preset_elec", "エレクトロ",
+        "audio_player_eq_preset_night", "ナイト",
+        "audio_player_dock_timer", "タイマー",
+        "audio_player_dock_lyrics", "歌詞",
+        "audio_player_lyrics_sync_here", "この行に同期",
+        "audio_player_lyrics_synced_toast", "同期を保存しました"
         );
     }
 
@@ -7499,7 +7695,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "속도",
         "audio_player_queue_empty", "대기열이 비어 있습니다",
         "audio_player_add_profile", "프로필에 추가",
-        "audio_player_more_tg", "Telegram 더보기"
+        "audio_player_more_tg", "Telegram 더보기",
+        "audio_player_eq", "이퀄라이저",
+        "audio_player_eq_enable", "이퀄라이저 사용",
+        "audio_player_eq_bass", "베이스 부스트",
+        "audio_player_eq_system", "시스템 이퀄라이저 / Dolby Atmos",
+        "audio_player_eq_preset_flat", "기본",
+        "audio_player_eq_preset_bass", "베이스",
+        "audio_player_eq_preset_vocal", "보컬",
+        "audio_player_eq_preset_rock", "록",
+        "audio_player_eq_preset_elec", "일렉트로",
+        "audio_player_eq_preset_night", "야간",
+        "audio_player_dock_timer", "타이머",
+        "audio_player_dock_lyrics", "가사",
+        "audio_player_lyrics_sync_here", "이 줄에 동기화",
+        "audio_player_lyrics_synced_toast", "동기화가 저장되었습니다"
         );
     }
 
@@ -7992,7 +8202,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Kecepatan",
         "audio_player_queue_empty", "Antrean kosong",
         "audio_player_add_profile", "Tambahkan ke profil",
-        "audio_player_more_tg", "Lainnya di Telegram"
+        "audio_player_more_tg", "Lainnya di Telegram",
+        "audio_player_eq", "Equalizer",
+        "audio_player_eq_enable", "Aktifkan equalizer",
+        "audio_player_eq_bass", "Bass Boost",
+        "audio_player_eq_system", "Equalizer sistem / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Datar",
+        "audio_player_eq_preset_bass", "Bass",
+        "audio_player_eq_preset_vocal", "Vokal",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Elektro",
+        "audio_player_eq_preset_night", "Malam",
+        "audio_player_dock_timer", "Timer",
+        "audio_player_dock_lyrics", "Lirik",
+        "audio_player_lyrics_sync_here", "Sinkronkan ke baris ini",
+        "audio_player_lyrics_synced_toast", "Sinkronisasi disimpan"
         );
     }
 
@@ -8485,7 +8709,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Tốc độ",
         "audio_player_queue_empty", "Hàng đợi trống",
         "audio_player_add_profile", "Thêm vào hồ sơ",
-        "audio_player_more_tg", "Thêm trong Telegram"
+        "audio_player_more_tg", "Thêm trong Telegram",
+        "audio_player_eq", "Bộ cân bằng",
+        "audio_player_eq_enable", "Bật bộ cân bằng",
+        "audio_player_eq_bass", "Tăng âm trầm",
+        "audio_player_eq_system", "Bộ cân bằng hệ thống / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Mặc định",
+        "audio_player_eq_preset_bass", "Âm trầm",
+        "audio_player_eq_preset_vocal", "Giọng hát",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Điện tử",
+        "audio_player_eq_preset_night", "Ban đêm",
+        "audio_player_dock_timer", "Hẹn giờ",
+        "audio_player_dock_lyrics", "Lời bài hát",
+        "audio_player_lyrics_sync_here", "Đồng bộ với dòng này",
+        "audio_player_lyrics_synced_toast", "Đã lưu đồng bộ"
         );
     }
 
@@ -8978,7 +9216,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Snelheid",
         "audio_player_queue_empty", "Wachtrij is leeg",
         "audio_player_add_profile", "Toevoegen aan profiel",
-        "audio_player_more_tg", "Meer in Telegram"
+        "audio_player_more_tg", "Meer in Telegram",
+        "audio_player_eq", "Equalizer",
+        "audio_player_eq_enable", "Equalizer inschakelen",
+        "audio_player_eq_bass", "Bass Boost",
+        "audio_player_eq_system", "Systeem-equalizer / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Normaal",
+        "audio_player_eq_preset_bass", "Bas",
+        "audio_player_eq_preset_vocal", "Zang",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Elektro",
+        "audio_player_eq_preset_night", "Nacht",
+        "audio_player_dock_timer", "Timer",
+        "audio_player_dock_lyrics", "Tekst",
+        "audio_player_lyrics_sync_here", "Synchroniseer met deze regel",
+        "audio_player_lyrics_synced_toast", "Synchronisatie opgeslagen"
         );
     }
 
@@ -9471,7 +9723,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Kasi",
         "audio_player_queue_empty", "Foleni iko tupu",
         "audio_player_add_profile", "Ongeza kwenye wasifu",
-        "audio_player_more_tg", "Zaidi kwenye Telegram"
+        "audio_player_more_tg", "Zaidi kwenye Telegram",
+        "audio_player_eq", "Kisawazishi",
+        "audio_player_eq_enable", "Washa kisawazishi",
+        "audio_player_eq_bass", "Kuongeza Besi",
+        "audio_player_eq_system", "Kisawazishi cha mfumo / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Kawaida",
+        "audio_player_eq_preset_bass", "Besi",
+        "audio_player_eq_preset_vocal", "Sauti",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Elektro",
+        "audio_player_eq_preset_night", "Usiku",
+        "audio_player_dock_timer", "Kipima muda",
+        "audio_player_dock_lyrics", "Maneno",
+        "audio_player_lyrics_sync_here", "Sawazisha na mstari huu",
+        "audio_player_lyrics_synced_toast", "Usawazishaji umehifadhiwa"
         );
     }
 
@@ -9964,7 +10230,21 @@ public final class VortexGramLocales {
         "audio_player_speed", "Speed",
         "audio_player_queue_empty", "Queue is empty",
         "audio_player_add_profile", "Add to profile",
-        "audio_player_more_tg", "More in Telegram"
+        "audio_player_more_tg", "More in Telegram",
+        "audio_player_eq", "Equalizer",
+        "audio_player_eq_enable", "Enable equalizer",
+        "audio_player_eq_bass", "Bass Boost",
+        "audio_player_eq_system", "System Equalizer / Dolby Atmos",
+        "audio_player_eq_preset_flat", "Flat",
+        "audio_player_eq_preset_bass", "Bass",
+        "audio_player_eq_preset_vocal", "Vocal",
+        "audio_player_eq_preset_rock", "Rock",
+        "audio_player_eq_preset_elec", "Electro",
+        "audio_player_eq_preset_night", "Night",
+        "audio_player_dock_timer", "Timer",
+        "audio_player_dock_lyrics", "Lyrics",
+        "audio_player_lyrics_sync_here", "Sync to this line",
+        "audio_player_lyrics_synced_toast", "Sync offset saved"
         );
     }
 

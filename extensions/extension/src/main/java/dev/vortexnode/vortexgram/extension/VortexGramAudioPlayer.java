@@ -1,6 +1,12 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.app.Dialog;
+import android.media.audiofx.Equalizer;
+import android.media.audiofx.BassBoost;
+import android.media.audiofx.AudioEffect;
+import android.content.SharedPreferences;
+import android.content.Intent;
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -10,6 +16,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.Typeface;
@@ -90,7 +97,7 @@ public final class VortexGramAudioPlayer {
     private static final String LRCLIB_UA = "VortexGram/0.1.0 (https://github.com/vortexnode/VortexGram)";
     private static final int MAX_CACHE_FILES = 100;
     private static final long FADE_OUT_MS = 5000L;
-    static final long LYRICS_BASE_LEAD_MS = 350L;
+    static final long LYRICS_BASE_LEAD_MS = 750L;
     private static final String TAG_ACTION_DOCK = "vg_audio_action_dock";
 
     // Structural bridge populated by MediaAndAudioEnhancerPatch
@@ -871,6 +878,16 @@ public final class VortexGramAudioPlayer {
         int durationSec = 0;
         boolean isVoice = false;
         String trackKey = "";
+        String codec = "";
+        int bitrateKbps = 0;
+        long fileSizeBytes = 0L;
+
+        String formatQualityBadge() {
+            if (codec.isEmpty() && bitrateKbps <= 0) return "";
+            if (!codec.isEmpty() && bitrateKbps > 0) return codec + " · " + bitrateKbps + " kbps";
+            if (!codec.isEmpty()) return codec;
+            return bitrateKbps + " kbps";
+        }
     }
 
     static TrackMeta extractTrackMeta(Object msgObj) {
@@ -885,8 +902,11 @@ public final class VortexGramAudioPlayer {
             String fileName = "";
             Object mediaObj = getObjField(ownerObj, "media");
             Object docObj = mediaObj != null ? getObjField(mediaObj, "document") : null;
+            String mimeType = "";
             if (docObj != null) {
                 docId = getLongField(docObj, "id", 0L);
+                meta.fileSizeBytes = getLongField(docObj, "size", 0L);
+                mimeType = getStrField(docObj, "mime_type");
                 Object attrsObj = getObjField(docObj, "attributes");
                 if (attrsObj instanceof List) {
                     List<?> attrs = (List<?>) attrsObj;
@@ -910,6 +930,13 @@ public final class VortexGramAudioPlayer {
                 }
             }
             meta.trackKey = docId + "_" + msgId;
+            meta.codec = detectAudioCodec(mimeType, fileName, meta.isVoice);
+            if (meta.fileSizeBytes > 0 && meta.durationSec > 0) {
+                int kbps = (int) Math.round((meta.fileSizeBytes * 8.0) / (meta.durationSec * 1000.0));
+                if (kbps >= 16 && kbps <= 3200) {
+                    meta.bitrateKbps = kbps;
+                }
+            }
 
             String title = meta.rawTitle;
             String artist = meta.rawArtist;
@@ -2977,6 +3004,218 @@ public final class VortexGramAudioPlayer {
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
             @Override public int getIntrinsicWidth() { return size; }
             @Override public int getIntrinsicHeight() { return size; }
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // Audio Quality Detection, Live Repeat/Shuffle & Built-in 5-Band Equalizer
+    // -------------------------------------------------------------------------
+
+    private static String detectAudioCodec(String mimeType, String fileName, boolean isVoice) {
+        String m = mimeType != null ? mimeType.toLowerCase(Locale.US) : "";
+        String fn = fileName != null ? fileName.toLowerCase(Locale.US) : "";
+        if (m.contains("flac") || fn.endsWith(".flac")) return "FLAC";
+        if (m.contains("wav") || fn.endsWith(".wav")) return "WAV";
+        if (m.contains("alac") || fn.endsWith(".alac")) return "ALAC";
+        if (m.contains("mpeg") || m.contains("mp3") || fn.endsWith(".mp3")) return "MP3";
+        if (m.contains("mp4") || m.contains("aac") || m.contains("m4a") || fn.endsWith(".m4a") || fn.endsWith(".aac")) return "M4A";
+        if (m.contains("opus") || fn.endsWith(".opus")) return "OPUS";
+        if (m.contains("ogg") || fn.endsWith(".ogg") || fn.endsWith(".oga")) return isVoice ? "OPUS" : "OGG";
+        if (isVoice) return "OPUS";
+        return "";
+    }
+
+    static int getRepeatMode(Context ctx) {
+        if (ctx == null) return 0;
+        try {
+            return ctx.getSharedPreferences("mainconfig", Context.MODE_PRIVATE).getInt("repeatMode", 0);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    static boolean isShuffleMusic(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            return ctx.getSharedPreferences("mainconfig", Context.MODE_PRIVATE).getBoolean("shuffleMusic", false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    // 6 EQ Presets (5 bands in millibels: 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz)
+    static final int[][] EQ_PRESET_BANDS = new int[][] {
+        {    0,    0,    0,    0,    0 }, // 0: Flat
+        {  700,  450,    0,  150,  250 }, // 1: Bass
+        { -200,  150,  550,  400,  100 }, // 2: Vocal
+        {  500,  250, -100,  350,  550 }, // 3: Rock
+        {  550,  300,   50,  200,  600 }, // 4: Electro
+        {  300,  150,  100, -150, -300 }  // 5: Night
+    };
+    static final int[] EQ_PRESET_BASS = new int[] { 0, 650, 0, 300, 500, 200 };
+
+    private static final String PREF_EQ_FILE = "vortexgram_eq_prefs";
+    private static Equalizer activeEqualizer;
+    private static BassBoost activeBassBoost;
+
+    static boolean isEqEnabled(Context ctx) {
+        if (ctx == null) return false;
+        return ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).getBoolean("eq_enabled", false);
+    }
+
+    static int getEqPreset(Context ctx) {
+        if (ctx == null) return 0;
+        return ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).getInt("eq_preset", 0);
+    }
+
+    static int getEqBandLevel(Context ctx, int bandIdx) {
+        if (ctx == null || bandIdx < 0 || bandIdx >= 5) return 0;
+        return ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).getInt("eq_band_" + bandIdx, 0);
+    }
+
+    static int getEqBassStrength(Context ctx) {
+        if (ctx == null) return 0;
+        return ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).getInt("eq_bass", 0);
+    }
+
+    static void setEqEnabled(Context ctx, boolean enabled) {
+        if (ctx == null) return;
+        ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).edit().putBoolean("eq_enabled", enabled).apply();
+        applyEqEffects(ctx);
+    }
+
+    static void applyEqPreset(Context ctx, int presetIdx) {
+        if (ctx == null || presetIdx < 0 || presetIdx >= EQ_PRESET_BANDS.length) return;
+        SharedPreferences.Editor ed = ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).edit();
+        ed.putBoolean("eq_enabled", true);
+        ed.putInt("eq_preset", presetIdx);
+        int[] bands = EQ_PRESET_BANDS[presetIdx];
+        for (int i = 0; i < 5; i++) {
+            ed.putInt("eq_band_" + i, bands[i]);
+        }
+        ed.putInt("eq_bass", EQ_PRESET_BASS[presetIdx]);
+        ed.apply();
+        applyEqEffects(ctx);
+    }
+
+    static void setEqBandLevel(Context ctx, int bandIdx, int levelMb) {
+        if (ctx == null || bandIdx < 0 || bandIdx >= 5) return;
+        int clamped = Math.max(-1000, Math.min(1000, levelMb));
+        ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean("eq_enabled", true)
+            .putInt("eq_preset", -1)
+            .putInt("eq_band_" + bandIdx, clamped)
+            .apply();
+        applyEqEffects(ctx);
+    }
+
+    static void setEqBassStrength(Context ctx, int strength) {
+        if (ctx == null) return;
+        int clamped = Math.max(0, Math.min(1000, strength));
+        ctx.getSharedPreferences(PREF_EQ_FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean("eq_enabled", true)
+            .putInt("eq_preset", -1)
+            .putInt("eq_bass", clamped)
+            .apply();
+        applyEqEffects(ctx);
+    }
+
+    static void ensureEqApplied(Context ctx) {
+        if (ctx == null) return;
+        if (isEqEnabled(ctx)) {
+            applyEqEffects(ctx);
+        }
+    }
+
+    private static synchronized void applyEqEffects(Context ctx) {
+        boolean enabled = isEqEnabled(ctx);
+        try {
+            if (!enabled) {
+                if (activeEqualizer != null) {
+                    try { activeEqualizer.setEnabled(false); } catch (Throwable ignored) {}
+                }
+                if (activeBassBoost != null) {
+                    try { activeBassBoost.setEnabled(false); } catch (Throwable ignored) {}
+                }
+                VortexGramLogManager.i(ctx, "[VortexPlayer] eq_apply enabled=false");
+                return;
+            }
+            if (activeEqualizer == null) {
+                activeEqualizer = new Equalizer(0, 0);
+            }
+            short numBands = activeEqualizer.getNumberOfBands();
+            short[] range = activeEqualizer.getBandLevelRange();
+            short minLv = range != null && range.length >= 2 ? range[0] : (short) -1000;
+            short maxLv = range != null && range.length >= 2 ? range[1] : (short) 1000;
+            for (int i = 0; i < Math.min(5, numBands); i++) {
+                int saved = getEqBandLevel(ctx, i);
+                short mapped = (short) Math.max(minLv, Math.min(maxLv, (saved * maxLv) / 1000));
+                activeEqualizer.setBandLevel((short) i, mapped);
+            }
+            activeEqualizer.setEnabled(true);
+
+            int bass = getEqBassStrength(ctx);
+            if (activeBassBoost == null) {
+                try { activeBassBoost = new BassBoost(0, 0); } catch (Throwable ignored) {}
+            }
+            if (activeBassBoost != null) {
+                try {
+                    activeBassBoost.setStrength((short) Math.max(0, Math.min(1000, bass)));
+                    activeBassBoost.setEnabled(bass > 0);
+                } catch (Throwable ignored) {}
+            }
+            VortexGramLogManager.i(ctx, "[VortexPlayer] eq_apply enabled=true preset=" + getEqPreset(ctx)
+                + " bands=" + numBands + " bass=" + bass);
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[VortexPlayer] eq_apply unavailable: " + t.getMessage());
+        }
+    }
+
+    static void openSystemEqualizer(Context ctx) {
+        if (ctx == null) return;
+        try {
+            Intent intent = new Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL);
+            intent.putExtra(AudioEffect.EXTRA_PACKAGE_NAME, ctx.getPackageName());
+            intent.putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC);
+            intent.putExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).startActivityForResult(intent, 0);
+            } else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(intent);
+            }
+            VortexGramLogManager.i(ctx, "[VortexPlayer] eq_system_opened");
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[VortexPlayer] eq_system_open failed: " + t.getMessage());
+            Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_player_eq_system"), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    static Drawable createProfileCheckIcon(final Context ctx, final int color) {
+        return new Drawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                p.setColor(color);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStrokeWidth(dp(ctx, 1.9f));
+                float w = getBounds().width();
+                float h = getBounds().height();
+                canvas.drawCircle(w * 0.42f, h * 0.30f, w * 0.16f, p);
+                RectF arc = new RectF(w * 0.12f, h * 0.56f, w * 0.72f, h * 1.04f);
+                canvas.drawArc(arc, 195f, 150f, false, p);
+                // Checkmark on right
+                Path ck = new Path();
+                ck.moveTo(w * 0.64f, h * 0.48f);
+                ck.lineTo(w * 0.74f, h * 0.58f);
+                ck.lineTo(w * 0.90f, h * 0.36f);
+                canvas.drawPath(ck, p);
+            }
+            @Override public void setAlpha(int alpha) {}
+            @Override public void setColorFilter(ColorFilter colorFilter) {}
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
     }
 }
