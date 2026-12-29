@@ -2873,15 +2873,21 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         ).joinToString("|")
 
         // -------------------------------------------------------------------------
-        // Stage 4.1: Audio Player (Bottom Action Dock + Sleep Timer + Synced Lyrics)
+        // Stage 4.1: Audio Player (Bottom Action Dock + Vortex Player + Sleep Timer + Synced Lyrics)
         // -------------------------------------------------------------------------
         var mcAudioPlayerFieldName = ""
         var mcIsPausedMethodName = ""
         var mcGetCurPosMethodName = ""
         var mcSeekToProgressMethodName = ""
+        var mcSetPlaybackSpeedMethodName = ""
+        var mcPlaybackSpeedFieldName = ""
+        var mcPlaylistFieldName = ""
+        var mcPlayMessageMethodName = ""
         var msgOwnerFieldName = ""
         var alertAddProfileFieldName = ""
         var alertInProfileFieldName = ""
+        var alertButtonsFieldName = ""
+        var alertCoverViewFieldName = ""
         var hookedAudioCreated = false
 
         if (mcClsDef != null && vpType.isNotEmpty()) {
@@ -2958,9 +2964,49 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                     }
                 }?.name ?: ""
             }
+            // 5. MediaController.setPlaybackSpeed(boolean, float)V + playbackSpeed float field
+            val setSpeedM = mcClsDef.methods.firstOrNull { m ->
+                if (m.parameters.size != 2 || m.parameters[0].type != "Z" || m.parameters[1].type != "F" || m.returnType != "V") {
+                    return@firstOrNull false
+                }
+                val insns = m.implementation?.instructions ?: return@firstOrNull false
+                insns.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    insn.opcode == Opcode.IPUT && ref is FieldReference &&
+                        ref.definingClass == "Lorg/telegram/messenger/MediaController;" &&
+                        ref.type == "F"
+                }
+            }
+            if (setSpeedM != null) {
+                mcSetPlaybackSpeedMethodName = setSpeedM.name
+                val speedField = setSpeedM.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (insn.opcode == Opcode.IPUT && ref is FieldReference &&
+                        ref.definingClass == "Lorg/telegram/messenger/MediaController;" &&
+                        ref.type == "F"
+                    ) ref.name else null
+                }
+                if (speedField != null) mcPlaybackSpeedFieldName = speedField
+            }
+            // 6. MediaController.playMessage(MessageObject)Z (writes mcPlayingMsgFieldName)
+            if (msgObjType != null && mcPlayingMsgFieldName.isNotEmpty()) {
+                mcPlayMessageMethodName = mcClsDef.methods.firstOrNull { m ->
+                    if (m.parameters.size != 1 || m.parameters[0].type != msgObjType || m.returnType != "Z") {
+                        return@firstOrNull false
+                    }
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    if (insns.size < 40) return@firstOrNull false
+                    insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        insn.opcode == Opcode.IPUT_OBJECT && ref is FieldReference &&
+                            ref.definingClass == "Lorg/telegram/messenger/MediaController;" &&
+                            ref.name == mcPlayingMsgFieldName
+                    }
+                }?.name ?: ""
+            }
         }
 
-        // 5. MessageObject.messageOwner field (TLRPC$Message)
+        // 7. MessageObject.messageOwner field (TLRPC$Message)
         if (msgObjType != null) {
             classDefForEach { cls ->
                 if (cls.type != msgObjType) return@classDefForEach
@@ -2970,14 +3016,40 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
-        // 6. AudioPlayerAlert.<init> hook for bottom Action Dock (Timer + Lyrics + compact Profile button)
+        // 8. AudioPlayerAlert.<init> hook for Bottom Action Dock & Fullscreen Vortex Player
         if (audioAlertType != null) {
             val alertMut = mutableClassDefBy(audioAlertType!!)
+            alertButtonsFieldName = alertMut.fields.firstOrNull { it.type == "[Landroid/view/View;" }?.name ?: ""
+            for (fld in alertMut.fields) {
+                if (alertCoverViewFieldName.isNotEmpty()) break
+                if (!fld.type.startsWith("L") || fld.type.startsWith("Landroid/") || fld.type.startsWith("Ljava/")) continue
+                val fDef = classDefByOrNull(fld.type) ?: continue
+                val hasImgRec = fDef.methods.any {
+                    it.name == "getImageReceiver" && it.parameters.isEmpty() &&
+                        it.returnType == "Lorg/telegram/messenger/ImageReceiver;"
+                }
+                if (hasImgRec) {
+                    alertCoverViewFieldName = fld.name
+                }
+            }
+
             val alertCtor = alertMut.methods.firstOrNull { m ->
                 m.name == "<init>" && m.parameters.isNotEmpty() && m.parameters[0].type == "Landroid/app/Activity;"
             }
             val ctorInsns = alertCtor?.implementation?.instructions?.toList()
             if (alertCtor != null && ctorInsns != null) {
+                // Discover MediaController.playlist ArrayList field read in AudioPlayerAlert.<init>
+                for (insn in ctorInsns) {
+                    if (mcPlaylistFieldName.isNotEmpty()) break
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference &&
+                        ref.definingClass == "Lorg/telegram/messenger/MediaController;" &&
+                        ref.type == "Ljava/util/ArrayList;"
+                    ) {
+                        mcPlaylistFieldName = ref.name
+                    }
+                }
+
                 var profileBtnType = ""
                 var addProfileIdx = -1
                 for (i in ctorInsns.indices) {
@@ -3024,9 +3096,9 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         }
 
         val audioPlayerStatus = if (hookedAudioCreated && alertAddProfileFieldName.isNotEmpty()) {
-            "ok(dock=$hookedAudioCreated,profile=${alertInProfileFieldName.isNotEmpty()},pos=${mcGetCurPosMethodName.isNotEmpty()},seek=${mcSeekToProgressMethodName.isNotEmpty()},vol=${mcAudioPlayerFieldName.isNotEmpty()})"
+            "ok(dock=$hookedAudioCreated,profile=${alertInProfileFieldName.isNotEmpty()},pos=${mcGetCurPosMethodName.isNotEmpty()},seek=${mcSeekToProgressMethodName.isNotEmpty()},speed=${mcSetPlaybackSpeedMethodName.isNotEmpty() && mcPlaybackSpeedFieldName.isNotEmpty()},queue=${mcPlaylistFieldName.isNotEmpty() && mcPlayMessageMethodName.isNotEmpty()},btns=${alertButtonsFieldName.isNotEmpty()},cover=${alertCoverViewFieldName.isNotEmpty()},vol=${mcAudioPlayerFieldName.isNotEmpty()})"
         } else {
-            "part(dock=$hookedAudioCreated,add=${alertAddProfileFieldName.isNotEmpty()},in=${alertInProfileFieldName.isNotEmpty()},seek=${mcSeekToProgressMethodName.isNotEmpty()})"
+            "part(dock=$hookedAudioCreated,add=${alertAddProfileFieldName.isNotEmpty()},in=${alertInProfileFieldName.isNotEmpty()},seek=${mcSeekToProgressMethodName.isNotEmpty()},speed=${mcSetPlaybackSpeedMethodName.isNotEmpty()},btns=${alertButtonsFieldName.isNotEmpty()},cover=${alertCoverViewFieldName.isNotEmpty()})"
         }
         val packedAudioPlayerBridge = listOf(
             audioPlayerStatus,
@@ -3037,10 +3109,16 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             mcIsPausedMethodName,
             mcGetCurPosMethodName,
             mcSeekToProgressMethodName,
+            mcSetPlaybackSpeedMethodName,
+            mcPlaybackSpeedFieldName,
+            mcPlaylistFieldName,
+            mcPlayMessageMethodName,
             vpSetVolumeName,
             msgOwnerFieldName,
             alertAddProfileFieldName,
             alertInProfileFieldName,
+            alertButtonsFieldName,
+            alertCoverViewFieldName,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {

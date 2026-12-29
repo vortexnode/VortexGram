@@ -589,7 +589,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Исполнитель и название трека",
         "audio_lyrics_translate_btn", "Перевести",
         "audio_lyrics_translating", "Перевод текста...",
-        "audio_lyrics_translate_err", "Не удалось перевести текст"
+        "audio_lyrics_translate_err", "Не удалось перевести текст",
+        "vortex_audio_player_setting", "Плеер Vortex",
+        "vortex_audio_player_setting_sub", "Полноэкранный музыкальный плеер с амбиент-фоном, встроенным текстом, скоростью воспроизведения и очередью (выключите для возврата в сток)",
+        "audio_player_tab_cover", "Обложка",
+        "audio_player_queue", "Очередь",
+        "audio_player_speed", "Скорость",
+        "audio_player_queue_empty", "Очередь пуста"
         );
     }
 
@@ -1074,7 +1080,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Виконавець і назва треку",
         "audio_lyrics_translate_btn", "Перекласти",
         "audio_lyrics_translating", "Переклад тексту...",
-        "audio_lyrics_translate_err", "Не вдалося перекласти текст"
+        "audio_lyrics_translate_err", "Не вдалося перекласти текст",
+        "vortex_audio_player_setting", "Плеєр Vortex",
+        "vortex_audio_player_setting_sub", "Повноекранний музичний плеєр з амбієнт-фоном, вбудованим текстом, швидкістю відтворення та чергою (вимкніть для повернення в сток)",
+        "audio_player_tab_cover", "Обкладинка",
+        "audio_player_queue", "Черга",
+        "audio_player_speed", "Швидкість",
+        "audio_player_queue_empty", "Черга порожня"
         );
     }
 
@@ -1559,7 +1571,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Artista y título de la canción",
         "audio_lyrics_translate_btn", "Traducir",
         "audio_lyrics_translating", "Traduciendo letra...",
-        "audio_lyrics_translate_err", "Error al traducir la letra"
+        "audio_lyrics_translate_err", "Error al traducir la letra",
+        "vortex_audio_player_setting", "Reproductor Vortex",
+        "vortex_audio_player_setting_sub", "Reproductor de música a pantalla completa con fondo adaptable, letra integrada, velocidad y cola (desactiva para volver al original)",
+        "audio_player_tab_cover", "Portada",
+        "audio_player_queue", "Cola",
+        "audio_player_speed", "Velocidad",
+        "audio_player_queue_empty", "La cola está vacía"
         );
     }
 
@@ -2044,7 +2062,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Artista e nome da música",
         "audio_lyrics_translate_btn", "Traduzir",
         "audio_lyrics_translating", "Traduzindo letra...",
-        "audio_lyrics_translate_err", "Falha ao traduzir a letra"
+        "audio_lyrics_translate_err", "Falha ao traduzir a letra",
+        "vortex_audio_player_setting", "Player Vortex",
+        "vortex_audio_player_setting_sub", "Player de música em tela cheia com fundo dinâmico, letra integrada, velocidade e fila (desative para voltar ao padrão)",
+        "audio_player_tab_cover", "Capa",
+        "audio_player_queue", "Fila",
+        "audio_player_speed", "Velocidade",
+        "audio_player_queue_empty", "A fila está vazia"
         );
     }
 
@@ -2529,7 +2553,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Interpret und Titel",
         "audio_lyrics_translate_btn", "Übersetzen",
         "audio_lyrics_translating", "Songtext wird übersetzt...",
-        "audio_lyrics_translate_err", "Übersetzung fehlgeschlagen"
+        "audio_lyrics_translate_err", "Übersetzung fehlgeschlagen",
+        "vortex_audio_player_setting", "Vortex Player",
+        "vortex_audio_player_setting_sub", "Vollbild-Musikplayer mit dynamischem Hintergrund, integriertem Songtext, Geschwindigkeit und Warteschlange (zum Zurücksetzen deaktivieren)",
+        "audio_player_tab_cover", "Cover",
+        "audio_player_queue", "Warteschlange",
+        "audio_player_speed", "Tempo",
+        "audio_player_queue_empty", "Warteschlange ist leer"
         );
     }
 
@@ -3014,7 +3044,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Artiste et titre",
         "audio_lyrics_translate_btn", "Traduire",
         "audio_lyrics_translating", "Traduction des paroles...",
-        "audio_lyrics_translate_err", "Échec de la traduction"
+        "audio_lyrics_translate_err", "Échec de la traduction",
+        "vortex_audio_player_setting", "Lecteur Vortex",
+        "vortex_audio_player_setting_sub", "Lecteur audio plein écran avec fond dynamique, paroles intégrées, vitesse et file d'attente (désactivez pour revenir au lecteur standard)",
+        "audio_player_tab_cover", "Pochette",
+        "audio_player_queue", "File",
+        "audio_player_speed", "Vitesse",
+        "audio_player_queue_empty", "File d'attente vide"
         );
     }
 
@@ -3499,7 +3535,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Artista e titolo del brano",
         "audio_lyrics_translate_btn", "Traduci",
         "audio_lyrics_translating", "Traduzione del testo...",
-        "audio_lyrics_translate_err", "Traduzione non riuscita"
+        "audio_lyrics_translate_err", "Traduzione non riuscita",
+        "vortex_audio_player_setting", "Vortex Player",
+        "vortex_audio_player_setting_sub", "Lettore musicale a schermo intero con sfondo dinamico, testo integrato, velocità e coda (disattiva per tornare al lettore predefinito)",
+        "audio_player_tab_cover", "Copertina",
+        "audio_player_queue", "Coda",
+        "audio_player_speed", "Velocità",
+        "audio_player_queue_empty", "La coda è vuota"
         );
     }
 
@@ -3984,7 +4026,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Wykonawca i tytuł utworu",
         "audio_lyrics_translate_btn", "Przetłumacz",
         "audio_lyrics_translating", "Tłumaczenie tekstu...",
-        "audio_lyrics_translate_err", "Nie udało się przetłumaczyć"
+        "audio_lyrics_translate_err", "Nie udało się przetłumaczyć",
+        "vortex_audio_player_setting", "Odtwarzacz Vortex",
+        "vortex_audio_player_setting_sub", "Pełnoekranowy odtwarzacz muzyki z dynamicznym tłem, wbudowanym tekstem, prędkością i kolejką (wyłącz, aby wrócić do oryginału)",
+        "audio_player_tab_cover", "Okładka",
+        "audio_player_queue", "Kolejka",
+        "audio_player_speed", "Prędkość",
+        "audio_player_queue_empty", "Kolejka jest pusta"
         );
     }
 
@@ -4469,7 +4517,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Sanatçı ve şarkı adı",
         "audio_lyrics_translate_btn", "Çevir",
         "audio_lyrics_translating", "Şarkı sözleri çevriliyor...",
-        "audio_lyrics_translate_err", "Çeviri başarısız oldu"
+        "audio_lyrics_translate_err", "Çeviri başarısız oldu",
+        "vortex_audio_player_setting", "Vortex Oynatıcı",
+        "vortex_audio_player_setting_sub", "Dinamik arka plan, dahili şarkı sözleri, oynatma hızı ve sıraya sahip tam ekran müzik oynatıcı (varsayılana dönmek için kapatın)",
+        "audio_player_tab_cover", "Kapak",
+        "audio_player_queue", "Sıra",
+        "audio_player_speed", "Hız",
+        "audio_player_queue_empty", "Sıra boş"
         );
     }
 
@@ -4954,7 +5008,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "اسم الفنان والأغنية",
         "audio_lyrics_translate_btn", "ترجمة",
         "audio_lyrics_translating", "جاري ترجمة الكلمات...",
-        "audio_lyrics_translate_err", "فشلت ترجمة الكلمات"
+        "audio_lyrics_translate_err", "فشلت ترجمة الكلمات",
+        "vortex_audio_player_setting", "مشغل Vortex",
+        "vortex_audio_player_setting_sub", "مشغل موسيقى بملء الشاشة مع خلفية ديناميكية وكلمات مدمجة وسرعة التشغيل وقائمة الانتظار (أوقفه للعودة للمشغل الأصلي)",
+        "audio_player_tab_cover", "الغلاف",
+        "audio_player_queue", "القائمة",
+        "audio_player_speed", "السرعة",
+        "audio_player_queue_empty", "قائمة الانتظار فارغة"
         );
     }
 
@@ -5439,7 +5499,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "نام خواننده و آهنگ",
         "audio_lyrics_translate_btn", "ترجمه",
         "audio_lyrics_translating", "در حال ترجمه متن...",
-        "audio_lyrics_translate_err", "ترجمه ناموفق بود"
+        "audio_lyrics_translate_err", "ترجمه ناموفق بود",
+        "vortex_audio_player_setting", "پخش‌کننده Vortex",
+        "vortex_audio_player_setting_sub", "پخش‌کننده موسیقی تمام‌صفحه با پس‌زمینه پویا، متن داخلی، سرعت پخش و صف پخش (برای بازگشت به حالت پیش‌فرض خاموش کنید)",
+        "audio_player_tab_cover", "کاور",
+        "audio_player_queue", "صف پخش",
+        "audio_player_speed", "سرعت",
+        "audio_player_queue_empty", "صف پخش خالی است"
         );
     }
 
@@ -5924,7 +5990,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "कलाकार और गाने का नाम",
         "audio_lyrics_translate_btn", "अनुवाद",
         "audio_lyrics_translating", "बोल का अनुवाद हो रहा है...",
-        "audio_lyrics_translate_err", "अनुवाद विफल रहा"
+        "audio_lyrics_translate_err", "अनुवाद विफल रहा",
+        "vortex_audio_player_setting", "Vortex प्लेयर",
+        "vortex_audio_player_setting_sub", "डायनामिक बैकग्राउंड, इन-प्लेयर बोल, प्लेबैक स्पीड और कतार के साथ फुल-स्क्रीन म्यूजिक प्लेयर (डिफ़ॉल्ट पर लौटने के लिए बंद करें)",
+        "audio_player_tab_cover", "कवर",
+        "audio_player_queue", "कतार",
+        "audio_player_speed", "गति",
+        "audio_player_queue_empty", "कतार खाली है"
         );
     }
 
@@ -6409,7 +6481,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "歌手和歌曲名称",
         "audio_lyrics_translate_btn", "翻译",
         "audio_lyrics_translating", "正在翻译歌词...",
-        "audio_lyrics_translate_err", "翻译歌词失败"
+        "audio_lyrics_translate_err", "翻译歌词失败",
+        "vortex_audio_player_setting", "Vortex 播放器",
+        "vortex_audio_player_setting_sub", "全屏音乐播放器，支持动态背景、内置同步歌词、倍速播放和播放队列（关闭可恢复原版播放器）",
+        "audio_player_tab_cover", "封面",
+        "audio_player_queue", "队列",
+        "audio_player_speed", "倍速",
+        "audio_player_queue_empty", "播放队列为空"
         );
     }
 
@@ -6894,7 +6972,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "アーティストと曲名",
         "audio_lyrics_translate_btn", "翻訳",
         "audio_lyrics_translating", "歌詞を翻訳中...",
-        "audio_lyrics_translate_err", "翻訳に失敗しました"
+        "audio_lyrics_translate_err", "翻訳に失敗しました",
+        "vortex_audio_player_setting", "Vortex プレーヤー",
+        "vortex_audio_player_setting_sub", "ダイナミック背景、内蔵歌詞、再生速度、キューを備えたフルスクリーン音楽プレーヤー（オフで標準に戻ります）",
+        "audio_player_tab_cover", "カバー",
+        "audio_player_queue", "キュー",
+        "audio_player_speed", "速度",
+        "audio_player_queue_empty", "キューは空です"
         );
     }
 
@@ -7379,7 +7463,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "아티스트 및 곡 제목",
         "audio_lyrics_translate_btn", "번역",
         "audio_lyrics_translating", "가사 번역 중...",
-        "audio_lyrics_translate_err", "번역에 실패했습니다"
+        "audio_lyrics_translate_err", "번역에 실패했습니다",
+        "vortex_audio_player_setting", "Vortex 플레이어",
+        "vortex_audio_player_setting_sub", "동적 배경, 내장 가사, 재생 속도 및 대기열을 지원하는 전체 화면 음악 플레이어 (끄면 기본 플레이어로 복원)",
+        "audio_player_tab_cover", "커버",
+        "audio_player_queue", "대기열",
+        "audio_player_speed", "속도",
+        "audio_player_queue_empty", "대기열이 비어 있습니다"
         );
     }
 
@@ -7864,7 +7954,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Artis dan judul lagu",
         "audio_lyrics_translate_btn", "Terjemahkan",
         "audio_lyrics_translating", "Menerjemahkan lirik...",
-        "audio_lyrics_translate_err", "Gagal menerjemahkan lirik"
+        "audio_lyrics_translate_err", "Gagal menerjemahkan lirik",
+        "vortex_audio_player_setting", "Pemutar Vortex",
+        "vortex_audio_player_setting_sub", "Pemutar musik layar penuh dengan latar dinamis, lirik bawaan, kecepatan putar, dan antrean (matikan untuk kembali ke bawaan)",
+        "audio_player_tab_cover", "Sampul",
+        "audio_player_queue", "Antrean",
+        "audio_player_speed", "Kecepatan",
+        "audio_player_queue_empty", "Antrean kosong"
         );
     }
 
@@ -8349,7 +8445,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Nghệ sĩ và tên bài hát",
         "audio_lyrics_translate_btn", "Dịch",
         "audio_lyrics_translating", "Đang dịch lời bài hát...",
-        "audio_lyrics_translate_err", "Không thể dịch lời bài hát"
+        "audio_lyrics_translate_err", "Không thể dịch lời bài hát",
+        "vortex_audio_player_setting", "Trình phát Vortex",
+        "vortex_audio_player_setting_sub", "Trình phát nhạc toàn màn hình với nền động, lời bài hát tích hợp, tốc độ phát và danh sách chờ (tắt để về mặc định)",
+        "audio_player_tab_cover", "Ảnh bìa",
+        "audio_player_queue", "Hàng đợi",
+        "audio_player_speed", "Tốc độ",
+        "audio_player_queue_empty", "Hàng đợi trống"
         );
     }
 
@@ -8834,7 +8936,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Artiest en titel van nummer",
         "audio_lyrics_translate_btn", "Vertalen",
         "audio_lyrics_translating", "Songtekst vertalen...",
-        "audio_lyrics_translate_err", "Vertalen mislukt"
+        "audio_lyrics_translate_err", "Vertalen mislukt",
+        "vortex_audio_player_setting", "Vortex Speler",
+        "vortex_audio_player_setting_sub", "Volledig scherm muziekspeler met dynamische achtergrond, ingebouwde songtekst, snelheid en wachtrij (schakel uit voor standaard)",
+        "audio_player_tab_cover", "Hoes",
+        "audio_player_queue", "Wachtrij",
+        "audio_player_speed", "Snelheid",
+        "audio_player_queue_empty", "Wachtrij is leeg"
         );
     }
 
@@ -9319,7 +9427,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Msanii na jina la wimbo",
         "audio_lyrics_translate_btn", "Tafsiri",
         "audio_lyrics_translating", "Inatafsiri maneno...",
-        "audio_lyrics_translate_err", "Imeshindwa kutafsiri"
+        "audio_lyrics_translate_err", "Imeshindwa kutafsiri",
+        "vortex_audio_player_setting", "Kicheza Vortex",
+        "vortex_audio_player_setting_sub", "Kicheza muziki cha skrini nzima chenye mandharinyuma hai, maneno ya wimbo, kasi na foleni (zima kurudi kawaida)",
+        "audio_player_tab_cover", "Jalada",
+        "audio_player_queue", "Foleni",
+        "audio_player_speed", "Kasi",
+        "audio_player_queue_empty", "Foleni iko tupu"
         );
     }
 
@@ -9804,7 +9918,13 @@ public final class VortexGramLocales {
             "audio_lyrics_search_hint", "Artist and track title",
         "audio_lyrics_translate_btn", "Translate",
         "audio_lyrics_translating", "Translating lyrics...",
-        "audio_lyrics_translate_err", "Translation failed"
+        "audio_lyrics_translate_err", "Translation failed",
+        "vortex_audio_player_setting", "Vortex Player",
+        "vortex_audio_player_setting_sub", "Full-screen music player with ambient artwork background, inline synced lyrics, playback speed, and queue (turn off to restore stock)",
+        "audio_player_tab_cover", "Cover",
+        "audio_player_queue", "Queue",
+        "audio_player_speed", "Speed",
+        "audio_player_queue_empty", "Queue is empty"
         );
     }
 

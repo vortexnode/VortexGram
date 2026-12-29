@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -88,7 +89,7 @@ public final class VortexGramAudioPlayer {
     private static final String LRCLIB_UA = "VortexGram/0.1.0 (https://github.com/vortexnode/VortexGram)";
     private static final int MAX_CACHE_FILES = 100;
     private static final long FADE_OUT_MS = 5000L;
-    private static final long LYRICS_BASE_LEAD_MS = 350L;
+    static final long LYRICS_BASE_LEAD_MS = 350L;
     private static final String TAG_ACTION_DOCK = "vg_audio_action_dock";
 
     // Structural bridge populated by MediaAndAudioEnhancerPatch
@@ -100,10 +101,16 @@ public final class VortexGramAudioPlayer {
     private static volatile String mcIsPausedMethodName = "";
     private static volatile String mcGetCurPosMethodName = "";
     private static volatile String mcSeekToProgressMethodName = "";
+    private static volatile String mcSetPlaybackSpeedMethodName = "";
+    private static volatile String mcPlaybackSpeedFieldName = "";
+    private static volatile String mcPlaylistFieldName = "";
+    private static volatile String mcPlayMessageMethodName = "";
     private static volatile String vpSetVolumeMethodName = "";
     private static volatile String msgOwnerFieldName = "";
     private static volatile String alertAddProfileFieldName = "";
     private static volatile String alertInProfileFieldName = "";
+    private static volatile String alertButtonsFieldName = "";
+    private static volatile String alertCoverViewFieldName = "";
 
     private static volatile boolean reflectionInit = false;
     private static Method mMcGetInstance;
@@ -113,14 +120,21 @@ public final class VortexGramAudioPlayer {
     private static Method mMcIsPaused;
     private static Method mMcGetCurPos;
     private static Method mMcSeekToProgress;
+    private static Method mMcSetPlaybackSpeed;
+    private static Field fMcPlaybackSpeed;
+    private static Field fMcPlaylist;
+    private static Method mMcPlayMessage;
     private static Method mVpSetVolume;
     private static Field fMsgOwner;
     private static Field fAlertAddProfile;
     private static Field fAlertInProfile;
+    private static Field fAlertButtons;
+    private static Field fAlertCoverView;
+    private static WeakReference<Runnable> vortexTimerListenerRef = null;
 
     // Sleep timer state
-    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private static final ExecutorService netExecutor = Executors.newFixedThreadPool(2);
+    static final Handler mainHandler = new Handler(Looper.getMainLooper());
+    static final ExecutorService netExecutor = Executors.newFixedThreadPool(2);
     private static volatile boolean sleepTimerActive = false;
     private static volatile boolean sleepEndOfTrack = false;
     private static volatile long sleepEndUptimeMs = 0L;
@@ -141,7 +155,7 @@ public final class VortexGramAudioPlayer {
     public static void registerAudioPlayerBridge(String packed) {
         if (packed == null || packed.isEmpty()) return;
         String[] parts = packed.split("\\|", -1);
-        if (parts.length >= 12) {
+        if (parts.length >= 18) {
             bridgeStatus = parts[0];
             mcGetInstanceName = parts[1];
             mcPauseMessageName = parts[2];
@@ -150,13 +164,21 @@ public final class VortexGramAudioPlayer {
             mcIsPausedMethodName = parts[5];
             mcGetCurPosMethodName = parts[6];
             mcSeekToProgressMethodName = parts[7];
-            vpSetVolumeMethodName = parts[8];
-            msgOwnerFieldName = parts[9];
-            alertAddProfileFieldName = parts[10];
-            alertInProfileFieldName = parts[11];
+            mcSetPlaybackSpeedMethodName = parts[8];
+            mcPlaybackSpeedFieldName = parts[9];
+            mcPlaylistFieldName = parts[10];
+            mcPlayMessageMethodName = parts[11];
+            vpSetVolumeMethodName = parts[12];
+            msgOwnerFieldName = parts[13];
+            alertAddProfileFieldName = parts[14];
+            alertInProfileFieldName = parts[15];
+            alertButtonsFieldName = parts[16];
+            alertCoverViewFieldName = parts[17];
             reflectionInit = false;
             fAlertAddProfile = null;
             fAlertInProfile = null;
+            fAlertButtons = null;
+            fAlertCoverView = null;
         }
         Context ctx = VortexGramPrefs.getAppContext();
         if (ctx != null) {
@@ -229,6 +251,35 @@ public final class VortexGramAudioPlayer {
                     }
                 }
             }
+            if (!mcSetPlaybackSpeedMethodName.isEmpty()) {
+                try {
+                    mMcSetPlaybackSpeed = mcClass.getDeclaredMethod(mcSetPlaybackSpeedMethodName, boolean.class, float.class);
+                    mMcSetPlaybackSpeed.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (!mcPlaybackSpeedFieldName.isEmpty()) {
+                try {
+                    fMcPlaybackSpeed = mcClass.getDeclaredField(mcPlaybackSpeedFieldName);
+                    fMcPlaybackSpeed.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (!mcPlaylistFieldName.isEmpty()) {
+                try {
+                    fMcPlaylist = mcClass.getDeclaredField(mcPlaylistFieldName);
+                    fMcPlaylist.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (!mcPlayMessageMethodName.isEmpty()) {
+                for (Method m : mcClass.getDeclaredMethods()) {
+                    if (m.getName().equals(mcPlayMessageMethodName)
+                        && m.getParameterTypes().length == 1
+                        && m.getReturnType() == boolean.class) {
+                        mMcPlayMessage = m;
+                        mMcPlayMessage.setAccessible(true);
+                        break;
+                    }
+                }
+            }
             if (sampleMsgObj != null && !msgOwnerFieldName.isEmpty()) {
                 fMsgOwner = sampleMsgObj.getClass().getDeclaredField(msgOwnerFieldName);
                 fMsgOwner.setAccessible(true);
@@ -247,11 +298,16 @@ public final class VortexGramAudioPlayer {
     // -------------------------------------------------------------------------
 
     public static void onAudioPlayerCreated(Object alertObj) {
-        if (alertObj == null || alertAddProfileFieldName.isEmpty()) return;
+        if (alertObj == null) return;
         try {
             final Context ctx = extractContext(alertObj);
             if (ctx == null) return;
             VortexGramPrefs.init(ctx);
+            if (VortexGramPrefs.isVortexAudioPlayer(ctx)) {
+                VortexGramPlayerView.attach(alertObj, ctx);
+                return;
+            }
+            if (alertAddProfileFieldName.isEmpty()) return;
             boolean showSleep = VortexGramPrefs.isAudioSleepTimer(ctx);
             boolean showLyrics = VortexGramPrefs.isAudioLyrics(ctx);
             if (!showSleep && !showLyrics) return;
@@ -441,7 +497,19 @@ public final class VortexGramAudioPlayer {
         }
     }
 
+    static void setVortexTimerListener(Runnable r) {
+        vortexTimerListenerRef = r != null ? new WeakReference<>(r) : null;
+    }
+
+    static boolean isSleepTimerActive() {
+        return sleepTimerActive;
+    }
+
     private static void updatePlayerTimerBadge(Context ctx) {
+        Runnable vl = vortexTimerListenerRef != null ? vortexTimerListenerRef.get() : null;
+        if (vl != null) {
+            try { vl.run(); } catch (Throwable ignored) {}
+        }
         LinearLayout btn = playerBadgeRootRef != null ? playerBadgeRootRef.get() : null;
         ImageView iconView = playerBadgeIconRef != null ? playerBadgeIconRef.get() : null;
         TextView timerText = playerBadgeTextRef != null ? playerBadgeTextRef.get() : null;
@@ -478,7 +546,7 @@ public final class VortexGramAudioPlayer {
         btn.setBackground(new RippleDrawable(ColorStateList.valueOf(pal.ripple), bg, mask));
     }
 
-    private static String formatSleepBadgeText(Context ctx) {
+    static String formatSleepBadgeText(Context ctx) {
         if (!sleepTimerActive) return "";
         if (sleepEndOfTrack) {
             return VortexGramLocales.t(ctx, "audio_sleep_end_of_track_short");
@@ -494,7 +562,7 @@ public final class VortexGramAudioPlayer {
         return VortexGramPrefs.getAppContext();
     }
 
-    private static String formatCountdown(long ms) {
+    static String formatCountdown(long ms) {
         long totalSec = (ms + 999L) / 1000L;
         long h = totalSec / 3600L;
         long m = (totalSec % 3600L) / 60L;
@@ -509,7 +577,7 @@ public final class VortexGramAudioPlayer {
     // MediaController helpers
     // -------------------------------------------------------------------------
 
-    private static Object getMediaController() {
+    static Object getMediaController() {
         ensureReflection(null);
         if (mMcGetInstance == null) return null;
         try {
@@ -519,7 +587,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static Object getPlayingMessageObject(Object mc) {
+    static Object getPlayingMessageObject(Object mc) {
         if (mc == null || fMcPlayingMsg == null) return null;
         try {
             return fMcPlayingMsg.get(mc);
@@ -528,7 +596,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static boolean isMediaPaused(Object mc) {
+    static boolean isMediaPaused(Object mc) {
         if (mc == null || mMcIsPaused == null) return false;
         try {
             Object res = mMcIsPaused.invoke(mc);
@@ -538,7 +606,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static long getCurrentPositionMs(Object mc, Object msgObj) {
+    static long getCurrentPositionMs(Object mc, Object msgObj) {
         if (mc == null || msgObj == null || mMcGetCurPos == null) return -1L;
         try {
             Object res = mMcGetCurPos.invoke(mc, msgObj);
@@ -548,7 +616,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static boolean seekToTimestampMs(Context ctx, long timeMs, int fallbackDurationSec) {
+    static boolean seekToTimestampMs(Context ctx, long timeMs, int fallbackDurationSec) {
         Object mc = getMediaController();
         Object msgObj = getPlayingMessageObject(mc);
         if (mc == null || msgObj == null || mMcSeekToProgress == null) return false;
@@ -565,6 +633,118 @@ public final class VortexGramAudioPlayer {
             if (ctx != null) VortexGramLogManager.e(ctx, "[AudioPlayer] seekToProgress failed", t);
             return false;
         }
+    }
+
+    static float getPlaybackSpeed() {
+        Object mc = getMediaController();
+        if (mc == null || fMcPlaybackSpeed == null) return 1.0f;
+        try {
+            float v = fMcPlaybackSpeed.getFloat(mc);
+            return v > 0.1f ? v : 1.0f;
+        } catch (Throwable ignored) {
+            return 1.0f;
+        }
+    }
+
+    static boolean setPlaybackSpeed(Context ctx, float speed) {
+        Object mc = getMediaController();
+        if (mc == null || mMcSetPlaybackSpeed == null) return false;
+        try {
+            mMcSetPlaybackSpeed.invoke(mc, true, speed);
+            if (ctx != null) VortexGramLogManager.i(ctx, "[VortexPlayer] speed_set=" + speed + "x");
+            return true;
+        } catch (Throwable t) {
+            if (ctx != null) VortexGramLogManager.e(ctx, "[VortexPlayer] setPlaybackSpeed failed", t);
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    static List<Object> getPlaylist() {
+        Object mc = getMediaController();
+        if (mc == null || fMcPlaylist == null) return Collections.emptyList();
+        try {
+            Object raw = fMcPlaylist.get(mc);
+            if (raw instanceof List) {
+                return new ArrayList<>((List<Object>) raw);
+            }
+        } catch (Throwable ignored) {}
+        return Collections.emptyList();
+    }
+
+    static boolean playQueueItem(Context ctx, Object msgObj) {
+        Object mc = getMediaController();
+        if (mc == null || msgObj == null || mMcPlayMessage == null) return false;
+        try {
+            mMcPlayMessage.invoke(mc, msgObj);
+            return true;
+        } catch (Throwable t) {
+            if (ctx != null) VortexGramLogManager.e(ctx, "[VortexPlayer] playMessage failed", t);
+            return false;
+        }
+    }
+
+    static View[] getAlertButtons(Object alertObj) {
+        if (alertObj == null || alertButtonsFieldName.isEmpty()) return null;
+        try {
+            if (fAlertButtons == null) {
+                fAlertButtons = alertObj.getClass().getDeclaredField(alertButtonsFieldName);
+                fAlertButtons.setAccessible(true);
+            }
+            Object o = fAlertButtons.get(alertObj);
+            return o instanceof View[] ? (View[]) o : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static View getAlertAddProfileBtn(Object alertObj) {
+        if (alertObj == null || alertAddProfileFieldName.isEmpty()) return null;
+        try {
+            if (fAlertAddProfile == null) {
+                fAlertAddProfile = alertObj.getClass().getDeclaredField(alertAddProfileFieldName);
+                fAlertAddProfile.setAccessible(true);
+            }
+            Object o = fAlertAddProfile.get(alertObj);
+            return o instanceof View ? (View) o : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static View getAlertInProfileBtn(Object alertObj) {
+        if (alertObj == null || alertInProfileFieldName.isEmpty()) return null;
+        try {
+            if (fAlertInProfile == null) {
+                fAlertInProfile = alertObj.getClass().getDeclaredField(alertInProfileFieldName);
+                fAlertInProfile.setAccessible(true);
+            }
+            Object o = fAlertInProfile.get(alertObj);
+            return o instanceof View ? (View) o : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static Bitmap getAlertCoverBitmap(Object alertObj) {
+        if (alertObj == null || alertCoverViewFieldName.isEmpty()) return null;
+        try {
+            if (fAlertCoverView == null) {
+                fAlertCoverView = alertObj.getClass().getDeclaredField(alertCoverViewFieldName);
+                fAlertCoverView.setAccessible(true);
+            }
+            Object coverView = fAlertCoverView.get(alertObj);
+            if (coverView == null) return null;
+            Method mGetRec = coverView.getClass().getMethod("getImageReceiver");
+            Object rec = mGetRec.invoke(coverView);
+            if (rec == null) return null;
+            Method mGetBmp = rec.getClass().getMethod("getBitmap");
+            Object bmp = mGetBmp.invoke(rec);
+            if (bmp instanceof Bitmap && !((Bitmap) bmp).isRecycled()) {
+                return (Bitmap) bmp;
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     private static void setAudioPlayerVolume(Object mc, float volume) {
@@ -590,7 +770,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static final class TrackMeta {
+    static final class TrackMeta {
         String rawTitle = "";
         String rawArtist = "";
         String cleanTitle = "";
@@ -600,7 +780,7 @@ public final class VortexGramAudioPlayer {
         String trackKey = "";
     }
 
-    private static TrackMeta extractTrackMeta(Object msgObj) {
+    static TrackMeta extractTrackMeta(Object msgObj) {
         TrackMeta meta = new TrackMeta();
         if (msgObj == null) return meta;
         ensureReflection(msgObj);
@@ -718,7 +898,7 @@ public final class VortexGramAudioPlayer {
     // Theme-aware Native BottomSheet Builder
     // -------------------------------------------------------------------------
 
-    private static final class SheetPalette {
+    static final class SheetPalette {
         final boolean dark;
         final int bg;
         final int surface;
@@ -787,7 +967,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static LinearLayout createSheetRoot(Context ctx, SheetPalette pal, int horizontalPadDp, int bottomPadDp) {
+    static LinearLayout createSheetRoot(Context ctx, SheetPalette pal, int horizontalPadDp, int bottomPadDp) {
         final int padH = dp(ctx, horizontalPadDp);
         final int padTop = dp(ctx, 10);
         final int basePadBottom = dp(ctx, bottomPadDp);
@@ -829,7 +1009,7 @@ public final class VortexGramAudioPlayer {
         return root;
     }
 
-    private static Dialog createBottomSheetDialog(Context ctx, View contentView, boolean withIme) {
+    static Dialog createBottomSheetDialog(Context ctx, View contentView, boolean withIme) {
         Dialog dialog = new Dialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(contentView);
@@ -1123,7 +1303,7 @@ public final class VortexGramAudioPlayer {
             Toast.LENGTH_SHORT).show();
     }
 
-    private static void cancelSleepTimer(Context ctx, boolean showToast, String reason) {
+    static void cancelSleepTimer(Context ctx, boolean showToast, String reason) {
         boolean wasActive = sleepTimerActive;
         stopSleepTickerOnly();
         sleepTimerActive = false;
@@ -1240,7 +1420,7 @@ public final class VortexGramAudioPlayer {
     // Lyrics (LRCLIB) UI, Parser, Network & Cache
     // -------------------------------------------------------------------------
 
-    private static final class LrcLine {
+    static final class LrcLine {
         final long timeMs;
         final String text;
         LrcLine(long timeMs, String text) {
@@ -1249,7 +1429,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static final class LyricsResult {
+    static final class LyricsResult {
         String trackName = "";
         String artistName = "";
         int durationSec = 0;
@@ -1864,11 +2044,11 @@ public final class VortexGramAudioPlayer {
         void onResult(LyricsResult result, String errorMessage);
     }
 
-    private interface ManualPickCallback {
+    interface ManualPickCallback {
         void onPick(LyricsResult result);
     }
 
-    private static void showManualLyricsSearchDialog(
+    static void showManualLyricsSearchDialog(
         Context ctx,
         String artist,
         String title,
@@ -2003,7 +2183,7 @@ public final class VortexGramAudioPlayer {
         dialog.show();
     }
 
-    private static LyricsResult fetchLyricsWithFallbacks(TrackMeta meta) throws Exception {
+    static LyricsResult fetchLyricsWithFallbacks(TrackMeta meta) throws Exception {
         // 1. Primary attempt with cleaned artist & title
         LyricsResult res = fetchLyricsFromLrclib(meta.cleanArtist, meta.cleanTitle, meta.durationSec);
         if (res != null) return res;
@@ -2155,7 +2335,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static List<LrcLine> parseLrc(String synced) {
+    static List<LrcLine> parseLrc(String synced) {
         List<LrcLine> list = new ArrayList<>();
         if (synced == null || synced.trim().isEmpty()) return list;
         String[] rawLines = synced.split("\\r?\\n");
@@ -2187,7 +2367,7 @@ public final class VortexGramAudioPlayer {
         return list;
     }
 
-    private static int findActiveLrcIndex(List<LrcLine> lines, long effectivePosMs) {
+    static int findActiveLrcIndex(List<LrcLine> lines, long effectivePosMs) {
         int lo = 0;
         int hi = lines.size() - 1;
         int ans = -1;
@@ -2220,7 +2400,7 @@ public final class VortexGramAudioPlayer {
         return new File(dir, sha256Short(key) + ".json");
     }
 
-    private static LyricsResult loadLyricsCache(Context ctx, String artist, String title) {
+    static LyricsResult loadLyricsCache(Context ctx, String artist, String title) {
         try {
             File f = getCacheFile(ctx, artist, title);
             if (!f.exists() || f.length() == 0) return null;
@@ -2236,7 +2416,7 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    private static void saveLyricsCache(Context ctx, String artist, String title, LyricsResult res) {
+    static void saveLyricsCache(Context ctx, String artist, String title, LyricsResult res) {
         if (res == null) return;
         try {
             File f = getCacheFile(ctx, artist, title);
@@ -2286,7 +2466,7 @@ public final class VortexGramAudioPlayer {
     // UI Helpers & Vector Drawables
     // -------------------------------------------------------------------------
 
-    private static TextView buildSheetButton(
+    static TextView buildSheetButton(
         Context ctx, String label, int bgColor, int textColor, int rippleColor, float cornerDp
     ) {
         TextView tv = new TextView(ctx);
@@ -2318,7 +2498,7 @@ public final class VortexGramAudioPlayer {
         return tv;
     }
 
-    private static Drawable createRippleDrawable(Context ctx, int fillColor, int rippleColor, float cornerDp) {
+    static Drawable createRippleDrawable(Context ctx, int fillColor, int rippleColor, float cornerDp) {
         GradientDrawable content = new GradientDrawable();
         content.setColor(fillColor);
         content.setCornerRadius(dp(ctx, cornerDp));
@@ -2328,7 +2508,7 @@ public final class VortexGramAudioPlayer {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask);
     }
 
-    private static int withAlpha(int color, int alpha) {
+    static int withAlpha(int color, int alpha) {
         return Color.argb(Math.max(0, Math.min(255, alpha)),
             Color.red(color), Color.green(color), Color.blue(color));
     }
@@ -2340,17 +2520,17 @@ public final class VortexGramAudioPlayer {
         return Color.argb(Color.alpha(color), r, g, b);
     }
 
-    private static boolean isLightColor(int color) {
+    static boolean isLightColor(int color) {
         double lum = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0;
         return lum > 0.60;
     }
 
-    private static int dp(Context ctx, float value) {
+    static int dp(Context ctx, float value) {
         return Math.round(TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, value, ctx.getResources().getDisplayMetrics()));
     }
 
-    private static TextView buildCompactAdjustButton(
+    static TextView buildCompactAdjustButton(
         Context ctx, String label, int bgColor, int textColor, int rippleColor
     ) {
         TextView tv = new TextView(ctx);
@@ -2365,17 +2545,17 @@ public final class VortexGramAudioPlayer {
         return tv;
     }
 
-    private static String formatOffsetLabel(long offsetMs) {
+    static String formatOffsetLabel(long offsetMs) {
         if (offsetMs == 0L) return "0.0s";
         double sec = offsetMs / 1000.0;
         return String.format(Locale.US, "%+.1fs", sec);
     }
 
-    private static Drawable createSleepTimerIcon(Context ctx, int color) {
+    static Drawable createSleepTimerIcon(Context ctx, int color) {
         return createSleepTimerIcon(ctx, color, 2.0f);
     }
 
-    private static Drawable createSleepTimerIcon(Context ctx, int color, float strokeDp) {
+    static Drawable createSleepTimerIcon(Context ctx, int color, float strokeDp) {
         final int size = dp(ctx, 24);
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(color);
@@ -2405,7 +2585,7 @@ public final class VortexGramAudioPlayer {
         };
     }
 
-    private static Drawable createLyricsIcon(Context ctx, int color) {
+    static Drawable createLyricsIcon(Context ctx, int color) {
         final int size = dp(ctx, 24);
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(color);
@@ -2436,7 +2616,7 @@ public final class VortexGramAudioPlayer {
     // Lyrics Translation (Google NMT free endpoint, chunked, cached per track)
     // -------------------------------------------------------------------------
 
-    private static String getDeviceTargetLang() {
+    static String getDeviceTargetLang() {
         String lang = Locale.getDefault().getLanguage();
         if (lang == null || lang.isEmpty()) return "en";
         lang = lang.toLowerCase(Locale.US);
@@ -2446,7 +2626,7 @@ public final class VortexGramAudioPlayer {
         return lang;
     }
 
-    private static List<String> translateLinesGoogle(List<String> lines, String targetLang) {
+    static List<String> translateLinesGoogle(List<String> lines, String targetLang) {
         if (lines == null || lines.isEmpty()) return null;
         try {
             List<String> result = new ArrayList<>(lines.size());
@@ -2511,7 +2691,7 @@ public final class VortexGramAudioPlayer {
         return out;
     }
 
-    private static ImageView buildHeaderIconButton(
+    static ImageView buildHeaderIconButton(
         Context ctx, Drawable icon, int bgColor, int rippleColor, String contentDesc
     ) {
         ImageView iv = new ImageView(ctx);
@@ -2524,14 +2704,14 @@ public final class VortexGramAudioPlayer {
         return iv;
     }
 
-    private static void styleHeaderIconButton(
+    static void styleHeaderIconButton(
         Context ctx, ImageView iv, Drawable icon, int bgColor, int rippleColor
     ) {
         iv.setImageDrawable(icon);
         iv.setBackground(createRippleDrawable(ctx, bgColor, rippleColor, 11));
     }
 
-    private static Drawable createProfileMusicIcon(Context ctx, int color) {
+    static Drawable createProfileMusicIcon(Context ctx, int color) {
         final int size = dp(ctx, 24);
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(color);
@@ -2565,7 +2745,7 @@ public final class VortexGramAudioPlayer {
         };
     }
 
-    private static Drawable createTranslateIcon(Context ctx, int color) {
+    static Drawable createTranslateIcon(Context ctx, int color) {
         final int size = dp(ctx, 24);
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(color);
@@ -2598,7 +2778,7 @@ public final class VortexGramAudioPlayer {
         };
     }
 
-    private static Drawable createSearchIcon(Context ctx, int color) {
+    static Drawable createSearchIcon(Context ctx, int color) {
         final int size = dp(ctx, 24);
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(color);
@@ -2625,7 +2805,7 @@ public final class VortexGramAudioPlayer {
         };
     }
 
-    private static Drawable createCopyIcon(Context ctx, int color) {
+    static Drawable createCopyIcon(Context ctx, int color) {
         final int size = dp(ctx, 24);
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         p.setColor(color);
