@@ -586,7 +586,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Копировать",
             "audio_lyrics_copied", "Текст скопирован",
             "audio_lyrics_manual_search", "Искать вручную",
-            "audio_lyrics_search_hint", "Исполнитель и название трека"
+            "audio_lyrics_search_hint", "Исполнитель и название трека",
+        "audio_lyrics_translate_btn", "Перевести",
+        "audio_lyrics_translating", "Перевод текста...",
+        "audio_lyrics_translate_err", "Не удалось перевести текст"
         );
     }
 
@@ -1068,7 +1071,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Копіювати",
             "audio_lyrics_copied", "Текст скопійовано",
             "audio_lyrics_manual_search", "Шукати вручну",
-            "audio_lyrics_search_hint", "Виконавець і назва треку"
+            "audio_lyrics_search_hint", "Виконавець і назва треку",
+        "audio_lyrics_translate_btn", "Перекласти",
+        "audio_lyrics_translating", "Переклад тексту...",
+        "audio_lyrics_translate_err", "Не вдалося перекласти текст"
         );
     }
 
@@ -1550,7 +1556,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Copiar",
             "audio_lyrics_copied", "Letra copiada",
             "audio_lyrics_manual_search", "Buscar manualmente",
-            "audio_lyrics_search_hint", "Artista y título de la canción"
+            "audio_lyrics_search_hint", "Artista y título de la canción",
+        "audio_lyrics_translate_btn", "Traducir",
+        "audio_lyrics_translating", "Traduciendo letra...",
+        "audio_lyrics_translate_err", "Error al traducir la letra"
         );
     }
 
@@ -2032,7 +2041,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Copiar",
             "audio_lyrics_copied", "Letra copiada",
             "audio_lyrics_manual_search", "Buscar manualmente",
-            "audio_lyrics_search_hint", "Artista e nome da música"
+            "audio_lyrics_search_hint", "Artista e nome da música",
+        "audio_lyrics_translate_btn", "Traduzir",
+        "audio_lyrics_translating", "Traduzindo letra...",
+        "audio_lyrics_translate_err", "Falha ao traduzir a letra"
         );
     }
 
@@ -2514,7 +2526,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Kopieren",
             "audio_lyrics_copied", "Songtext kopiert",
             "audio_lyrics_manual_search", "Manuell suchen",
-            "audio_lyrics_search_hint", "Interpret und Titel"
+            "audio_lyrics_search_hint", "Interpret und Titel",
+        "audio_lyrics_translate_btn", "Übersetzen",
+        "audio_lyrics_translating", "Songtext wird übersetzt...",
+        "audio_lyrics_translate_err", "Übersetzung fehlgeschlagen"
         );
     }
 
@@ -2996,7 +3011,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Copier",
             "audio_lyrics_copied", "Paroles copiées",
             "audio_lyrics_manual_search", "Recherche manuelle",
-            "audio_lyrics_search_hint", "Artiste et titre"
+            "audio_lyrics_search_hint", "Artiste et titre",
+        "audio_lyrics_translate_btn", "Traduire",
+        "audio_lyrics_translating", "Traduction des paroles...",
+        "audio_lyrics_translate_err", "Échec de la traduction"
         );
     }
 
@@ -3478,7 +3496,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Copia",
             "audio_lyrics_copied", "Testo copiato",
             "audio_lyrics_manual_search", "Cerca manualmente",
-            "audio_lyrics_search_hint", "Artista e titolo del brano"
+            "audio_lyrics_search_hint", "Artista e titolo del brano",
+        "audio_lyrics_translate_btn", "Traduci",
+        "audio_lyrics_translating", "Traduzione del testo...",
+        "audio_lyrics_translate_err", "Traduzione non riuscita"
         );
     }
 
@@ -3960,7 +3981,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Kopiuj",
             "audio_lyrics_copied", "Tekst skopiowany",
             "audio_lyrics_manual_search", "Szukaj ręcznie",
-            "audio_lyrics_search_hint", "Wykonawca i tytuł utworu"
+            "audio_lyrics_search_hint", "Wykonawca i tytuł utworu",
+        "audio_lyrics_translate_btn", "Przetłumacz",
+        "audio_lyrics_translating", "Tłumaczenie tekstu...",
+        "audio_lyrics_translate_err", "Nie udało się przetłumaczyć"
         );
     }
 
@@ -4442,7 +4466,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Kopyala",
             "audio_lyrics_copied", "Şarkı sözleri kopyalandı",
             "audio_lyrics_manual_search", "Manuel ara",
-            "audio_lyrics_search_hint", "Sanatçı ve şarkı adı"
+            "audio_lyrics_search_hint", "Sanatçı ve şarkı adı",
+        "audio_lyrics_translate_btn", "Çevir",
+        "audio_lyrics_translating", "Şarkı sözleri çevriliyor...",
+        "audio_lyrics_translate_err", "Çeviri başarısız oldu"
         );
     }
 
@@ -4924,7 +4951,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "نسخ",
             "audio_lyrics_copied", "تم نسخ الكلمات",
             "audio_lyrics_manual_search", "بحث يدوي",
-            "audio_lyrics_search_hint", "اسم الفنان والأغنية"
+            "audio_lyrics_search_hint", "اسم الفنان والأغنية",
+        "audio_lyrics_translate_btn", "ترجمة",
+        "audio_lyrics_translating", "جاري ترجمة الكلمات...",
+        "audio_lyrics_translate_err", "فشلت ترجمة الكلمات"
         );
     }
 
@@ -5406,7 +5436,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "کپی",
             "audio_lyrics_copied", "متن کپی شد",
             "audio_lyrics_manual_search", "جستجوی دستی",
-            "audio_lyrics_search_hint", "نام خواننده و آهنگ"
+            "audio_lyrics_search_hint", "نام خواننده و آهنگ",
+        "audio_lyrics_translate_btn", "ترجمه",
+        "audio_lyrics_translating", "در حال ترجمه متن...",
+        "audio_lyrics_translate_err", "ترجمه ناموفق بود"
         );
     }
 
@@ -5888,7 +5921,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "कॉपी",
             "audio_lyrics_copied", "बोल कॉपी हो गए",
             "audio_lyrics_manual_search", "मैन्युअल खोजें",
-            "audio_lyrics_search_hint", "कलाकार और गाने का नाम"
+            "audio_lyrics_search_hint", "कलाकार और गाने का नाम",
+        "audio_lyrics_translate_btn", "अनुवाद",
+        "audio_lyrics_translating", "बोल का अनुवाद हो रहा है...",
+        "audio_lyrics_translate_err", "अनुवाद विफल रहा"
         );
     }
 
@@ -6370,7 +6406,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "复制",
             "audio_lyrics_copied", "歌词已复制",
             "audio_lyrics_manual_search", "手动搜索",
-            "audio_lyrics_search_hint", "歌手和歌曲名称"
+            "audio_lyrics_search_hint", "歌手和歌曲名称",
+        "audio_lyrics_translate_btn", "翻译",
+        "audio_lyrics_translating", "正在翻译歌词...",
+        "audio_lyrics_translate_err", "翻译歌词失败"
         );
     }
 
@@ -6852,7 +6891,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "コピー",
             "audio_lyrics_copied", "歌詞をコピーしました",
             "audio_lyrics_manual_search", "手動で検索",
-            "audio_lyrics_search_hint", "アーティストと曲名"
+            "audio_lyrics_search_hint", "アーティストと曲名",
+        "audio_lyrics_translate_btn", "翻訳",
+        "audio_lyrics_translating", "歌詞を翻訳中...",
+        "audio_lyrics_translate_err", "翻訳に失敗しました"
         );
     }
 
@@ -7334,7 +7376,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "복사",
             "audio_lyrics_copied", "가사가 복사되었습니다",
             "audio_lyrics_manual_search", "직접 검색",
-            "audio_lyrics_search_hint", "아티스트 및 곡 제목"
+            "audio_lyrics_search_hint", "아티스트 및 곡 제목",
+        "audio_lyrics_translate_btn", "번역",
+        "audio_lyrics_translating", "가사 번역 중...",
+        "audio_lyrics_translate_err", "번역에 실패했습니다"
         );
     }
 
@@ -7816,7 +7861,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Salin",
             "audio_lyrics_copied", "Lirik disalin",
             "audio_lyrics_manual_search", "Cari manual",
-            "audio_lyrics_search_hint", "Artis dan judul lagu"
+            "audio_lyrics_search_hint", "Artis dan judul lagu",
+        "audio_lyrics_translate_btn", "Terjemahkan",
+        "audio_lyrics_translating", "Menerjemahkan lirik...",
+        "audio_lyrics_translate_err", "Gagal menerjemahkan lirik"
         );
     }
 
@@ -8298,7 +8346,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Sao chép",
             "audio_lyrics_copied", "Đã sao chép lời",
             "audio_lyrics_manual_search", "Tìm thủ công",
-            "audio_lyrics_search_hint", "Nghệ sĩ và tên bài hát"
+            "audio_lyrics_search_hint", "Nghệ sĩ và tên bài hát",
+        "audio_lyrics_translate_btn", "Dịch",
+        "audio_lyrics_translating", "Đang dịch lời bài hát...",
+        "audio_lyrics_translate_err", "Không thể dịch lời bài hát"
         );
     }
 
@@ -8780,7 +8831,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Kopiëren",
             "audio_lyrics_copied", "Songtekst gekopieerd",
             "audio_lyrics_manual_search", "Handmatig zoeken",
-            "audio_lyrics_search_hint", "Artiest en titel van nummer"
+            "audio_lyrics_search_hint", "Artiest en titel van nummer",
+        "audio_lyrics_translate_btn", "Vertalen",
+        "audio_lyrics_translating", "Songtekst vertalen...",
+        "audio_lyrics_translate_err", "Vertalen mislukt"
         );
     }
 
@@ -9262,7 +9316,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Nakili",
             "audio_lyrics_copied", "Maneno yamenakiliwa",
             "audio_lyrics_manual_search", "Tafuta mwenyewe",
-            "audio_lyrics_search_hint", "Msanii na jina la wimbo"
+            "audio_lyrics_search_hint", "Msanii na jina la wimbo",
+        "audio_lyrics_translate_btn", "Tafsiri",
+        "audio_lyrics_translating", "Inatafsiri maneno...",
+        "audio_lyrics_translate_err", "Imeshindwa kutafsiri"
         );
     }
 
@@ -9744,7 +9801,10 @@ public final class VortexGramLocales {
             "audio_lyrics_copy_btn", "Copy",
             "audio_lyrics_copied", "Lyrics copied",
             "audio_lyrics_manual_search", "Search manually",
-            "audio_lyrics_search_hint", "Artist and track title"
+            "audio_lyrics_search_hint", "Artist and track title",
+        "audio_lyrics_translate_btn", "Translate",
+        "audio_lyrics_translating", "Translating lyrics...",
+        "audio_lyrics_translate_err", "Translation failed"
         );
     }
 

@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -23,6 +24,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -72,19 +74,22 @@ import java.util.regex.Pattern;
 
 /**
  * Audio player enhancements (Stage 4.1):
+ *  - Bottom Action Dock inside AudioPlayerAlert replacing wide "Add to Profile" with:
+ *    [Sleep Timer (live countdown, long-press cancel)] + [Lyrics] + [compact Profile icon]
  *  - Native Telegram-themed BottomSheet dialogs (Sleep Timer, Custom Time, Synced Lyrics, Manual Search)
- *  - Live dynamic Sleep Timer button inside AudioPlayerAlert next to album cover
  *  - Sleep Timer (15/30/45/60 min, End of Track, Custom minutes) with 5s smooth fade-out
  *    that stays active across pauses until completed, turned off, or playback is closed
  *  - Synced & Plain Lyrics via LRCLIB (lrclib.net) with smart multi-segment YouTube/Telegram tag
- *    cleaning, /api/get -> /api/search fallback, manual search picker, copy, and local LRU disk cache.
+ *    cleaning, tap-to-seek on synced lines, -0.5s/+0.5s sync offset, bilingual karaoke translation
+ *    (Google NMT) to device language, manual search picker, copy, and local LRU disk cache.
  */
 public final class VortexGramAudioPlayer {
 
     private static final String LRCLIB_UA = "VortexGram/0.1.0 (https://github.com/vortexnode/VortexGram)";
     private static final int MAX_CACHE_FILES = 100;
     private static final long FADE_OUT_MS = 5000L;
-    private static final String TAG_SLEEP_BADGE = "vg_sleep_timer_btn";
+    private static final long LYRICS_BASE_LEAD_MS = 350L;
+    private static final String TAG_ACTION_DOCK = "vg_audio_action_dock";
 
     // Structural bridge populated by MediaAndAudioEnhancerPatch
     private static volatile String bridgeStatus = "none";
@@ -94,14 +99,11 @@ public final class VortexGramAudioPlayer {
     private static volatile String mcAudioPlayerFieldName = "";
     private static volatile String mcIsPausedMethodName = "";
     private static volatile String mcGetCurPosMethodName = "";
+    private static volatile String mcSeekToProgressMethodName = "";
     private static volatile String vpSetVolumeMethodName = "";
     private static volatile String msgOwnerFieldName = "";
-    private static volatile String ioAddDrawableMethodName = "";
-    private static volatile String ioAddGapMethodName = "";
-    private static volatile String ioThemeClassName = "";
-    private static volatile String ioThemeIconKeyField = "";
-    private static volatile String ioThemeTextKeyField = "";
-    private static volatile String alertDurationFieldName = "";
+    private static volatile String alertAddProfileFieldName = "";
+    private static volatile String alertInProfileFieldName = "";
 
     private static volatile boolean reflectionInit = false;
     private static Method mMcGetInstance;
@@ -110,14 +112,11 @@ public final class VortexGramAudioPlayer {
     private static Field fMcAudioPlayer;
     private static Method mMcIsPaused;
     private static Method mMcGetCurPos;
+    private static Method mMcSeekToProgress;
     private static Method mVpSetVolume;
     private static Field fMsgOwner;
-    private static Field fAlertDurationView;
-    private static Method mIoAddDrawable;
-    private static Method mIoAddGap;
-    private static int cachedThemeIconKey = 0;
-    private static int cachedThemeTextKey = 0;
-    private static boolean themeKeysResolved = false;
+    private static Field fAlertAddProfile;
+    private static Field fAlertInProfile;
 
     // Sleep timer state
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -127,11 +126,10 @@ public final class VortexGramAudioPlayer {
     private static volatile long sleepEndUptimeMs = 0L;
     private static volatile String sleepInitialTrackKey = "";
     private static volatile boolean sleepFadeApplied = false;
-    private static final long LYRICS_BASE_LEAD_MS = 350L;
     private static Runnable sleepTickRunnable = null;
     private static WeakReference<TextView> sleepDialogStatusRef = null;
 
-    // Live player badge references (weak to prevent any AudioPlayerAlert leak)
+    // Live bottom dock Sleep Timer button references (weak to prevent any AudioPlayerAlert leak)
     private static WeakReference<LinearLayout> playerBadgeRootRef = null;
     private static WeakReference<ImageView> playerBadgeIconRef = null;
     private static WeakReference<TextView> playerBadgeTextRef = null;
@@ -143,7 +141,7 @@ public final class VortexGramAudioPlayer {
     public static void registerAudioPlayerBridge(String packed) {
         if (packed == null || packed.isEmpty()) return;
         String[] parts = packed.split("\\|", -1);
-        if (parts.length >= 14) {
+        if (parts.length >= 12) {
             bridgeStatus = parts[0];
             mcGetInstanceName = parts[1];
             mcPauseMessageName = parts[2];
@@ -151,19 +149,14 @@ public final class VortexGramAudioPlayer {
             mcAudioPlayerFieldName = parts[4];
             mcIsPausedMethodName = parts[5];
             mcGetCurPosMethodName = parts[6];
-            vpSetVolumeMethodName = parts[7];
-            msgOwnerFieldName = parts[8];
-            ioAddDrawableMethodName = parts[9];
-            ioAddGapMethodName = parts[10];
-            ioThemeClassName = parts[11];
-            ioThemeIconKeyField = parts[12];
-            ioThemeTextKeyField = parts[13];
-            if (parts.length >= 15) {
-                alertDurationFieldName = parts[14];
-            }
+            mcSeekToProgressMethodName = parts[7];
+            vpSetVolumeMethodName = parts[8];
+            msgOwnerFieldName = parts[9];
+            alertAddProfileFieldName = parts[10];
+            alertInProfileFieldName = parts[11];
             reflectionInit = false;
-            themeKeysResolved = false;
-            fAlertDurationView = null;
+            fAlertAddProfile = null;
+            fAlertInProfile = null;
         }
         Context ctx = VortexGramPrefs.getAppContext();
         if (ctx != null) {
@@ -175,36 +168,7 @@ public final class VortexGramAudioPlayer {
         return bridgeStatus;
     }
 
-    private static void ensureReflection(Object sampleMsgObj, Object sampleItemOptions) {
-        if (sampleItemOptions != null) {
-            if (mIoAddDrawable == null && !ioAddDrawableMethodName.isEmpty()) {
-                try {
-                    mIoAddDrawable = sampleItemOptions.getClass().getDeclaredMethod(
-                        ioAddDrawableMethodName,
-                        int.class, Drawable.class, CharSequence.class, String.class, int.class, int.class, Runnable.class
-                    );
-                    mIoAddDrawable.setAccessible(true);
-                } catch (Throwable ignored) {}
-            }
-            if (mIoAddGap == null && !ioAddGapMethodName.isEmpty()) {
-                try {
-                    mIoAddGap = sampleItemOptions.getClass().getDeclaredMethod(ioAddGapMethodName);
-                    mIoAddGap.setAccessible(true);
-                } catch (Throwable ignored) {}
-            }
-        }
-        if (!themeKeysResolved && !ioThemeClassName.isEmpty() && !ioThemeIconKeyField.isEmpty() && !ioThemeTextKeyField.isEmpty()) {
-            try {
-                Class<?> themeCls = Class.forName(ioThemeClassName);
-                Field fIcon = themeCls.getDeclaredField(ioThemeIconKeyField);
-                fIcon.setAccessible(true);
-                cachedThemeIconKey = fIcon.getInt(null);
-                Field fText = themeCls.getDeclaredField(ioThemeTextKeyField);
-                fText.setAccessible(true);
-                cachedThemeTextKey = fText.getInt(null);
-                themeKeysResolved = true;
-            } catch (Throwable ignored) {}
-        }
+    private static void ensureReflection(Object sampleMsgObj) {
         if (reflectionInit) {
             if (fMsgOwner == null && sampleMsgObj != null && !msgOwnerFieldName.isEmpty()) {
                 try {
@@ -254,6 +218,17 @@ public final class VortexGramAudioPlayer {
                     }
                 }
             }
+            if (!mcSeekToProgressMethodName.isEmpty()) {
+                for (Method m : mcClass.getDeclaredMethods()) {
+                    if (m.getName().equals(mcSeekToProgressMethodName)
+                        && m.getParameterTypes().length == 2
+                        && m.getParameterTypes()[1] == float.class) {
+                        mMcSeekToProgress = m;
+                        mMcSeekToProgress.setAccessible(true);
+                        break;
+                    }
+                }
+            }
             if (sampleMsgObj != null && !msgOwnerFieldName.isEmpty()) {
                 fMsgOwner = sampleMsgObj.getClass().getDeclaredField(msgOwnerFieldName);
                 fMsgOwner.setAccessible(true);
@@ -268,72 +243,198 @@ public final class VortexGramAudioPlayer {
     }
 
     // -------------------------------------------------------------------------
-    // AudioPlayerAlert.<init> live Sleep Timer badge hook
+    // AudioPlayerAlert.<init> bottom Action Dock (Timer + Lyrics + Profile)
     // -------------------------------------------------------------------------
 
     public static void onAudioPlayerCreated(Object alertObj) {
-        if (alertObj == null || alertDurationFieldName.isEmpty()) return;
+        if (alertObj == null || alertAddProfileFieldName.isEmpty()) return;
         try {
             final Context ctx = extractContext(alertObj);
             if (ctx == null) return;
             VortexGramPrefs.init(ctx);
-            if (!VortexGramPrefs.isAudioSleepTimer(ctx)) return;
+            boolean showSleep = VortexGramPrefs.isAudioSleepTimer(ctx);
+            boolean showLyrics = VortexGramPrefs.isAudioLyrics(ctx);
+            if (!showSleep && !showLyrics) return;
 
-            if (fAlertDurationView == null) {
-                fAlertDurationView = alertObj.getClass().getDeclaredField(alertDurationFieldName);
-                fAlertDurationView.setAccessible(true);
+            if (fAlertAddProfile == null) {
+                fAlertAddProfile = alertObj.getClass().getDeclaredField(alertAddProfileFieldName);
+                fAlertAddProfile.setAccessible(true);
             }
-            Object durObj = fAlertDurationView.get(alertObj);
-            if (!(durObj instanceof View)) return;
-            View durView = (View) durObj;
-            if (!(durView.getParent() instanceof ViewGroup)) return;
-            ViewGroup parent = (ViewGroup) durView.getParent();
+            Object addObj = fAlertAddProfile.get(alertObj);
+            if (!(addObj instanceof View)) return;
+            final View addProfileBtn = (View) addObj;
 
-            View existing = parent.findViewWithTag(TAG_SLEEP_BADGE);
+            View inProfileBtnTemp = null;
+            if (!alertInProfileFieldName.isEmpty()) {
+                try {
+                    if (fAlertInProfile == null) {
+                        fAlertInProfile = alertObj.getClass().getDeclaredField(alertInProfileFieldName);
+                        fAlertInProfile.setAccessible(true);
+                    }
+                    Object inObj = fAlertInProfile.get(alertObj);
+                    if (inObj instanceof View) {
+                        inProfileBtnTemp = (View) inObj;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            final View inProfileBtn = inProfileBtnTemp;
+
+            if (!(addProfileBtn.getParent() instanceof ViewGroup)) return;
+            ViewGroup parent = (ViewGroup) addProfileBtn.getParent();
+
+            View existing = parent.findViewWithTag(TAG_ACTION_DOCK);
             if (existing != null) {
                 parent.removeView(existing);
             }
 
-            LinearLayout badge = new LinearLayout(ctx);
-            badge.setTag(TAG_SLEEP_BADGE);
-            badge.setOrientation(LinearLayout.HORIZONTAL);
-            badge.setGravity(Gravity.CENTER_VERTICAL);
-            badge.setClickable(true);
-            badge.setFocusable(true);
-            badge.setContentDescription(VortexGramLocales.t(ctx, "audio_sleep_timer_menu"));
+            // Keep stock profile buttons alive for native J0(Z) state & clicks, shifted off-screen
+            float hideOffset = dp(ctx, 220);
+            addProfileBtn.setTranslationY(hideOffset);
+            if (inProfileBtn != null) {
+                inProfileBtn.setTranslationY(hideOffset);
+            }
 
-            ImageView iconView = new ImageView(ctx);
-            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            int iconSize = dp(ctx, 17);
-            badge.addView(iconView, new LinearLayout.LayoutParams(iconSize, iconSize));
+            SheetPalette pal = SheetPalette.from(ctx);
 
-            TextView timerText = new TextView(ctx);
-            timerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-            timerText.setTypeface(Typeface.DEFAULT_BOLD);
-            timerText.setSingleLine(true);
-            timerText.setIncludeFontPadding(false);
-            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tLp.leftMargin = dp(ctx, 6);
-            badge.addView(timerText, tLp);
+            LinearLayout dock = new LinearLayout(ctx);
+            dock.setTag(TAG_ACTION_DOCK);
+            dock.setOrientation(LinearLayout.HORIZONTAL);
+            dock.setGravity(Gravity.CENTER_VERTICAL);
+            dock.setClickable(true);
 
-            badge.setOnClickListener(v -> showSleepTimerDialog(ctx));
+            // 1. Sleep Timer button (wide, dynamic countdown, long-press to turn off)
+            if (showSleep) {
+                LinearLayout sleepBtn = new LinearLayout(ctx);
+                sleepBtn.setOrientation(LinearLayout.HORIZONTAL);
+                sleepBtn.setGravity(Gravity.CENTER);
+                sleepBtn.setClickable(true);
+                sleepBtn.setFocusable(true);
+                sleepBtn.setContentDescription(VortexGramLocales.t(ctx, "audio_sleep_timer_menu"));
 
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                dp(ctx, 30),
-                Gravity.TOP | Gravity.RIGHT
+                ImageView iconView = new ImageView(ctx);
+                iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                int iconSize = dp(ctx, 18);
+                sleepBtn.addView(iconView, new LinearLayout.LayoutParams(iconSize, iconSize));
+
+                TextView timerText = new TextView(ctx);
+                timerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                timerText.setTypeface(Typeface.DEFAULT_BOLD);
+                timerText.setSingleLine(true);
+                timerText.setEllipsize(TextUtils.TruncateAt.END);
+                timerText.setIncludeFontPadding(false);
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tLp.leftMargin = dp(ctx, 7);
+                sleepBtn.addView(timerText, tLp);
+
+                sleepBtn.setOnClickListener(v -> showSleepTimerDialog(ctx));
+                sleepBtn.setOnLongClickListener(v -> {
+                    if (sleepTimerActive) {
+                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        cancelSleepTimer(ctx, true, "long_press");
+                        return true;
+                    }
+                    return false;
+                });
+
+                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                dock.addView(sleepBtn, sLp);
+
+                playerBadgeRootRef = new WeakReference<>(sleepBtn);
+                playerBadgeIconRef = new WeakReference<>(iconView);
+                playerBadgeTextRef = new WeakReference<>(timerText);
+            } else {
+                playerBadgeRootRef = null;
+                playerBadgeIconRef = null;
+                playerBadgeTextRef = null;
+            }
+
+            // 2. Lyrics button (wide)
+            if (showLyrics) {
+                LinearLayout lyricsBtn = new LinearLayout(ctx);
+                lyricsBtn.setOrientation(LinearLayout.HORIZONTAL);
+                lyricsBtn.setGravity(Gravity.CENTER);
+                lyricsBtn.setClickable(true);
+                lyricsBtn.setFocusable(true);
+                lyricsBtn.setPadding(dp(ctx, 10), 0, dp(ctx, 10), 0);
+                lyricsBtn.setContentDescription(VortexGramLocales.t(ctx, "audio_lyrics_menu"));
+
+                int fg = withAlpha(pal.text, pal.dark ? 235 : 225);
+                GradientDrawable lBg = new GradientDrawable();
+                lBg.setColor(pal.surface);
+                lBg.setCornerRadius(dp(ctx, 14));
+                lBg.setStroke(Math.max(1, dp(ctx, 1)), withAlpha(pal.text, pal.dark ? 45 : 32));
+                GradientDrawable lMask = new GradientDrawable();
+                lMask.setColor(Color.WHITE);
+                lMask.setCornerRadius(dp(ctx, 14));
+                lyricsBtn.setBackground(new RippleDrawable(ColorStateList.valueOf(pal.ripple), lBg, lMask));
+
+                ImageView lIcon = new ImageView(ctx);
+                lIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                lIcon.setImageDrawable(createLyricsIcon(ctx, fg));
+                int lIconSize = dp(ctx, 18);
+                lyricsBtn.addView(lIcon, new LinearLayout.LayoutParams(lIconSize, lIconSize));
+
+                TextView lText = new TextView(ctx);
+                lText.setText(VortexGramLocales.t(ctx, "audio_lyrics_menu"));
+                lText.setTextColor(fg);
+                lText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                lText.setTypeface(Typeface.DEFAULT_BOLD);
+                lText.setSingleLine(true);
+                lText.setEllipsize(TextUtils.TruncateAt.END);
+                lText.setIncludeFontPadding(false);
+                LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ltLp.leftMargin = dp(ctx, 7);
+                lyricsBtn.addView(lText, ltLp);
+
+                lyricsBtn.setOnClickListener(v -> showLyricsDialog(ctx));
+
+                LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (showSleep) lLp.leftMargin = dp(ctx, 8);
+                dock.addView(lyricsBtn, lLp);
+            }
+
+            // 3. Compact "Add to Profile" icon button on the right (42x42dp, high contrast)
+            FrameLayout profileBtn = new FrameLayout(ctx);
+            profileBtn.setClickable(true);
+            profileBtn.setFocusable(true);
+            int accentBg = pal.playerAccent;
+            int accentFg = isLightColor(accentBg) ? 0xFF111418 : 0xFFFFFFFF;
+            profileBtn.setBackground(createRippleDrawable(ctx, accentBg, pal.ripple, 14));
+
+            ImageView pIcon = new ImageView(ctx);
+            pIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            pIcon.setImageDrawable(createProfileMusicIcon(ctx, accentFg));
+            profileBtn.addView(pIcon, new FrameLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20), Gravity.CENTER));
+
+            profileBtn.setOnClickListener(v -> {
+                if (inProfileBtn != null && inProfileBtn.getVisibility() == View.VISIBLE && inProfileBtn.getAlpha() > 0.5f) {
+                    inProfileBtn.callOnClick();
+                } else {
+                    addProfileBtn.callOnClick();
+                }
+            });
+
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(dp(ctx, 42), dp(ctx, 42));
+            pLp.leftMargin = dp(ctx, 8);
+            dock.addView(profileBtn, pLp);
+
+            FrameLayout.LayoutParams dockLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(ctx, 42),
+                Gravity.BOTTOM | Gravity.FILL_HORIZONTAL
             );
-            lp.topMargin = dp(ctx, 40);
-            lp.rightMargin = dp(ctx, 78);
-            parent.addView(badge, lp);
+            int m12 = dp(ctx, 12);
+            dockLp.setMargins(m12, m12, m12, m12);
+            parent.addView(dock, dockLp);
 
-            playerBadgeRootRef = new WeakReference<>(badge);
-            playerBadgeIconRef = new WeakReference<>(iconView);
-            playerBadgeTextRef = new WeakReference<>(timerText);
-
-            updatePlayerTimerBadge(ctx);
-            VortexGramLogManager.i(ctx, "[AudioPlayer] Live sleep timer button attached");
+            if (showSleep) {
+                updatePlayerTimerBadge(ctx);
+            }
+            VortexGramLogManager.i(ctx, "[AudioPlayer] Bottom action dock attached (sleep=" + showSleep + ", lyrics=" + showLyrics + ")");
         } catch (Throwable t) {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx != null) VortexGramLogManager.e(ctx, "[AudioPlayer] onAudioPlayerCreated failed", t);
@@ -341,41 +442,40 @@ public final class VortexGramAudioPlayer {
     }
 
     private static void updatePlayerTimerBadge(Context ctx) {
-        LinearLayout badge = playerBadgeRootRef != null ? playerBadgeRootRef.get() : null;
+        LinearLayout btn = playerBadgeRootRef != null ? playerBadgeRootRef.get() : null;
         ImageView iconView = playerBadgeIconRef != null ? playerBadgeIconRef.get() : null;
         TextView timerText = playerBadgeTextRef != null ? playerBadgeTextRef.get() : null;
-        if (badge == null || iconView == null || timerText == null) return;
-        Context c = badge.getContext() != null ? badge.getContext() : ctx;
+        if (btn == null || iconView == null || timerText == null) return;
+        Context c = btn.getContext() != null ? btn.getContext() : ctx;
         if (c == null) return;
 
         SheetPalette pal = SheetPalette.from(c);
-        int idleFg = withAlpha(pal.text, pal.dark ? 225 : 210);
+        int idleFg = withAlpha(pal.text, pal.dark ? 235 : 225);
         int activeBg = pal.playerAccent;
         int activeFg = isLightColor(activeBg) ? 0xFF111418 : 0xFFFFFFFF;
 
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(c, 15));
+        bg.setCornerRadius(dp(c, 14));
 
         if (sleepTimerActive) {
             bg.setColor(activeBg);
-            badge.setPadding(dp(c, 11), 0, dp(c, 12), 0);
-            iconView.setImageDrawable(createSleepTimerIcon(c, activeFg, 2.3f));
+            btn.setPadding(dp(c, 10), 0, dp(c, 10), 0);
+            iconView.setImageDrawable(createSleepTimerIcon(c, activeFg, 2.2f));
             timerText.setTextColor(activeFg);
             timerText.setText(formatSleepBadgeText(c));
-            timerText.setVisibility(View.VISIBLE);
         } else {
             bg.setColor(pal.surface);
-            bg.setStroke(Math.max(1, dp(c, 1)), withAlpha(pal.text, pal.dark ? 50 : 38));
-            badge.setPadding(dp(c, 9), 0, dp(c, 9), 0);
-            iconView.setImageDrawable(createSleepTimerIcon(c, idleFg, 2.3f));
-            timerText.setVisibility(View.GONE);
+            bg.setStroke(Math.max(1, dp(c, 1)), withAlpha(pal.text, pal.dark ? 45 : 32));
+            btn.setPadding(dp(c, 10), 0, dp(c, 10), 0);
+            iconView.setImageDrawable(createSleepTimerIcon(c, idleFg, 2.2f));
+            timerText.setTextColor(idleFg);
+            timerText.setText(VortexGramLocales.t(c, "audio_sleep_timer_menu"));
         }
 
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(Color.WHITE);
-        mask.setCornerRadius(dp(c, 15));
-        int rippleCol = pal.dark ? 0x30FFFFFF : 0x20000000;
-        badge.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleCol), bg, mask));
+        mask.setCornerRadius(dp(c, 14));
+        btn.setBackground(new RippleDrawable(ColorStateList.valueOf(pal.ripple), bg, mask));
     }
 
     private static String formatSleepBadgeText(Context ctx) {
@@ -387,72 +487,11 @@ public final class VortexGramAudioPlayer {
         return formatCountdown(remMs);
     }
 
-    // -------------------------------------------------------------------------
-    // AudioPlayerAlert ItemOptions popup hook
-    // -------------------------------------------------------------------------
-
-    public static void onAudioPlayerOptionsMenu(Object alertObj, Object itemOptionsObj) {
-        if (alertObj == null || itemOptionsObj == null) return;
-        try {
-            final Context ctx = extractContext(alertObj);
-            if (ctx == null) return;
-            VortexGramPrefs.init(ctx);
-            boolean showSleep = VortexGramPrefs.isAudioSleepTimer(ctx);
-            boolean showLyrics = VortexGramPrefs.isAudioLyrics(ctx);
-            if (!showSleep && !showLyrics) return;
-
-            ensureReflection(null, itemOptionsObj);
-            if (mIoAddDrawable == null) {
-                VortexGramLogManager.w(ctx, "[AudioPlayer] ItemOptions.addDrawable unresolved, skipping menu inject");
-                return;
-            }
-
-            if (mIoAddGap != null) {
-                try {
-                    mIoAddGap.invoke(itemOptionsObj);
-                } catch (Throwable ignored) {}
-            }
-
-            int iconColorKey = cachedThemeIconKey;
-            int textColorKey = cachedThemeTextKey;
-
-            if (showSleep) {
-                String label = VortexGramLocales.t(ctx, "audio_sleep_timer_menu");
-                String subtext = formatSleepMenuSubtext(ctx);
-                Drawable icon = createSleepTimerIcon(ctx, Color.WHITE);
-                Runnable action = () -> showSleepTimerDialog(ctx);
-                mIoAddDrawable.invoke(itemOptionsObj, 0, icon, label, subtext, iconColorKey, textColorKey, action);
-            }
-
-            if (showLyrics) {
-                String label = VortexGramLocales.t(ctx, "audio_lyrics_menu");
-                Drawable icon = createLyricsIcon(ctx, Color.WHITE);
-                Runnable action = () -> showLyricsDialog(ctx);
-                mIoAddDrawable.invoke(itemOptionsObj, 0, icon, label, null, iconColorKey, textColorKey, action);
-            }
-
-            VortexGramLogManager.i(ctx, "[AudioPlayer] ItemOptions menu injected (sleep=" + showSleep
-                + ", lyrics=" + showLyrics + ", themeKeys=" + themeKeysResolved + ")");
-        } catch (Throwable t) {
-            Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx != null) VortexGramLogManager.e(ctx, "[AudioPlayer] onAudioPlayerOptionsMenu failed", t);
-        }
-    }
-
     private static Context extractContext(Object alertObj) {
         if (alertObj instanceof Dialog) {
             return ((Dialog) alertObj).getContext();
         }
         return VortexGramPrefs.getAppContext();
-    }
-
-    private static String formatSleepMenuSubtext(Context ctx) {
-        if (!sleepTimerActive) return null;
-        if (sleepEndOfTrack) {
-            return VortexGramLocales.t(ctx, "audio_sleep_end_of_track_short");
-        }
-        long remMs = Math.max(0L, sleepEndUptimeMs - SystemClock.elapsedRealtime());
-        return formatCountdown(remMs);
     }
 
     private static String formatCountdown(long ms) {
@@ -471,7 +510,7 @@ public final class VortexGramAudioPlayer {
     // -------------------------------------------------------------------------
 
     private static Object getMediaController() {
-        ensureReflection(null, null);
+        ensureReflection(null);
         if (mMcGetInstance == null) return null;
         try {
             return mMcGetInstance.invoke(null);
@@ -506,6 +545,25 @@ public final class VortexGramAudioPlayer {
             return res instanceof Long ? (Long) res : -1L;
         } catch (Throwable ignored) {
             return -1L;
+        }
+    }
+
+    private static boolean seekToTimestampMs(Context ctx, long timeMs, int fallbackDurationSec) {
+        Object mc = getMediaController();
+        Object msgObj = getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null || mMcSeekToProgress == null) return false;
+        TrackMeta curMeta = extractTrackMeta(msgObj);
+        int durSec = curMeta.durationSec > 0 ? curMeta.durationSec : fallbackDurationSec;
+        if (durSec <= 0) return false;
+        float progress = (float) timeMs / (float) (durSec * 1000L);
+        if (progress < 0f) progress = 0f;
+        if (progress > 0.995f) progress = 0.995f;
+        try {
+            mMcSeekToProgress.invoke(mc, msgObj, progress);
+            return true;
+        } catch (Throwable t) {
+            if (ctx != null) VortexGramLogManager.e(ctx, "[AudioPlayer] seekToProgress failed", t);
+            return false;
         }
     }
 
@@ -545,7 +603,7 @@ public final class VortexGramAudioPlayer {
     private static TrackMeta extractTrackMeta(Object msgObj) {
         TrackMeta meta = new TrackMeta();
         if (msgObj == null) return meta;
-        ensureReflection(msgObj, null);
+        ensureReflection(msgObj);
         try {
             Object ownerObj = fMsgOwner != null ? fMsgOwner.get(msgObj) : null;
             if (ownerObj == null) return meta;
@@ -1200,6 +1258,8 @@ public final class VortexGramAudioPlayer {
         String plainLyrics = "";
         String source = "";
         long syncOffsetMs = 0L;
+        String translatedLang = "";
+        String translatedText = "";
     }
 
     public static void showLyricsDialog(Context ctx) {
@@ -1250,21 +1310,29 @@ public final class VortexGramAudioPlayer {
         final String[] currentCopyText = new String[] { "" };
         final String[] curArtistHolder = new String[] { initialArtist };
         final String[] curTitleHolder = new String[] { initialTitle };
+        final boolean[] translationOn = new boolean[] { false };
+        final boolean[] translatingNow = new boolean[] { false };
 
-        TextView searchBtn = buildSmallChipButton(ctx,
-            VortexGramLocales.t(ctx, "audio_lyrics_search_btn"),
-            pal.surface, pal.text, pal.ripple);
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 36));
-        sLp.leftMargin = dp(ctx, 10);
+        ImageView translateBtn = buildHeaderIconButton(ctx,
+            createTranslateIcon(ctx, pal.text), pal.surface, pal.ripple,
+            VortexGramLocales.t(ctx, "audio_lyrics_translate_btn"));
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36));
+        trLp.leftMargin = dp(ctx, 8);
+        translateBtn.setVisibility(View.GONE);
+        header.addView(translateBtn, trLp);
+
+        ImageView searchBtn = buildHeaderIconButton(ctx,
+            createSearchIcon(ctx, pal.text), pal.surface, pal.ripple,
+            VortexGramLocales.t(ctx, "audio_lyrics_search_btn"));
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36));
+        sLp.leftMargin = dp(ctx, 6);
         header.addView(searchBtn, sLp);
 
-        TextView copyBtn = buildSmallChipButton(ctx,
-            VortexGramLocales.t(ctx, "audio_lyrics_copy_btn"),
-            pal.surface, pal.text, pal.ripple);
-        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, dp(ctx, 36));
-        cpLp.leftMargin = dp(ctx, 8);
+        ImageView copyBtn = buildHeaderIconButton(ctx,
+            createCopyIcon(ctx, pal.text), pal.surface, pal.ripple,
+            VortexGramLocales.t(ctx, "audio_lyrics_copy_btn"));
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36));
+        cpLp.leftMargin = dp(ctx, 6);
         copyBtn.setVisibility(View.GONE);
         copyBtn.setOnClickListener(v -> {
             if (!currentCopyText[0].isEmpty()) {
@@ -1404,6 +1472,13 @@ public final class VortexGramAudioPlayer {
             scrollView.scrollTo(0, 0);
 
             offsetRow.setVisibility(View.GONE);
+            translateBtn.setVisibility(View.GONE);
+            translationOn[0] = false;
+            translatingNow[0] = false;
+            styleHeaderIconButton(ctx, translateBtn, createTranslateIcon(ctx, pal.text), pal.surface, pal.ripple);
+            translateBtn.setAlpha(1.0f);
+            translateBtn.setOnClickListener(null);
+
             if (res == null) {
                 copyBtn.setVisibility(View.GONE);
                 currentCopyText[0] = "";
@@ -1447,25 +1522,123 @@ public final class VortexGramAudioPlayer {
                 return;
             }
 
+            final String targetLang = getDeviceTargetLang();
             List<LrcLine> synced = parseLrc(res.syncedLyrics);
             if (!synced.isEmpty()) {
                 StringBuilder copySb = new StringBuilder();
-                final List<TextView> lineViews = new ArrayList<>(synced.size());
-                for (LrcLine line : synced) {
+                final List<LinearLayout> lineBoxes = new ArrayList<>(synced.size());
+                final List<TextView> origViews = new ArrayList<>(synced.size());
+                final List<TextView> transViews = new ArrayList<>(synced.size());
+                final List<String> origTexts = new ArrayList<>(synced.size());
+                final int dimTransColor = withAlpha(pal.text, pal.dark ? 150 : 140);
+                final int activeTransColor = withAlpha(pal.accent, 220);
+
+                for (final LrcLine line : synced) {
                     if (copySb.length() > 0) copySb.append('\n');
                     copySb.append(line.text);
+                    origTexts.add(line.text);
+
+                    LinearLayout lineBox = new LinearLayout(ctx);
+                    lineBox.setOrientation(LinearLayout.VERTICAL);
+                    lineBox.setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7));
+                    lineBox.setBackground(createRippleDrawable(ctx, Color.TRANSPARENT, pal.ripple, 10));
+                    lineBox.setClickable(true);
 
                     TextView tv = new TextView(ctx);
                     tv.setText(line.text.isEmpty() ? "..." : line.text);
                     tv.setTextColor(pal.dimLine);
                     tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
-                    tv.setLineSpacing(dp(ctx, 3), 1.0f);
-                    tv.setPadding(dp(ctx, 6), dp(ctx, 7), dp(ctx, 6), dp(ctx, 7));
-                    lyricsContainer.addView(tv);
-                    lineViews.add(tv);
+                    tv.setLineSpacing(dp(ctx, 2), 1.0f);
+                    lineBox.addView(tv);
+
+                    TextView trTv = new TextView(ctx);
+                    trTv.setTextColor(dimTransColor);
+                    trTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                    trTv.setLineSpacing(dp(ctx, 1), 1.0f);
+                    trTv.setPadding(0, dp(ctx, 2), 0, 0);
+                    trTv.setVisibility(View.GONE);
+                    lineBox.addView(trTv);
+
+                    lineBox.setOnClickListener(v -> {
+                        if (seekToTimestampMs(ctx, line.timeMs, meta.durationSec)) {
+                            manualScrollUntil[0] = 0L;
+                            if (syncTickerHolder[0] != null) {
+                                mainHandler.removeCallbacks(syncTickerHolder[0]);
+                                mainHandler.post(syncTickerHolder[0]);
+                            }
+                        }
+                    });
+
+                    lyricsContainer.addView(lineBox);
+                    lineBoxes.add(lineBox);
+                    origViews.add(tv);
+                    transViews.add(trTv);
                 }
                 currentCopyText[0] = copySb.toString();
                 copyBtn.setVisibility(View.VISIBLE);
+                translateBtn.setVisibility(View.VISIBLE);
+
+                Runnable applyTranslatedLinesToUi = () -> {
+                    if (translationOn[0] && !res.translatedText.isEmpty()) {
+                        String[] parts = res.translatedText.split("\n", -1);
+                        for (int i = 0; i < transViews.size(); i++) {
+                            String tLine = i < parts.length ? parts[i].trim() : "";
+                            TextView trTv = transViews.get(i);
+                            if (!tLine.isEmpty() && !tLine.equalsIgnoreCase(origTexts.get(i).trim())) {
+                                trTv.setText(tLine);
+                                trTv.setVisibility(View.VISIBLE);
+                            } else {
+                                trTv.setVisibility(View.GONE);
+                            }
+                        }
+                        styleHeaderIconButton(ctx, translateBtn, createTranslateIcon(ctx, pal.accentText), pal.accent, pal.ripple);
+                    } else {
+                        for (TextView trTv : transViews) {
+                            trTv.setVisibility(View.GONE);
+                        }
+                        styleHeaderIconButton(ctx, translateBtn, createTranslateIcon(ctx, pal.text), pal.surface, pal.ripple);
+                    }
+                };
+
+                translateBtn.setOnClickListener(v -> {
+                    if (translatingNow[0]) return;
+                    if (translationOn[0]) {
+                        translationOn[0] = false;
+                        applyTranslatedLinesToUi.run();
+                        return;
+                    }
+                    if (targetLang.equals(res.translatedLang) && !res.translatedText.isEmpty()) {
+                        translationOn[0] = true;
+                        applyTranslatedLinesToUi.run();
+                        return;
+                    }
+                    translatingNow[0] = true;
+                    translateBtn.setAlpha(0.45f);
+                    Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_lyrics_translating"), Toast.LENGTH_SHORT).show();
+                    netExecutor.execute(() -> {
+                        List<String> translated = translateLinesGoogle(origTexts, targetLang);
+                        mainHandler.post(() -> {
+                            translatingNow[0] = false;
+                            translateBtn.setAlpha(1.0f);
+                            if (dismissed[0]) return;
+                            if (translated != null && !translated.isEmpty()) {
+                                StringBuilder tb = new StringBuilder();
+                                for (int i = 0; i < translated.size(); i++) {
+                                    if (i > 0) tb.append('\n');
+                                    tb.append(translated.get(i));
+                                }
+                                res.translatedLang = targetLang;
+                                res.translatedText = tb.toString();
+                                translationOn[0] = true;
+                                applyTranslatedLinesToUi.run();
+                                netExecutor.execute(() -> saveLyricsCache(ctx, initialArtist, initialTitle, res));
+                                VortexGramLogManager.i(ctx, "[AudioPlayer] Lyrics translated to " + targetLang + " (" + translated.size() + " lines)");
+                            } else {
+                                Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_lyrics_translate_err"), Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    });
+                });
 
                 sourceTv.setText("LRCLIB");
                 offsetRow.setVisibility(View.VISIBLE);
@@ -1488,19 +1661,26 @@ public final class VortexGramAudioPlayer {
                         if (posMs >= 0) {
                             int active = findActiveLrcIndex(synced, posMs + LYRICS_BASE_LEAD_MS + curOffsetMs[0]);
                             if (active != lastActiveIdx[0]) {
-                                if (lastActiveIdx[0] >= 0 && lastActiveIdx[0] < lineViews.size()) {
-                                    TextView prev = lineViews.get(lastActiveIdx[0]);
+                                if (lastActiveIdx[0] >= 0 && lastActiveIdx[0] < origViews.size()) {
+                                    TextView prev = origViews.get(lastActiveIdx[0]);
                                     prev.setTextColor(pal.dimLine);
                                     prev.setTypeface(Typeface.DEFAULT);
                                     prev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
+                                    TextView prevTr = transViews.get(lastActiveIdx[0]);
+                                    prevTr.setTextColor(dimTransColor);
+                                    prevTr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
                                 }
-                                if (active >= 0 && active < lineViews.size()) {
-                                    TextView cur = lineViews.get(active);
+                                if (active >= 0 && active < origViews.size()) {
+                                    TextView cur = origViews.get(active);
                                     cur.setTextColor(pal.accent);
                                     cur.setTypeface(Typeface.DEFAULT_BOLD);
                                     cur.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+                                    TextView curTr = transViews.get(active);
+                                    curTr.setTextColor(activeTransColor);
+                                    curTr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
                                     if (SystemClock.elapsedRealtime() > manualScrollUntil[0]) {
-                                        int targetY = Math.max(0, cur.getTop() - scrollView.getHeight() / 3);
+                                        LinearLayout curBox = lineBoxes.get(active);
+                                        int targetY = Math.max(0, curBox.getTop() - scrollView.getHeight() / 3);
                                         scrollView.smoothScrollTo(0, targetY);
                                     }
                                 }
@@ -1536,15 +1716,93 @@ public final class VortexGramAudioPlayer {
                 });
                 mainHandler.post(syncTickerHolder[0]);
             } else if (!res.plainLyrics.trim().isEmpty()) {
-                currentCopyText[0] = res.plainLyrics.trim();
+                final String plainOrig = res.plainLyrics.trim();
+                currentCopyText[0] = plainOrig;
                 copyBtn.setVisibility(View.VISIBLE);
-                TextView plainTv = new TextView(ctx);
-                plainTv.setText(currentCopyText[0]);
-                plainTv.setTextColor(pal.text);
-                plainTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
-                plainTv.setLineSpacing(dp(ctx, 5), 1.0f);
-                plainTv.setTextIsSelectable(true);
-                lyricsContainer.addView(plainTv);
+                translateBtn.setVisibility(View.VISIBLE);
+
+                final String[] rawLines = plainOrig.split("\r?\n");
+                final List<String> plainList = new ArrayList<>(rawLines.length);
+                final List<TextView> plainTransViews = new ArrayList<>(rawLines.length);
+                final int dimTransColor = withAlpha(pal.text, pal.dark ? 155 : 145);
+
+                for (String ln : rawLines) {
+                    plainList.add(ln);
+                    TextView origTv = new TextView(ctx);
+                    origTv.setText(ln);
+                    origTv.setTextColor(pal.text);
+                    origTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+                    origTv.setPadding(dp(ctx, 4), dp(ctx, ln.trim().isEmpty() ? 4 : 3), dp(ctx, 4), dp(ctx, 1));
+                    origTv.setTextIsSelectable(true);
+                    lyricsContainer.addView(origTv);
+
+                    TextView trTv = new TextView(ctx);
+                    trTv.setTextColor(dimTransColor);
+                    trTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                    trTv.setPadding(dp(ctx, 4), 0, dp(ctx, 4), dp(ctx, 5));
+                    trTv.setVisibility(View.GONE);
+                    lyricsContainer.addView(trTv);
+                    plainTransViews.add(trTv);
+                }
+
+                Runnable applyPlainTrans = () -> {
+                    if (translationOn[0] && !res.translatedText.isEmpty()) {
+                        String[] parts = res.translatedText.split("\n", -1);
+                        for (int i = 0; i < plainTransViews.size(); i++) {
+                            String tLine = i < parts.length ? parts[i].trim() : "";
+                            TextView trTv = plainTransViews.get(i);
+                            if (!tLine.isEmpty() && !tLine.equalsIgnoreCase(plainList.get(i).trim())) {
+                                trTv.setText(tLine);
+                                trTv.setVisibility(View.VISIBLE);
+                            } else {
+                                trTv.setVisibility(View.GONE);
+                            }
+                        }
+                        styleHeaderIconButton(ctx, translateBtn, createTranslateIcon(ctx, pal.accentText), pal.accent, pal.ripple);
+                    } else {
+                        for (TextView trTv : plainTransViews) trTv.setVisibility(View.GONE);
+                        styleHeaderIconButton(ctx, translateBtn, createTranslateIcon(ctx, pal.text), pal.surface, pal.ripple);
+                    }
+                };
+
+                translateBtn.setOnClickListener(v -> {
+                    if (translatingNow[0]) return;
+                    if (translationOn[0]) {
+                        translationOn[0] = false;
+                        applyPlainTrans.run();
+                        return;
+                    }
+                    if (targetLang.equals(res.translatedLang) && !res.translatedText.isEmpty()) {
+                        translationOn[0] = true;
+                        applyPlainTrans.run();
+                        return;
+                    }
+                    translatingNow[0] = true;
+                    translateBtn.setAlpha(0.45f);
+                    Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_lyrics_translating"), Toast.LENGTH_SHORT).show();
+                    netExecutor.execute(() -> {
+                        List<String> translated = translateLinesGoogle(plainList, targetLang);
+                        mainHandler.post(() -> {
+                            translatingNow[0] = false;
+                            translateBtn.setAlpha(1.0f);
+                            if (dismissed[0]) return;
+                            if (translated != null && !translated.isEmpty()) {
+                                StringBuilder tb = new StringBuilder();
+                                for (int i = 0; i < translated.size(); i++) {
+                                    if (i > 0) tb.append('\n');
+                                    tb.append(translated.get(i));
+                                }
+                                res.translatedLang = targetLang;
+                                res.translatedText = tb.toString();
+                                translationOn[0] = true;
+                                applyPlainTrans.run();
+                                netExecutor.execute(() -> saveLyricsCache(ctx, initialArtist, initialTitle, res));
+                            } else {
+                                Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_lyrics_translate_err"), Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    });
+                });
             } else {
                 copyBtn.setVisibility(View.GONE);
                 currentCopyText[0] = "";
@@ -1860,6 +2118,8 @@ public final class VortexGramAudioPlayer {
         r.syncedLyrics = obj.isNull("syncedLyrics") ? "" : obj.optString("syncedLyrics", "");
         r.plainLyrics = obj.isNull("plainLyrics") ? "" : obj.optString("plainLyrics", "");
         r.syncOffsetMs = obj.optLong("syncOffsetMs", 0L);
+        r.translatedLang = obj.optString("translatedLang", "");
+        r.translatedText = obj.optString("translatedText", "");
         if (!r.instrumental && r.syncedLyrics.trim().isEmpty() && r.plainLyrics.trim().isEmpty()) {
             return null;
         }
@@ -1988,6 +2248,8 @@ public final class VortexGramAudioPlayer {
             obj.put("syncedLyrics", res.syncedLyrics);
             obj.put("plainLyrics", res.plainLyrics);
             obj.put("syncOffsetMs", res.syncOffsetMs);
+            obj.put("translatedLang", res.translatedLang);
+            obj.put("translatedText", res.translatedText);
             FileOutputStream fos = new FileOutputStream(f);
             fos.write(obj.toString().getBytes(StandardCharsets.UTF_8));
             fos.close();
@@ -2161,6 +2423,227 @@ public final class VortexGramAudioPlayer {
                 canvas.drawLine(left, h * 0.28f, right, h * 0.28f, p);
                 canvas.drawLine(left, h * 0.50f, right, h * 0.50f, p);
                 canvas.drawLine(left, h * 0.72f, w * 0.60f, h * 0.72f, p);
+            }
+            @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+            @Override public int getIntrinsicWidth() { return size; }
+            @Override public int getIntrinsicHeight() { return size; }
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // Lyrics Translation (Google NMT free endpoint, chunked, cached per track)
+    // -------------------------------------------------------------------------
+
+    private static String getDeviceTargetLang() {
+        String lang = Locale.getDefault().getLanguage();
+        if (lang == null || lang.isEmpty()) return "en";
+        lang = lang.toLowerCase(Locale.US);
+        if ("iw".equals(lang)) return "he";
+        if ("in".equals(lang)) return "id";
+        if ("ji".equals(lang)) return "yi";
+        return lang;
+    }
+
+    private static List<String> translateLinesGoogle(List<String> lines, String targetLang) {
+        if (lines == null || lines.isEmpty()) return null;
+        try {
+            List<String> result = new ArrayList<>(lines.size());
+            int idx = 0;
+            while (idx < lines.size()) {
+                List<String> chunk = new ArrayList<>();
+                int charBudget = 0;
+                while (idx < lines.size()) {
+                    String ln = lines.get(idx);
+                    int addLen = (ln == null ? 0 : ln.length()) + 2;
+                    if (!chunk.isEmpty() && charBudget + addLen > 1200) break;
+                    chunk.add(ln == null ? "" : ln);
+                    charBudget += addLen;
+                    idx++;
+                }
+                List<String> translatedChunk = translateChunkGoogle(chunk, targetLang);
+                if (translatedChunk == null) return null;
+                result.addAll(translatedChunk);
+            }
+            return result;
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) VortexGramLogManager.e(ctx, "[AudioPlayer] Lyrics translation failed", t);
+            return null;
+        }
+    }
+
+    private static List<String> translateChunkGoogle(List<String> chunk, String targetLang) throws Exception {
+        StringBuilder joined = new StringBuilder();
+        for (int i = 0; i < chunk.size(); i++) {
+            if (i > 0) joined.append('\n');
+            String ln = chunk.get(i).trim();
+            joined.append(ln.isEmpty() ? "~" : ln);
+        }
+        String url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="
+            + URLEncoder.encode(targetLang, "UTF-8")
+            + "&dt=t&q=" + URLEncoder.encode(joined.toString(), "UTF-8");
+        String body = httpGet(url);
+        if (body == null || !body.startsWith("[")) return null;
+        JSONArray root = new JSONArray(body);
+        JSONArray segments = root.optJSONArray(0);
+        if (segments == null) return null;
+        StringBuilder fullOut = new StringBuilder();
+        for (int i = 0; i < segments.length(); i++) {
+            JSONArray seg = segments.optJSONArray(i);
+            if (seg != null && !seg.isNull(0)) {
+                fullOut.append(seg.optString(0, ""));
+            }
+        }
+        String[] split = fullOut.toString().split("\r?\n", -1);
+        List<String> out = new ArrayList<>(chunk.size());
+        for (int i = 0; i < chunk.size(); i++) {
+            if (chunk.get(i).trim().isEmpty()) {
+                out.add("");
+            } else if (i < split.length) {
+                String t = split[i].trim();
+                out.add("~".equals(t) ? "" : t);
+            } else {
+                out.add("");
+            }
+        }
+        return out;
+    }
+
+    private static ImageView buildHeaderIconButton(
+        Context ctx, Drawable icon, int bgColor, int rippleColor, String contentDesc
+    ) {
+        ImageView iv = new ImageView(ctx);
+        iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iv.setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8));
+        iv.setClickable(true);
+        iv.setFocusable(true);
+        iv.setContentDescription(contentDesc);
+        styleHeaderIconButton(ctx, iv, icon, bgColor, rippleColor);
+        return iv;
+    }
+
+    private static void styleHeaderIconButton(
+        Context ctx, ImageView iv, Drawable icon, int bgColor, int rippleColor
+    ) {
+        iv.setImageDrawable(icon);
+        iv.setBackground(createRippleDrawable(ctx, bgColor, rippleColor, 11));
+    }
+
+    private static Drawable createProfileMusicIcon(Context ctx, int color) {
+        final int size = dp(ctx, 24);
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp(ctx, 2.0f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+
+        return new Drawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                int w = getBounds().width() > 0 ? getBounds().width() : size;
+                int h = getBounds().height() > 0 ? getBounds().height() : size;
+                // Person head
+                canvas.drawCircle(w * 0.40f, h * 0.30f, w * 0.16f, p);
+                // Person shoulders arc
+                RectF arc = new RectF(w * 0.12f, h * 0.56f, w * 0.68f, h * 1.02f);
+                canvas.drawArc(arc, 195f, 150f, false, p);
+                // Plus sign on right
+                float px = w * 0.78f;
+                float py = h * 0.46f;
+                float pr = w * 0.13f;
+                canvas.drawLine(px - pr, py, px + pr, py, p);
+                canvas.drawLine(px, py - pr, px, py + pr, p);
+            }
+            @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+            @Override public int getIntrinsicWidth() { return size; }
+            @Override public int getIntrinsicHeight() { return size; }
+        };
+    }
+
+    private static Drawable createTranslateIcon(Context ctx, int color) {
+        final int size = dp(ctx, 24);
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp(ctx, 1.85f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+
+        return new Drawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                int w = getBounds().width() > 0 ? getBounds().width() : size;
+                int h = getBounds().height() > 0 ? getBounds().height() : size;
+                float cx = w * 0.5f;
+                float cy = h * 0.5f;
+                float r = Math.min(w, h) * 0.37f;
+                // Globe outline
+                canvas.drawCircle(cx, cy, r, p);
+                // Horizontal equator
+                canvas.drawLine(cx - r, cy, cx + r, cy, p);
+                // Vertical meridian oval
+                RectF oval = new RectF(cx - r * 0.46f, cy - r, cx + r * 0.46f, cy + r);
+                canvas.drawOval(oval, p);
+            }
+            @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+            @Override public int getIntrinsicWidth() { return size; }
+            @Override public int getIntrinsicHeight() { return size; }
+        };
+    }
+
+    private static Drawable createSearchIcon(Context ctx, int color) {
+        final int size = dp(ctx, 24);
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp(ctx, 2.0f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+
+        return new Drawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                int w = getBounds().width() > 0 ? getBounds().width() : size;
+                int h = getBounds().height() > 0 ? getBounds().height() : size;
+                float cx = w * 0.44f;
+                float cy = h * 0.44f;
+                float r = Math.min(w, h) * 0.27f;
+                canvas.drawCircle(cx, cy, r, p);
+                canvas.drawLine(cx + r * 0.72f, cy + r * 0.72f, w * 0.84f, h * 0.84f, p);
+            }
+            @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+            @Override public int getIntrinsicWidth() { return size; }
+            @Override public int getIntrinsicHeight() { return size; }
+        };
+    }
+
+    private static Drawable createCopyIcon(Context ctx, int color) {
+        final int size = dp(ctx, 24);
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(dp(ctx, 1.9f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+
+        return new Drawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                int w = getBounds().width() > 0 ? getBounds().width() : size;
+                int h = getBounds().height() > 0 ? getBounds().height() : size;
+                float rad = dp(ctx, 2.5f);
+                RectF front = new RectF(w * 0.34f, h * 0.32f, w * 0.82f, h * 0.84f);
+                canvas.drawRoundRect(front, rad, rad, p);
+                canvas.drawLine(w * 0.22f, h * 0.66f, w * 0.22f, h * 0.20f, p);
+                canvas.drawLine(w * 0.22f, h * 0.20f, w * 0.66f, h * 0.20f, p);
             }
             @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
             @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
