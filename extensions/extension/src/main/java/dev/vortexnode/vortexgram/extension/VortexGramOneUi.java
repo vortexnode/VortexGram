@@ -127,7 +127,7 @@ public final class VortexGramOneUi {
                 return ctx.getResources().getColor(resId, ctx.getTheme());
             } catch (Throwable ignored) {}
         }
-        return dark ? 0xFFB8A8FF : 0xFF5A3DB8;
+        return dark ? 0xFF52A8E8 : 0xFF2481CC;
     }
 
     public static int bgColor(Context ctx) {
