@@ -1343,31 +1343,19 @@ public final class VortexGramAudioPlayer {
         });
         root.addView(customBtn, cLp);
 
-        // Bottom row: Turn off (if active) + Close
-        LinearLayout bottomRow = new LinearLayout(ctx);
-        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
-        root.addView(bottomRow, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
+        // Show Turn Off button only when timer is active (sheet dismisses via swipe/outside tap)
         if (sleepTimerActive) {
             TextView offBtn = buildSheetButton(ctx,
                 VortexGramLocales.t(ctx, "audio_sleep_turn_off"),
-                pal.dangerBg, pal.dangerText, pal.ripple, 14);
-            LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(0, dp(ctx, 48), 1f);
-            offLp.rightMargin = dp(ctx, 10);
+                pal.dangerBg, pal.dangerText, pal.ripple, 16);
+            LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 48));
             offBtn.setOnClickListener(v -> {
                 cancelSleepTimer(ctx, true, "user");
                 dialog.dismiss();
             });
-            bottomRow.addView(offBtn, offLp);
+            root.addView(offBtn, offLp);
         }
-
-        TextView closeBtn = buildSheetButton(ctx,
-            VortexGramLocales.t(ctx, "btn_close"),
-            pal.accent, pal.accentText, pal.ripple, 14);
-        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(0, dp(ctx, 48), 1f);
-        closeBtn.setOnClickListener(v -> dialog.dismiss());
-        bottomRow.addView(closeBtn, closeLp);
 
         dialog.setOnDismissListener(d -> sleepDialogStatusRef = null);
         dialog.show();
