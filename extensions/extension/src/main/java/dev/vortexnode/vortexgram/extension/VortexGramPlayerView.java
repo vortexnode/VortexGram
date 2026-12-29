@@ -2645,18 +2645,13 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
 
         private final Paint unplayedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint cometOuterGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint cometInnerGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint cometFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bloomPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint playedBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbGlassPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint thumbSpecPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        private final Path cometPath = new Path();
-        private final Path glowPath = new Path();
         private final RectF trackRect = new RectF();
-        private final RectF specRect = new RectF();
         private final float density;
 
         private float progress = 0f;
@@ -2669,10 +2664,11 @@ public final class VortexGramPlayerView extends FrameLayout {
         private ValueAnimator dragAnim;
         private OnSeekListener listener;
 
-        // Cached shader bounds to avoid unnecessary reallocations
-        private float lastShaderLeft = -1f;
-        private float lastShaderRight = -1f;
-        private int lastShaderAccent = 0;
+        // Cached shaders to avoid per-frame allocations
+        private float lastBarLeft = -1f;
+        private float lastBarRight = -1f;
+        private int lastBarAccent = 0;
+        private int lastBloomAccent = 0;
 
         private final Runnable breathTicker = new Runnable() {
             @Override
@@ -2684,7 +2680,7 @@ public final class VortexGramPlayerView extends FrameLayout {
                 long now = SystemClock.uptimeMillis();
                 float dt = lastFrameMs > 0L ? Math.min(0.10f, (now - lastFrameMs) / 1000f) : 0.033f;
                 lastFrameMs = now;
-                glowPhase += dt * 2.1f;
+                glowPhase += dt * 2.0f;
                 if (glowPhase > 6283f) glowPhase -= 6283f;
                 invalidate();
                 postDelayed(this, 33L);
@@ -2695,24 +2691,31 @@ public final class VortexGramPlayerView extends FrameLayout {
             super(ctx);
             this.density = ctx.getResources().getDisplayMetrics().density;
 
-            unplayedPaint.setColor(0x3CFFFFFF);
+            unplayedPaint.setColor(0x38FFFFFF);
             unplayedPaint.setStyle(Paint.Style.FILL);
 
-            cometOuterGlowPaint.setStyle(Paint.Style.FILL);
-            cometInnerGlowPaint.setStyle(Paint.Style.FILL);
-            cometFillPaint.setStyle(Paint.Style.FILL);
-
+            bloomPaint.setStyle(Paint.Style.FILL);
+            playedBarPaint.setStyle(Paint.Style.FILL);
             thumbHaloPaint.setStyle(Paint.Style.FILL);
             thumbGlassPaint.setStyle(Paint.Style.FILL);
 
-            thumbRimPaint.setColor(0xF0FFFFFF);
+            thumbRimPaint.setColor(0xFFFFFFFF);
             thumbRimPaint.setStyle(Paint.Style.STROKE);
-            thumbRimPaint.setStrokeWidth(1.5f * density);
+            thumbRimPaint.setStrokeWidth(1.3f * density);
 
-            thumbSpecPaint.setColor(0x90FFFFFF);
-            thumbSpecPaint.setStyle(Paint.Style.STROKE);
-            thumbSpecPaint.setStrokeWidth(1.2f * density);
-            thumbSpecPaint.setStrokeCap(Paint.Cap.ROUND);
+            rebuildBloomShader();
+        }
+
+        private void rebuildBloomShader() {
+            lastBloomAccent = accentColor;
+            int coreCol = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.25f), 150);
+            int midCol = VortexGramAudioPlayer.withAlpha(accentColor, 68);
+            bloomPaint.setShader(new RadialGradient(
+                0f, 0f, 1f,
+                new int[] { coreCol, midCol, Color.TRANSPARENT },
+                new float[] { 0.0f, 0.48f, 1.0f },
+                Shader.TileMode.CLAMP
+            ));
         }
 
         void setOnSeekListener(OnSeekListener l) {
@@ -2722,7 +2725,8 @@ public final class VortexGramPlayerView extends FrameLayout {
         void setAccentColor(int color) {
             if (accentColor == color) return;
             accentColor = color;
-            lastShaderAccent = 0;
+            lastBarAccent = 0;
+            rebuildBloomShader();
             invalidate();
         }
 
@@ -2767,134 +2771,102 @@ public final class VortexGramPlayerView extends FrameLayout {
             super.onDetachedFromWindow();
         }
 
-        /**
-         * Builds the authentic One UI 9 concave liquid comet path:
-         * stays thin along the left segment, then curves concavely outward
-         * to embrace the left edge of the frosted glass orb thumb.
-         */
-        private void buildConcaveComet(Path out, float leftX, float joinX, float cy, float tailHalfH, float neckHalfH) {
-            out.reset();
-            float len = Math.max(1f, joinX - leftX);
-            float flatEndX = leftX + len * 0.45f;
-            float ctrl1X = leftX + len * 0.78f;
-            float ctrl2X = leftX + len * 0.92f;
-            out.moveTo(leftX, cy - tailHalfH);
-            out.lineTo(flatEndX, cy - tailHalfH);
-            out.cubicTo(ctrl1X, cy - tailHalfH, ctrl2X, cy - neckHalfH * 0.72f, joinX, cy - neckHalfH);
-            out.lineTo(joinX, cy + neckHalfH);
-            out.cubicTo(ctrl2X, cy + neckHalfH * 0.72f, ctrl1X, cy + tailHalfH, flatEndX, cy + tailHalfH);
-            out.lineTo(leftX, cy + tailHalfH);
-            out.close();
-        }
-
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
             if (w <= 0f || h <= 0f) return;
 
-            float padX = 12f * density;
+            if (accentColor != lastBloomAccent) {
+                rebuildBloomShader();
+            }
+
+            float padX = 11f * density;
             float leftX = padX;
             float rightX = w - padX;
             float span = Math.max(1f, rightX - leftX);
             float cy = h * 0.5f;
             float thumbX = leftX + span * progress;
-            float thumbR = (8.4f + 2.4f * dragExpand) * density;
+            float thumbR = (6.8f + 2.0f * dragExpand) * density;
 
-            // 1. Clean unplayed right track starting OUTSIDE the frosted glass orb
-            float trackHalfH = 1.55f * density;
-            float rightStart = thumbX + thumbR + 0.5f * density;
+            // 1. Clean unplayed right track starting outside the thumb (2.8dp)
+            float unplayedHalfH = 1.4f * density;
+            float rightStart = thumbX + thumbR + 1.5f * density;
             if (rightX - rightStart > 2f * density) {
-                trackRect.set(rightStart, cy - trackHalfH, rightX, cy + trackHalfH);
-                canvas.drawRoundRect(trackRect, trackHalfH, trackHalfH, unplayedPaint);
+                trackRect.set(rightStart, cy - unplayedHalfH, rightX, cy + unplayedHalfH);
+                canvas.drawRoundRect(trackRect, unplayedHalfH, unplayedHalfH, unplayedPaint);
             }
 
             // Soft breathing glow factor while playing
-            float breath = playing ? (0.86f + 0.14f * (float) Math.sin(glowPhase)) : 0.76f;
+            float breath = playing ? (0.85f + 0.15f * (float) Math.sin(glowPhase)) : 0.72f;
             if (dragging) breath = 1.0f;
 
-            // 2. Concave liquid comet tail connecting smoothly into the left side of the glass orb
-            float joinX = thumbX - thumbR * 0.35f;
-            float tailHalfH = 1.55f * density;
-            float neckHalfH = thumbR * 0.78f;
+            // 2. Signature One UI 9 diffused elliptical color bloom behind the played bar (zero hard edges)
+            float barEnd = thumbX - thumbR + 0.5f * density;
+            float playedLen = barEnd - leftX;
+            if (playedLen > 1f) {
+                float bloomRx = Math.max(22f * density, playedLen * 0.65f);
+                float bloomRy = (11.0f + 4.0f * dragExpand) * density;
+                float bloomCx = Math.max(leftX + bloomRx * 0.35f, thumbX - playedLen * 0.30f);
+                bloomPaint.setAlpha((int) ((195 + 60 * dragExpand) * breath));
+                canvas.save();
+                canvas.translate(bloomCx, cy);
+                canvas.scale(bloomRx, bloomRy);
+                canvas.drawCircle(0f, 0f, 1f, bloomPaint);
+                canvas.restore();
 
-            if (joinX - leftX > 2f * density) {
-                if (Math.abs(joinX - lastShaderRight) > 0.5f
-                        || Math.abs(leftX - lastShaderLeft) > 0.5f
-                        || accentColor != lastShaderAccent) {
-                    lastShaderLeft = leftX;
-                    lastShaderRight = joinX;
-                    lastShaderAccent = accentColor;
-                    int cStart = 0x88FFFFFF;
-                    int cMid = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.38f), 215);
-                    int cNear = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.62f), 235);
-                    cometFillPaint.setShader(new LinearGradient(
-                        leftX, cy, joinX, cy,
-                        new int[] { cStart, cMid, cNear },
-                        new float[] { 0.0f, 0.55f, 1.0f },
+                // 3. Sleek straight uniform played bar (3.8dp -> 4.6dp on drag) stopping cleanly outside the thumb
+                float playedHalfH = (1.9f + 0.4f * dragExpand) * density;
+                if (Math.abs(barEnd - lastBarRight) > 0.5f
+                        || Math.abs(leftX - lastBarLeft) > 0.5f
+                        || accentColor != lastBarAccent) {
+                    lastBarLeft = leftX;
+                    lastBarRight = barEnd;
+                    lastBarAccent = accentColor;
+                    int cStart = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.35f), 175);
+                    int cMid = blendColors(accentColor, 0xFFFFFFFF, 0.62f);
+                    int cEnd = 0xF5FFFFFF;
+                    playedBarPaint.setShader(new LinearGradient(
+                        leftX, cy, barEnd, cy,
+                        new int[] { cStart, cMid, cEnd },
+                        new float[] { 0.0f, 0.58f, 1.0f },
                         Shader.TileMode.CLAMP
                     ));
                 }
-
-                // Soft cover-accent ambient glow aura around the played comet
-                cometOuterGlowPaint.setColor(VortexGramAudioPlayer.withAlpha(
-                    accentColor, (int) ((44 + 26 * dragExpand) * breath)));
-                buildConcaveComet(glowPath, leftX, joinX, cy, tailHalfH + 3.2f * density, neckHalfH + 5.2f * density);
-                canvas.drawPath(glowPath, cometOuterGlowPaint);
-
-                cometInnerGlowPaint.setColor(VortexGramAudioPlayer.withAlpha(
-                    blendColors(accentColor, 0xFFFFFFFF, 0.35f), (int) ((64 + 30 * dragExpand) * breath)));
-                buildConcaveComet(glowPath, leftX, joinX, cy, tailHalfH + 1.4f * density, neckHalfH + 2.4f * density);
-                canvas.drawPath(glowPath, cometInnerGlowPaint);
-
-                // Rounded start cap + concave liquid body
-                cometFillPaint.setAlpha(255);
-                buildConcaveComet(cometPath, leftX, joinX, cy, tailHalfH, neckHalfH);
-                canvas.drawCircle(leftX, cy, tailHalfH, cometFillPaint);
-                canvas.drawPath(cometPath, cometFillPaint);
+                trackRect.set(leftX, cy - playedHalfH, barEnd, cy + playedHalfH);
+                canvas.drawRoundRect(trackRect, playedHalfH, playedHalfH, playedBarPaint);
             }
 
-            // 3. Signature One UI 9 Frosted Glass Orb Thumb
-            float haloR = thumbR * (2.05f + 0.18f * dragExpand);
+            // 4. Clean One UI 9 frosted-white glass circular thumb (zero internal seams)
+            float haloR = thumbR * (2.25f + 0.25f * dragExpand);
             thumbHaloPaint.setShader(new RadialGradient(
                 thumbX, cy, haloR,
                 new int[] {
-                    VortexGramAudioPlayer.withAlpha(accentColor, (int) ((105 + 42 * dragExpand) * breath)),
-                    VortexGramAudioPlayer.withAlpha(accentColor, (int) ((42 + 20 * dragExpand) * breath)),
+                    VortexGramAudioPlayer.withAlpha(0xFFFFFFFF, (int) ((125 + 45 * dragExpand) * breath)),
+                    VortexGramAudioPlayer.withAlpha(accentColor, (int) ((78 + 34 * dragExpand) * breath)),
                     Color.TRANSPARENT
                 },
-                new float[] { 0.0f, 0.50f, 1.0f },
+                new float[] { 0.0f, 0.45f, 1.0f },
                 Shader.TileMode.CLAMP
             ));
             canvas.drawCircle(thumbX, cy, haloR, thumbHaloPaint);
 
-            // Translucent frosted glass interior (vertical sheen gradient)
             thumbGlassPaint.setShader(new LinearGradient(
                 thumbX, cy - thumbR, thumbX, cy + thumbR,
                 new int[] {
-                    VortexGramAudioPlayer.withAlpha(0xFFFFFFFF, (int) (132 + 38 * dragExpand)),
-                    VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.52f), (int) (110 + 30 * dragExpand)),
-                    VortexGramAudioPlayer.withAlpha(accentColor, (int) (88 + 24 * dragExpand))
+                    0xEEFFFFFF,
+                    VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.78f), 220),
+                    VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.60f), 210)
                 },
-                new float[] { 0.0f, 0.52f, 1.0f },
+                new float[] { 0.0f, 0.55f, 1.0f },
                 Shader.TileMode.CLAMP
             ));
             canvas.drawCircle(thumbX, cy, thumbR, thumbGlassPaint);
-
-            // Crisp luminous white rim around the glass orb
-            canvas.drawCircle(thumbX, cy, thumbR - 0.75f * density, thumbRimPaint);
-
-            // Delicate top-left inner glass specular highlight arc
-            float specInset = 2.6f * density;
-            specRect.set(
-                thumbX - thumbR + specInset, cy - thumbR + specInset,
-                thumbX + thumbR - specInset, cy + thumbR - specInset
-            );
-            canvas.drawArc(specRect, 208f, 64f, false, thumbSpecPaint);
+            canvas.drawCircle(thumbX, cy, thumbR - 0.65f * density, thumbRimPaint);
         }
 
         private float touchToFraction(float x) {
-            float padX = 12f * density;
+            float padX = 11f * density;
             float span = Math.max(1f, getWidth() - padX * 2f);
             return Math.max(0f, Math.min(1f, (x - padX) / span));
         }
