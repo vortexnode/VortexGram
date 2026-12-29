@@ -32,6 +32,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -726,22 +727,114 @@ public final class VortexGramAudioPlayer {
         }
     }
 
-    static Bitmap getAlertCoverBitmap(Object alertObj) {
-        if (alertObj == null || alertCoverViewFieldName.isEmpty()) return null;
+    private static volatile boolean coverContainerResolved = false;
+    private static Field fAlertCoverContainer;
+    private static Field fCoverContainerViews;
+    private static Field fCoverContainerActive;
+    private static Method mBackupGetImageReceiver;
+    private static Method mImageReceiverGetBitmap;
+
+    private static Bitmap extractBitmapFromBackupImageView(Object backupView) {
+        if (backupView == null) return null;
         try {
-            if (fAlertCoverView == null) {
-                fAlertCoverView = alertObj.getClass().getDeclaredField(alertCoverViewFieldName);
-                fAlertCoverView.setAccessible(true);
+            if (mBackupGetImageReceiver == null) {
+                mBackupGetImageReceiver = backupView.getClass().getMethod("getImageReceiver");
             }
-            Object coverView = fAlertCoverView.get(alertObj);
-            if (coverView == null) return null;
-            Method mGetRec = coverView.getClass().getMethod("getImageReceiver");
-            Object rec = mGetRec.invoke(coverView);
+            Object rec = mBackupGetImageReceiver.invoke(backupView);
             if (rec == null) return null;
-            Method mGetBmp = rec.getClass().getMethod("getBitmap");
-            Object bmp = mGetBmp.invoke(rec);
+            if (mImageReceiverGetBitmap == null) {
+                // In R8-obfuscated Telegram (13.4.6), ImageReceiver.getBitmap() is renamed to n()Landroid/graphics/Bitmap;
+                Method found = null;
+                try {
+                    found = rec.getClass().getMethod("getBitmap");
+                } catch (Throwable ignored) {}
+                if (found == null) {
+                    for (Method m : rec.getClass().getDeclaredMethods()) {
+                        if (m.getParameterTypes().length == 0 && m.getReturnType() == Bitmap.class) {
+                            m.setAccessible(true);
+                            found = m;
+                            break;
+                        }
+                    }
+                }
+                mImageReceiverGetBitmap = found;
+            }
+            if (mImageReceiverGetBitmap == null) return null;
+            Object bmp = mImageReceiverGetBitmap.invoke(rec);
             if (bmp instanceof Bitmap && !((Bitmap) bmp).isRecycled()) {
                 return (Bitmap) bmp;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static void resolveCoverContainerIfNeeded(Object alertObj) {
+        if (coverContainerResolved || alertObj == null) return;
+        coverContainerResolved = true;
+        try {
+            for (Field f : alertObj.getClass().getDeclaredFields()) {
+                Class<?> ft = f.getType();
+                if (ft.isPrimitive() || ft.isArray()) continue;
+                String fn = ft.getName();
+                if (fn.startsWith("android.") || fn.startsWith("java.")) continue;
+                Field viewsArrF = null;
+                Field activeBoolF = null;
+                for (Field sub : ft.getDeclaredFields()) {
+                    Class<?> st = sub.getType();
+                    if (st.isArray() && !st.getComponentType().isPrimitive()) {
+                        try {
+                            Method mRec = st.getComponentType().getMethod("getImageReceiver");
+                            if (mRec != null) viewsArrF = sub;
+                        } catch (Throwable ignored) {}
+                    } else if (st == boolean.class) {
+                        activeBoolF = sub;
+                    }
+                }
+                if (viewsArrF != null && activeBoolF != null) {
+                    f.setAccessible(true);
+                    viewsArrF.setAccessible(true);
+                    activeBoolF.setAccessible(true);
+                    fAlertCoverContainer = f;
+                    fCoverContainerViews = viewsArrF;
+                    fCoverContainerActive = activeBoolF;
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    static Bitmap getAlertCoverBitmap(Object alertObj) {
+        if (alertObj == null) return null;
+        try {
+            // Primary source: AudioPlayerAlert.coverContainer (CoverContainer: BackupImageView[2] + active boolean)
+            resolveCoverContainerIfNeeded(alertObj);
+            if (fAlertCoverContainer != null && fCoverContainerViews != null && fCoverContainerActive != null) {
+                Object container = fAlertCoverContainer.get(alertObj);
+                if (container != null) {
+                    Object arrObj = fCoverContainerViews.get(container);
+                    if (arrObj instanceof Object[]) {
+                        Object[] arr = (Object[]) arrObj;
+                        int activeIdx = fCoverContainerActive.getBoolean(container) ? 1 : 0;
+                        if (activeIdx < arr.length) {
+                            Bitmap bmp = extractBitmapFromBackupImageView(arr[activeIdx]);
+                            if (bmp != null) return bmp;
+                        }
+                        int otherIdx = activeIdx == 1 ? 0 : 1;
+                        if (otherIdx < arr.length) {
+                            Bitmap bmp = extractBitmapFromBackupImageView(arr[otherIdx]);
+                            if (bmp != null) return bmp;
+                        }
+                    }
+                }
+            }
+            // Secondary fallback: zoom preview BackupImageView (Y1)
+            if (!alertCoverViewFieldName.isEmpty()) {
+                if (fAlertCoverView == null) {
+                    fAlertCoverView = alertObj.getClass().getDeclaredField(alertCoverViewFieldName);
+                    fAlertCoverView.setAccessible(true);
+                }
+                Bitmap bmp = extractBitmapFromBackupImageView(fAlertCoverView.get(alertObj));
+                if (bmp != null) return bmp;
             }
         } catch (Throwable ignored) {}
         return null;
@@ -965,6 +1058,28 @@ public final class VortexGramAudioPlayer {
             return new SheetPalette(dark, bg, surface, text, sub, dimLine, divider,
                 accent, accentText, dangerBg, dangerText, handle, ripple, playerTime, playerAccent);
         }
+
+        static SheetPalette vortexDark(int accentColor) {
+            int acc = accentColor != 0 ? accentColor : 0xFF4DA6FF;
+            int accText = isLightColor(acc) ? 0xFF0E1218 : 0xFFFFFFFF;
+            return new SheetPalette(
+                true,
+                0xFF141821,
+                0xFF1E2430,
+                0xFFF3F6FB,
+                0xFF9AA5B8,
+                0x8CFFFFFF,
+                0x1EFFFFFF,
+                acc,
+                accText,
+                0xFF3A2228,
+                0xFFFF7B89,
+                0x44FFFFFF,
+                0x28FFFFFF,
+                0xFF9AA5B8,
+                acc
+            );
+        }
     }
 
     static LinearLayout createSheetRoot(Context ctx, SheetPalette pal, int horizontalPadDp, int bottomPadDp) {
@@ -1010,6 +1125,10 @@ public final class VortexGramAudioPlayer {
     }
 
     static Dialog createBottomSheetDialog(Context ctx, View contentView, boolean withIme) {
+        return createBottomSheetDialog(ctx, contentView, withIme, false);
+    }
+
+    static Dialog createBottomSheetDialog(Context ctx, View contentView, boolean withIme, boolean forceDark) {
         Dialog dialog = new Dialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(contentView);
@@ -1026,10 +1145,24 @@ public final class VortexGramAudioPlayer {
             lp.width = Math.min(screenW, maxW);
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
             lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            lp.dimAmount = 0.48f;
+            lp.dimAmount = forceDark ? 0.62f : 0.48f;
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setAttributes(lp);
             w.setWindowAnimations(android.R.style.Animation_InputMethod);
+            if (forceDark) {
+                if (Build.VERSION.SDK_INT >= 21) {
+                    w.setNavigationBarColor(0xFF141821);
+                }
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowInsetsController ic = w.getInsetsController();
+                    if (ic != null) {
+                        ic.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                    }
+                } else if (Build.VERSION.SDK_INT >= 26) {
+                    int flags = w.getDecorView().getSystemUiVisibility();
+                    w.getDecorView().setSystemUiVisibility(flags & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                }
+            }
             if (withIme) {
                 w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
                     | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -1043,8 +1176,12 @@ public final class VortexGramAudioPlayer {
     // -------------------------------------------------------------------------
 
     public static void showSleepTimerDialog(Context ctx) {
+        showSleepTimerDialog(ctx, null);
+    }
+
+    static void showSleepTimerDialog(Context ctx, SheetPalette customPal) {
         if (ctx == null) return;
-        SheetPalette pal = SheetPalette.from(ctx);
+        final SheetPalette pal = customPal != null ? customPal : SheetPalette.from(ctx);
 
         LinearLayout root = createSheetRoot(ctx, pal, 20, 20);
 
@@ -1089,7 +1226,7 @@ public final class VortexGramAudioPlayer {
         titleCol.addView(statusView);
         sleepDialogStatusRef = new WeakReference<>(statusView);
 
-        final Dialog dialog = createBottomSheetDialog(ctx, root, false);
+        final Dialog dialog = createBottomSheetDialog(ctx, root, false, pal.dark);
 
         // Preset buttons grid (2 columns: 15m, 30m / 45m, 60m)
         int[][] rows = new int[][] { {15, 30}, {45, 60} };
@@ -1139,7 +1276,7 @@ public final class VortexGramAudioPlayer {
         cLp.bottomMargin = dp(ctx, 14);
         customBtn.setOnClickListener(v -> {
             dialog.dismiss();
-            showCustomSleepTimerDialog(ctx);
+            showCustomSleepTimerDialog(ctx, pal);
         });
         root.addView(customBtn, cLp);
 
@@ -1173,8 +1310,8 @@ public final class VortexGramAudioPlayer {
         dialog.show();
     }
 
-    private static void showCustomSleepTimerDialog(Context ctx) {
-        SheetPalette pal = SheetPalette.from(ctx);
+    private static void showCustomSleepTimerDialog(Context ctx, SheetPalette customPal) {
+        SheetPalette pal = customPal != null ? customPal : SheetPalette.from(ctx);
 
         LinearLayout root = createSheetRoot(ctx, pal, 20, 20);
 
@@ -1205,7 +1342,7 @@ public final class VortexGramAudioPlayer {
         ilp.bottomMargin = dp(ctx, 16);
         root.addView(input, ilp);
 
-        final Dialog dialog = createBottomSheetDialog(ctx, root, true);
+        final Dialog dialog = createBottomSheetDialog(ctx, root, true, pal.dark);
 
         Runnable applyAction = () -> {
             String raw = input.getText() != null ? input.getText().toString().trim() : "";
@@ -2054,7 +2191,17 @@ public final class VortexGramAudioPlayer {
         String title,
         ManualPickCallback callback
     ) {
-        SheetPalette pal = SheetPalette.from(ctx);
+        showManualLyricsSearchDialog(ctx, artist, title, callback, null);
+    }
+
+    static void showManualLyricsSearchDialog(
+        Context ctx,
+        String artist,
+        String title,
+        ManualPickCallback callback,
+        SheetPalette customPal
+    ) {
+        SheetPalette pal = customPal != null ? customPal : SheetPalette.from(ctx);
 
         LinearLayout root = createSheetRoot(ctx, pal, 20, 18);
 
@@ -2102,7 +2249,7 @@ public final class VortexGramAudioPlayer {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 280));
         root.addView(resultsScroll, rLp);
 
-        final Dialog dialog = createBottomSheetDialog(ctx, root, true);
+        final Dialog dialog = createBottomSheetDialog(ctx, root, true, pal.dark);
 
         Runnable doSearch = () -> {
             String q = queryInput.getText() != null ? queryInput.getText().toString().trim() : "";

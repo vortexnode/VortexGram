@@ -595,7 +595,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Обложка",
         "audio_player_queue", "Очередь",
         "audio_player_speed", "Скорость",
-        "audio_player_queue_empty", "Очередь пуста"
+        "audio_player_queue_empty", "Очередь пуста",
+        "audio_player_add_profile", "Добавить в профиль",
+        "audio_player_more_tg", "Ещё в Telegram"
         );
     }
 
@@ -1086,7 +1088,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Обкладинка",
         "audio_player_queue", "Черга",
         "audio_player_speed", "Швидкість",
-        "audio_player_queue_empty", "Черга порожня"
+        "audio_player_queue_empty", "Черга порожня",
+        "audio_player_add_profile", "Додати в профіль",
+        "audio_player_more_tg", "Ще в Telegram"
         );
     }
 
@@ -1577,7 +1581,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Portada",
         "audio_player_queue", "Cola",
         "audio_player_speed", "Velocidad",
-        "audio_player_queue_empty", "La cola está vacía"
+        "audio_player_queue_empty", "La cola está vacía",
+        "audio_player_add_profile", "Añadir al perfil",
+        "audio_player_more_tg", "Más en Telegram"
         );
     }
 
@@ -2068,7 +2074,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Capa",
         "audio_player_queue", "Fila",
         "audio_player_speed", "Velocidade",
-        "audio_player_queue_empty", "A fila está vazia"
+        "audio_player_queue_empty", "A fila está vazia",
+        "audio_player_add_profile", "Adicionar ao perfil",
+        "audio_player_more_tg", "Mais no Telegram"
         );
     }
 
@@ -2559,7 +2567,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Cover",
         "audio_player_queue", "Warteschlange",
         "audio_player_speed", "Tempo",
-        "audio_player_queue_empty", "Warteschlange ist leer"
+        "audio_player_queue_empty", "Warteschlange ist leer",
+        "audio_player_add_profile", "Zum Profil hinzufügen",
+        "audio_player_more_tg", "Mehr in Telegram"
         );
     }
 
@@ -3050,7 +3060,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Pochette",
         "audio_player_queue", "File",
         "audio_player_speed", "Vitesse",
-        "audio_player_queue_empty", "File d'attente vide"
+        "audio_player_queue_empty", "File d'attente vide",
+        "audio_player_add_profile", "Ajouter au profil",
+        "audio_player_more_tg", "Plus dans Telegram"
         );
     }
 
@@ -3541,7 +3553,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Copertina",
         "audio_player_queue", "Coda",
         "audio_player_speed", "Velocità",
-        "audio_player_queue_empty", "La coda è vuota"
+        "audio_player_queue_empty", "La coda è vuota",
+        "audio_player_add_profile", "Aggiungi al profilo",
+        "audio_player_more_tg", "Altro su Telegram"
         );
     }
 
@@ -4032,7 +4046,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Okładka",
         "audio_player_queue", "Kolejka",
         "audio_player_speed", "Prędkość",
-        "audio_player_queue_empty", "Kolejka jest pusta"
+        "audio_player_queue_empty", "Kolejka jest pusta",
+        "audio_player_add_profile", "Dodaj do profilu",
+        "audio_player_more_tg", "Więcej w Telegramie"
         );
     }
 
@@ -4523,7 +4539,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Kapak",
         "audio_player_queue", "Sıra",
         "audio_player_speed", "Hız",
-        "audio_player_queue_empty", "Sıra boş"
+        "audio_player_queue_empty", "Sıra boş",
+        "audio_player_add_profile", "Profile ekle",
+        "audio_player_more_tg", "Telegram'da daha fazla"
         );
     }
 
@@ -5014,7 +5032,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "الغلاف",
         "audio_player_queue", "القائمة",
         "audio_player_speed", "السرعة",
-        "audio_player_queue_empty", "قائمة الانتظار فارغة"
+        "audio_player_queue_empty", "قائمة الانتظار فارغة",
+        "audio_player_add_profile", "إضافة إلى الملف الشخصي",
+        "audio_player_more_tg", "المزيد في Telegram"
         );
     }
 
@@ -5505,7 +5525,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "کاور",
         "audio_player_queue", "صف پخش",
         "audio_player_speed", "سرعت",
-        "audio_player_queue_empty", "صف پخش خالی است"
+        "audio_player_queue_empty", "صف پخش خالی است",
+        "audio_player_add_profile", "افزودن به پروفایل",
+        "audio_player_more_tg", "بیشتر در تلگرام"
         );
     }
 
@@ -5996,7 +6018,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "कवर",
         "audio_player_queue", "कतार",
         "audio_player_speed", "गति",
-        "audio_player_queue_empty", "कतार खाली है"
+        "audio_player_queue_empty", "कतार खाली है",
+        "audio_player_add_profile", "प्रोफ़ाइल में जोड़ें",
+        "audio_player_more_tg", "Telegram में और"
         );
     }
 
@@ -6487,7 +6511,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "封面",
         "audio_player_queue", "队列",
         "audio_player_speed", "倍速",
-        "audio_player_queue_empty", "播放队列为空"
+        "audio_player_queue_empty", "播放队列为空",
+        "audio_player_add_profile", "添加到个人资料",
+        "audio_player_more_tg", "更多 Telegram 选项"
         );
     }
 
@@ -6978,7 +7004,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "カバー",
         "audio_player_queue", "キュー",
         "audio_player_speed", "速度",
-        "audio_player_queue_empty", "キューは空です"
+        "audio_player_queue_empty", "キューは空です",
+        "audio_player_add_profile", "プロフィールに追加",
+        "audio_player_more_tg", "Telegramのその他"
         );
     }
 
@@ -7469,7 +7497,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "커버",
         "audio_player_queue", "대기열",
         "audio_player_speed", "속도",
-        "audio_player_queue_empty", "대기열이 비어 있습니다"
+        "audio_player_queue_empty", "대기열이 비어 있습니다",
+        "audio_player_add_profile", "프로필에 추가",
+        "audio_player_more_tg", "Telegram 더보기"
         );
     }
 
@@ -7960,7 +7990,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Sampul",
         "audio_player_queue", "Antrean",
         "audio_player_speed", "Kecepatan",
-        "audio_player_queue_empty", "Antrean kosong"
+        "audio_player_queue_empty", "Antrean kosong",
+        "audio_player_add_profile", "Tambahkan ke profil",
+        "audio_player_more_tg", "Lainnya di Telegram"
         );
     }
 
@@ -8451,7 +8483,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Ảnh bìa",
         "audio_player_queue", "Hàng đợi",
         "audio_player_speed", "Tốc độ",
-        "audio_player_queue_empty", "Hàng đợi trống"
+        "audio_player_queue_empty", "Hàng đợi trống",
+        "audio_player_add_profile", "Thêm vào hồ sơ",
+        "audio_player_more_tg", "Thêm trong Telegram"
         );
     }
 
@@ -8942,7 +8976,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Hoes",
         "audio_player_queue", "Wachtrij",
         "audio_player_speed", "Snelheid",
-        "audio_player_queue_empty", "Wachtrij is leeg"
+        "audio_player_queue_empty", "Wachtrij is leeg",
+        "audio_player_add_profile", "Toevoegen aan profiel",
+        "audio_player_more_tg", "Meer in Telegram"
         );
     }
 
@@ -9433,7 +9469,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Jalada",
         "audio_player_queue", "Foleni",
         "audio_player_speed", "Kasi",
-        "audio_player_queue_empty", "Foleni iko tupu"
+        "audio_player_queue_empty", "Foleni iko tupu",
+        "audio_player_add_profile", "Ongeza kwenye wasifu",
+        "audio_player_more_tg", "Zaidi kwenye Telegram"
         );
     }
 
@@ -9924,7 +9962,9 @@ public final class VortexGramLocales {
         "audio_player_tab_cover", "Cover",
         "audio_player_queue", "Queue",
         "audio_player_speed", "Speed",
-        "audio_player_queue_empty", "Queue is empty"
+        "audio_player_queue_empty", "Queue is empty",
+        "audio_player_add_profile", "Add to profile",
+        "audio_player_more_tg", "More in Telegram"
         );
     }
 
