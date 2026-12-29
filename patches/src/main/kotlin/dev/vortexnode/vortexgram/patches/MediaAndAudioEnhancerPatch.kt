@@ -2885,7 +2885,9 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var ioThemeClassName = ""
         var ioThemeIconKeyField = ""
         var ioThemeTextKeyField = ""
+        var alertDurationFieldName = ""
         var hookedAudioOptions = false
+        var hookedAudioCreated = false
 
         if (mcClsDef != null && vpType.isNotEmpty()) {
             // 1. MediaController.audioPlayer field (first IGET_OBJECT of vpType in pauseMessage)
@@ -3089,10 +3091,48 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             }
         }
 
+        // 6. AudioPlayerAlert.<init> hook for live Sleep Timer badge between timestamps
+        if (audioAlertType != null) {
+            val alertMut = mutableClassDefBy(audioAlertType!!)
+            val alertCtor = alertMut.methods.firstOrNull { m ->
+                m.name == "<init>" && m.parameters.isNotEmpty() && m.parameters[0].type == "Landroid/app/Activity;"
+            }
+            val ctorInsns = alertCtor?.implementation?.instructions?.toList()
+            if (alertCtor != null && ctorInsns != null) {
+                for (i in ctorInsns.indices) {
+                    val insn = ctorInsns[i]
+                    if (insn.opcode != Opcode.IPUT_OBJECT) continue
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (ref.definingClass != audioAlertType || ref.type != "Landroid/widget/TextView;") continue
+                    var hasTopRight = false
+                    var has96Dp = false
+                    for (j in (i + 1) until minOf(ctorInsns.size, i + 20)) {
+                        val lit = (ctorInsns[j] as? NarrowLiteralInstruction)?.narrowLiteral
+                        if (lit == 0x35) hasTopRight = true
+                        if (lit == 0x42c00000) has96Dp = true
+                    }
+                    if (hasTopRight && has96Dp) {
+                        alertDurationFieldName = ref.name
+                        break
+                    }
+                }
+                if (alertDurationFieldName.isNotEmpty()) {
+                    val retIndices = ctorInsns.indices.filter { ctorInsns[it].opcode == Opcode.RETURN_VOID }
+                    for (retIdx in retIndices.asReversed()) {
+                        alertCtor.addInstructions(
+                            retIdx,
+                            "invoke-static/range {p0 .. p0}, $AUDIO_PLAYER_CLASS->onAudioPlayerCreated(Ljava/lang/Object;)V",
+                        )
+                        hookedAudioCreated = true
+                    }
+                }
+            }
+        }
+
         val audioPlayerStatus = if (hookedAudioOptions && ioAddDrawableMethodName.isNotEmpty()) {
-            "ok(gap=${ioAddGapMethodName.isNotEmpty()},theme=${ioThemeClassName.isNotEmpty()},pos=${mcGetCurPosMethodName.isNotEmpty()},vol=${mcAudioPlayerFieldName.isNotEmpty()})"
+            "ok(gap=${ioAddGapMethodName.isNotEmpty()},theme=${ioThemeClassName.isNotEmpty()},pos=${mcGetCurPosMethodName.isNotEmpty()},vol=${mcAudioPlayerFieldName.isNotEmpty()},btn=$hookedAudioCreated)"
         } else {
-            "part(opt=$hookedAudioOptions,add=${ioAddDrawableMethodName.isNotEmpty()},gap=${ioAddGapMethodName.isNotEmpty()})"
+            "part(opt=$hookedAudioOptions,add=${ioAddDrawableMethodName.isNotEmpty()},gap=${ioAddGapMethodName.isNotEmpty()},btn=$hookedAudioCreated)"
         }
         val packedAudioPlayerBridge = listOf(
             audioPlayerStatus,
@@ -3109,6 +3149,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             ioThemeClassName,
             ioThemeIconKeyField,
             ioThemeTextKeyField,
+            alertDurationFieldName,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
