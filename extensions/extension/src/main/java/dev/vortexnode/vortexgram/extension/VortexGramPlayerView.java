@@ -935,8 +935,8 @@ public final class VortexGramPlayerView extends FrameLayout {
     }
 
     private void triggerProfileToggle() {
-        View target = VortexGramAudioPlayer.getAlertProfileButton(alertRef.get(), false);
-        View inProf = VortexGramAudioPlayer.getAlertProfileButton(alertRef.get(), true);
+        View target = VortexGramAudioPlayer.getAlertAddProfileBtn(alertRef.get());
+        View inProf = VortexGramAudioPlayer.getAlertInProfileBtn(alertRef.get());
         boolean alreadyIn = inProf != null && inProf.getVisibility() == View.VISIBLE && inProf.getAlpha() > 0.5f;
         if (alreadyIn) {
             target = inProf;
@@ -949,7 +949,7 @@ public final class VortexGramPlayerView extends FrameLayout {
     }
 
     private void syncProfileButtonTint() {
-        View inProf = VortexGramAudioPlayer.getAlertProfileButton(alertRef.get(), true);
+        View inProf = VortexGramAudioPlayer.getAlertInProfileBtn(alertRef.get());
         boolean alreadyIn = inProf != null && inProf.getVisibility() == View.VISIBLE && inProf.getAlpha() > 0.5f;
         int tint = alreadyIn ? currentAccentColor : 0xD8FFFFFF;
         profileBtn.setImageDrawable(VortexGramAudioPlayer.createProfileMusicIcon(ctx, tint));
@@ -1423,14 +1423,25 @@ public final class VortexGramPlayerView extends FrameLayout {
             Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_lyrics_translating"), Toast.LENGTH_SHORT).show();
             final List<String> linesCopy = new ArrayList<>(activeOrigTexts);
             VortexGramAudioPlayer.netExecutor.execute(() -> {
-                String translated = VortexGramAudioPlayer.translateLinesGoogle(ctx, linesCopy, targetLang);
+                List<String> translatedList = VortexGramAudioPlayer.translateLinesGoogle(linesCopy, targetLang);
+                String translated = null;
+                if (translatedList != null && !translatedList.isEmpty()) {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i < translatedList.size(); i++) {
+                        if (i > 0) sb.append('\n');
+                        String s = translatedList.get(i);
+                        if (s != null) sb.append(s);
+                    }
+                    translated = sb.toString();
+                }
+                final String finalTranslated = translated;
                 VortexGramAudioPlayer.mainHandler.post(() -> {
                     translatingNow = false;
                     lyrTranslateBtn.setAlpha(1.0f);
                     if (!attached) return;
-                    if (translated != null && !translated.isEmpty()) {
+                    if (finalTranslated != null && !finalTranslated.isEmpty()) {
                         res.translatedLang = targetLang;
-                        res.translatedText = translated;
+                        res.translatedText = finalTranslated;
                         translationOn = true;
                         applyTrans.run();
                         VortexGramAudioPlayer.netExecutor.execute(() ->
@@ -1792,7 +1803,7 @@ public final class VortexGramPlayerView extends FrameLayout {
 
                 row.setOnClickListener(v -> {
                     VortexGramLogManager.i(ctx, "[VortexPlayer] queue_pick idx=" + idx);
-                    VortexGramAudioPlayer.playPlaylistMessage(ctx, itemObj);
+                    VortexGramAudioPlayer.playQueueItem(ctx, itemObj);
                     dlg.dismiss();
                 });
 
