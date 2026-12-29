@@ -121,6 +121,8 @@ public final class VortexGramPrefs {
     public static final String KEY_DISABLE_PROXIMITY_SENSOR = "vg_disable_proximity_sensor";
     public static final String KEY_APP_ICON = "vg_app_icon";
     public static final String KEY_NOTIF_ICON = "vg_notif_icon";
+    public static final String KEY_AUDIO_SLEEP_TIMER = "vg_audio_sleep_timer";
+    public static final String KEY_AUDIO_LYRICS = "vg_audio_lyrics";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
@@ -167,6 +169,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_MEDIA_STAGE3_066 = "feat_media_stage3_066";
     public static final String FEATURE_MEDIA_STAGE32_067 = "feat_media_stage32_067";
     public static final String FEATURE_ICONS_068 = "feat_icons_068";
+    public static final String FEATURE_AUDIO_PLAYER_069 = "feat_audio_player_069";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -212,7 +215,8 @@ public final class VortexGramPrefs {
         FEATURE_MEDIA_STAGE2_065,
         FEATURE_MEDIA_STAGE3_066,
         FEATURE_MEDIA_STAGE32_067,
-        FEATURE_ICONS_068
+        FEATURE_ICONS_068,
+        FEATURE_AUDIO_PLAYER_069
     };
 
     private static volatile Context appContext;
@@ -1345,5 +1349,25 @@ public final class VortexGramPrefs {
     public static void setNotifIcon(Context ctx, String key) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putString(KEY_NOTIF_ICON, key != null ? key : "default").apply();
+    }
+
+    public static boolean isAudioSleepTimer(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p == null || p.getBoolean(KEY_AUDIO_SLEEP_TIMER, true);
+    }
+
+    public static void setAudioSleepTimer(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_AUDIO_SLEEP_TIMER, enabled).apply();
+    }
+
+    public static boolean isAudioLyrics(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p == null || p.getBoolean(KEY_AUDIO_LYRICS, true);
+    }
+
+    public static void setAudioLyrics(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_AUDIO_LYRICS, enabled).apply();
     }
 }

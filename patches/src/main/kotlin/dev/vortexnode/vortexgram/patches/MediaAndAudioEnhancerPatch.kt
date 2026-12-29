@@ -20,6 +20,7 @@ import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 private const val MEDIA_HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramHooks;"
 private const val MEDIA_INPUT_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramInputTools;"
 private const val MEDIA_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramMediaTools;"
+private const val AUDIO_PLAYER_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramAudioPlayer;"
 
 @Suppress("unused")
 val mediaAndAudioEnhancerPatch = bytecodePatch(
@@ -2871,6 +2872,253 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             fileLoaderCancelName,
         ).joinToString("|")
 
+        // -------------------------------------------------------------------------
+        // Stage 4.1: Audio Player (Sleep Timer + LRCLIB Synced Lyrics)
+        // -------------------------------------------------------------------------
+        var mcAudioPlayerFieldName = ""
+        var mcIsPausedMethodName = ""
+        var mcGetCurPosMethodName = ""
+        var msgOwnerFieldName = ""
+        var amiAddSubItemMethodName = ""
+        var audioOptionsFieldName = ""
+        var audioOptionsFieldType = ""
+        var hookedAudioInit = false
+        var hookedAudioUpdate = false
+        var hookedAudioClick = false
+
+        if (mcClsDef != null && vpClassName.isNotEmpty()) {
+            // 1. MediaController.audioPlayer field (first IGET_OBJECT of vpClassName in pauseMessage)
+            if (mcPauseMessageName.isNotEmpty()) {
+                val pm = mcClsDef.methods.firstOrNull {
+                    it.name == mcPauseMessageName && it.parameters.size == 2 && it.parameters[1].type == "Z"
+                }
+                pm?.implementation?.instructions?.forEach { insn ->
+                    if (mcAudioPlayerFieldName.isNotEmpty()) return@forEach
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference &&
+                        ref.definingClass == "Lorg/telegram/messenger/MediaController;" &&
+                        ref.type == vpClassName
+                    ) {
+                        mcAudioPlayerFieldName = ref.name
+                    }
+                }
+            }
+            // 2. MediaController.isMessagePaused()Z (short ()Z method reading >= 2 Z fields, no invokes)
+            mcIsPausedMethodName = mcClsDef.methods.firstOrNull { m ->
+                if (m.parameters.isNotEmpty() || m.returnType != "Z") return@firstOrNull false
+                val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                if (insns.size > 15) return@firstOrNull false
+                var zReads = 0
+                var hasInvoke = false
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (insn.opcode == Opcode.IGET_BOOLEAN && ref is FieldReference &&
+                        ref.definingClass == "Lorg/telegram/messenger/MediaController;"
+                    ) {
+                        zReads++
+                    } else if (insn.opcode.name.startsWith("INVOKE_")) {
+                        hasInvoke = true
+                    }
+                }
+                zReads >= 2 && !hasInvoke
+            }?.name ?: ""
+            // 3. MediaController.getAudioPlayerCurrentPosition(MessageObject)J
+            if (msgObjType != null && mcPlayingMsgFieldName.isNotEmpty() && mcAudioPlayerFieldName.isNotEmpty() && vpGetCurPosName.isNotEmpty()) {
+                mcGetCurPosMethodName = mcClsDef.methods.firstOrNull { m ->
+                    if (m.parameters.size != 1 || m.parameters[0].type != msgObjType || m.returnType != "J") return@firstOrNull false
+                    val insns = m.implementation?.instructions ?: return@firstOrNull false
+                    var readsPlaying = false
+                    var readsPlayer = false
+                    var callsCurPos = false
+                    for (insn in insns) {
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference && ref.definingClass == "Lorg/telegram/messenger/MediaController;") {
+                            if (ref.name == mcPlayingMsgFieldName) readsPlaying = true
+                            if (ref.name == mcAudioPlayerFieldName) readsPlayer = true
+                        } else if (insn.opcode == Opcode.INVOKE_VIRTUAL && ref is MethodReference &&
+                            ref.definingClass == vpClassName && ref.name == vpGetCurPosName
+                        ) {
+                            callsCurPos = true
+                        }
+                    }
+                    readsPlaying && readsPlayer && callsCurPos
+                }?.name ?: ""
+            }
+        }
+
+        // 4. MessageObject.messageOwner field (TLRPC$Message)
+        if (msgObjType != null) {
+            classDefForEach { cls ->
+                if (cls.type != msgObjType) return@classDefForEach
+                msgOwnerFieldName = cls.fields.firstOrNull {
+                    it.type == "Lorg/telegram/tgnet/TLRPC${'$'}Message;"
+                }?.name ?: ""
+            }
+        }
+
+        // 5. AudioPlayerAlert optionsButton field, ActionBarMenuItem.addSubItem(Drawable,...), and hooks
+        if (audioAlertType != null) {
+            val alertCls = mutableClassDefBy(audioAlertType!!)
+            // Locate optionsButton (C1) in <init>: IPUT_OBJECT followed within 30 insns by 197.0f (0x43450000)
+            val initMethod = alertCls.methods.firstOrNull {
+                it.name == "<init>" && it.parameters.size == 2 && it.parameters[0].type == "Landroid/app/Activity;"
+            }
+            val initInsns = initMethod?.implementation?.instructions?.toList()
+            if (initMethod != null && initInsns != null) {
+                for (i in initInsns.indices) {
+                    val insn = initInsns[i]
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    if (insn.opcode == Opcode.IPUT_OBJECT && ref is FieldReference && ref.definingClass == audioAlertType) {
+                        var found197 = false
+                        for (j in (i + 1) until minOf(initInsns.size, i + 35)) {
+                            val jInsn = initInsns[j]
+                            if (jInsn is NarrowLiteralInstruction && jInsn.narrowLiteral == 0x43450000) {
+                                found197 = true
+                                break
+                            }
+                        }
+                        if (found197) {
+                            audioOptionsFieldName = ref.name
+                            audioOptionsFieldType = ref.type
+                            break
+                        }
+                    }
+                }
+            }
+
+            // Locate ActionBarMenuItem.addSubItem(Drawable, String, int, boolean, int)
+            if (audioOptionsFieldType.isNotEmpty()) {
+                classDefForEach { cls ->
+                    if (cls.type != audioOptionsFieldType) return@classDefForEach
+                    amiAddSubItemMethodName = cls.methods.firstOrNull { m ->
+                        m.parameters.size == 5 &&
+                            m.parameters[0].type == "Landroid/graphics/drawable/Drawable;" &&
+                            m.parameters[1].type == "Ljava/lang/String;" &&
+                            m.parameters[2].type == "I" &&
+                            m.parameters[3].type == "Z" &&
+                            m.parameters[4].type == "I"
+                    }?.name ?: ""
+                }
+            }
+
+            // Hook 5a: AudioPlayerAlert.<init> before RETURN_VOID
+            if (initMethod != null && audioOptionsFieldName.isNotEmpty() && audioOptionsFieldType.isNotEmpty()) {
+                val retIndices = initMethod.implementation?.instructions?.mapIndexedNotNull { idx, insn ->
+                    if (insn.opcode == Opcode.RETURN_VOID) idx else null
+                } ?: emptyList()
+                for (retIdx in retIndices.asReversed()) {
+                    initMethod.addInstructions(
+                        retIdx,
+                        """
+                        move-object/from16 v0, p0
+                        iget-object v1, v0, $audioAlertType->$audioOptionsFieldName:$audioOptionsFieldType
+                        invoke-static {v0, v1}, $AUDIO_PLAYER_CLASS->onAudioPlayerCreated(Ljava/lang/Object;Ljava/lang/Object;)V
+                        """.trimIndent(),
+                    )
+                }
+                hookedAudioInit = retIndices.isNotEmpty()
+            }
+
+            // Hook 5b: AudioPlayerAlert.V0(Z)V (menu update) before RETURN_VOID
+            if (audioOptionsFieldName.isNotEmpty() && audioOptionsFieldType.isNotEmpty()) {
+                val updateMethod = alertCls.methods.firstOrNull { m ->
+                    if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") return@firstOrNull false
+                    val insns = m.implementation?.instructions ?: return@firstOrNull false
+                    var readsOpt = false
+                    var has197 = false
+                    for (insn in insns) {
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (insn.opcode == Opcode.IGET_OBJECT && ref is FieldReference &&
+                            ref.definingClass == audioAlertType && ref.name == audioOptionsFieldName
+                        ) {
+                            readsOpt = true
+                        } else if (insn is NarrowLiteralInstruction && insn.narrowLiteral == 0x43450000) {
+                            has197 = true
+                        }
+                    }
+                    readsOpt && has197
+                }
+                if (updateMethod != null) {
+                    val retIndices = updateMethod.implementation?.instructions?.mapIndexedNotNull { idx, insn ->
+                        if (insn.opcode == Opcode.RETURN_VOID) idx else null
+                    } ?: emptyList()
+                    for (retIdx in retIndices.asReversed()) {
+                        updateMethod.addInstructions(
+                            retIdx,
+                            """
+                            move-object/from16 v0, p0
+                            invoke-static {v0}, $AUDIO_PLAYER_CLASS->onAudioPlayerUpdated(Ljava/lang/Object;)V
+                            """.trimIndent(),
+                        )
+                    }
+                    hookedAudioUpdate = retIndices.isNotEmpty()
+                }
+            }
+
+            // Hook 5c: AudioPlayerAlert.E0(I)V (onSubItemClick) at entry
+            if (mcGetInstanceName.isNotEmpty() && mcPlayingMsgFieldName.isNotEmpty()) {
+                val clickMethod = alertCls.methods.firstOrNull { m ->
+                    if (m.parameters.size != 1 || m.parameters[0].type != "I" || m.returnType != "V") return@firstOrNull false
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    if (insns.size < 25) return@firstOrNull false
+                    var callsMc = false
+                    var readsPlaying = false
+                    var readsLaunch = false
+                    for (i in 0 until minOf(insns.size, 30)) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference
+                        if (insns[i].opcode == Opcode.INVOKE_STATIC && ref is MethodReference &&
+                            ref.definingClass == "Lorg/telegram/messenger/MediaController;" && ref.name == mcGetInstanceName
+                        ) {
+                            callsMc = true
+                        } else if (insns[i].opcode == Opcode.IGET_OBJECT && ref is FieldReference &&
+                            ref.definingClass == "Lorg/telegram/messenger/MediaController;" && ref.name == mcPlayingMsgFieldName
+                        ) {
+                            readsPlaying = true
+                        } else if (insns[i].opcode == Opcode.IGET_OBJECT && ref is FieldReference &&
+                            ref.definingClass == audioAlertType && ref.type == "Lorg/telegram/ui/LaunchActivity;"
+                        ) {
+                            readsLaunch = true
+                        }
+                    }
+                    callsMc && readsPlaying && readsLaunch
+                }
+                if (clickMethod != null) {
+                    clickMethod.addInstructions(
+                        0,
+                        """
+                        move-object/from16 v0, p0
+                        move/from16 v1, p1
+                        invoke-static {v0, v1}, $AUDIO_PLAYER_CLASS->onAudioPlayerMenuClick(Ljava/lang/Object;I)Z
+                        move-result v0
+                        if-eqz v0, :vg_audio_menu_cont
+                        return-void
+                        :vg_audio_menu_cont
+                        nop
+                        """.trimIndent(),
+                    )
+                    hookedAudioClick = true
+                }
+            }
+        }
+
+        val audioPlayerStatus = if (hookedAudioInit && hookedAudioClick && amiAddSubItemMethodName.isNotEmpty()) {
+            "ok(upd=$hookedAudioUpdate,pos=${mcGetCurPosMethodName.isNotEmpty()},vol=${mcAudioPlayerFieldName.isNotEmpty()})"
+        } else {
+            "part(init=$hookedAudioInit,upd=$hookedAudioUpdate,clk=$hookedAudioClick,ami=${amiAddSubItemMethodName.isNotEmpty()})"
+        }
+        val packedAudioPlayerBridge = listOf(
+            audioPlayerStatus,
+            mcGetInstanceName,
+            mcPauseMessageName,
+            mcPlayingMsgFieldName,
+            mcAudioPlayerFieldName,
+            mcIsPausedMethodName,
+            mcGetCurPosMethodName,
+            vpSetVolumeName,
+            msgOwnerFieldName,
+            amiAddSubItemMethodName,
+        ).joinToString("|")
+
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
             it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
         }?.addInstructions(
@@ -2878,6 +3126,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             """
             const-string v0, "$packedStage3Bridge"
             invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerStage3Bridge(Ljava/lang/String;)V
+            const-string v0, "$packedAudioPlayerBridge"
+            invoke-static {v0}, $AUDIO_PLAYER_CLASS->registerAudioPlayerBridge(Ljava/lang/String;)V
             """.trimIndent(),
         )
     }

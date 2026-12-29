@@ -610,6 +610,7 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isFloatingDateFull(ctx)
             + " | media_enhancer_patch=" + VortexGramMediaTools.isMediaEnhancerPatched()
             + " | media_bridge=" + VortexGramMediaTools.getMediaBridgeStatus()
+            + " | audio_player_bridge=" + VortexGramAudioPlayer.getBridgeStatus()
             + " | media_enh(mute/vidBg/vidLk/rndBg/rndLk/vceBg/vceLk)="
             + VortexGramPrefs.isKeepVideosMuted(ctx) + "/"
             + VortexGramPrefs.isAutoPauseVideoBg(ctx) + "/"

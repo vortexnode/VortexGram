@@ -1913,6 +1913,30 @@ public class VortexGramSettingsActivity extends Activity {
         card.addView(VortexGramOneUi.createDivider(this));
         card.addView(VortexGramOneUi.createSwitchRow(
             this,
+            VortexGramLocales.t(this, "audio_sleep_timer_setting"),
+            VortexGramLocales.t(this, "audio_sleep_timer_setting_sub"),
+            VortexGramPrefs.isAudioSleepTimer(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AUDIO_PLAYER_069),
+            checked -> {
+                VortexGramPrefs.setAudioSleepTimer(this, checked);
+                VortexGramLogManager.i(this, "audio_sleep_timer=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "audio_lyrics_setting"),
+            VortexGramLocales.t(this, "audio_lyrics_setting_sub"),
+            VortexGramPrefs.isAudioLyrics(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AUDIO_PLAYER_069),
+            checked -> {
+                VortexGramPrefs.setAudioLyrics(this, checked);
+                VortexGramLogManager.i(this, "audio_lyrics=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
             VortexGramLocales.t(this, "faster_downloads"),
             VortexGramLocales.t(this, "faster_downloads_sub"),
             VortexGramPrefs.isFasterDownloads(this),
@@ -2869,6 +2893,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "disable_auto_next_voice"), "voice round video note auto next play stop автопереход голосовые кружки видеокружки" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "disable_proximity_sensor"), "proximity sensor ear screen voice round датчик приближения ухо экран голосовые кружки" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "audio_sleep_timer_setting"), "sleep timer audio music player fade pause таймер сна музыка плеер пауза затухание" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "audio_lyrics_setting"), "lyrics song text lrclib synced audio player текст песни слова музыка плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "faster_downloads"), "faster download speed boost 512 8 ускорение загрузок скорость" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "photo_hd_default"), "hd photo quality 2560 high resolution фото качество оригинал" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "autodownload_whitelist"), "auto download whitelist channel media автозагрузка каналы белый список" },
