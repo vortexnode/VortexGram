@@ -788,7 +788,8 @@ public final class VortexGramPlayerView extends FrameLayout {
         prevBtn.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             VortexGramLogManager.i(ctx, "[VortexPlayer] transport=prev");
-            triggerNativeButton(1);
+            VortexGramAudioPlayer.skipTrack(ctx, false, true);
+            VortexGramAudioPlayer.mainHandler.postDelayed(this::refreshLiveState, 90L);
         });
         transportRow.addView(prevBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
@@ -823,7 +824,8 @@ public final class VortexGramPlayerView extends FrameLayout {
         nextBtn.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             VortexGramLogManager.i(ctx, "[VortexPlayer] transport=next");
-            triggerNativeButton(3);
+            VortexGramAudioPlayer.skipTrack(ctx, true, false);
+            VortexGramAudioPlayer.mainHandler.postDelayed(this::refreshLiveState, 90L);
         });
         transportRow.addView(nextBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
@@ -998,11 +1000,13 @@ public final class VortexGramPlayerView extends FrameLayout {
                         if (totalDx < -dp(72)) {
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                             VortexGramLogManager.i(ctx, "[VortexPlayer] swipe_skip=next");
-                            triggerNativeButton(3);
+                            VortexGramAudioPlayer.skipTrack(ctx, true, false);
+                            VortexGramAudioPlayer.mainHandler.postDelayed(this::refreshLiveState, 90L);
                         } else if (totalDx > dp(72)) {
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                             VortexGramLogManager.i(ctx, "[VortexPlayer] swipe_skip=prev");
-                            triggerNativeButton(1);
+                            VortexGramAudioPlayer.skipTrack(ctx, false, false);
+                            VortexGramAudioPlayer.mainHandler.postDelayed(this::refreshLiveState, 90L);
                         }
                         return true;
                     } else if (allowCoverGestures && ev.getActionMasked() == MotionEvent.ACTION_UP) {
@@ -2917,7 +2921,7 @@ public final class VortexGramPlayerView extends FrameLayout {
             float len = rightX - leftX;
             if (len < 4f * density || maxHeight < 0.5f) return;
 
-            int steps = Math.max(20, Math.min(56, (int) (len / (3.5f * density))));
+            int steps = Math.max(24, Math.min(80, (int) (len / (3.0f * density))));
             fillOut.moveTo(leftX, baseY);
 
             float prevX = leftX;
@@ -2935,7 +2939,7 @@ public final class VortexGramPlayerView extends FrameLayout {
                 float w2 = 0.50f + 0.50f * (float) Math.sin(u * (float) Math.PI * freq2 + secondaryPhase);
                 float w3 = 0.50f + 0.50f * (float) Math.sin(u * (float) Math.PI * (freq1 + 1.4f) - primaryPhase * 1.45f);
 
-                float hVal = maxHeight * env * (0.40f + 0.36f * w1 + 0.16f * w2 + 0.08f * w3);
+                float hVal = maxHeight * env * (0.30f + 0.42f * w1 + 0.18f * w2 + 0.10f * w3);
                 float y = baseY - hVal;
 
                 if (i == 0) {
@@ -2966,7 +2970,7 @@ public final class VortexGramPlayerView extends FrameLayout {
             float rightX = w - padX;
             float span = Math.max(1f, rightX - leftX);
             // Lower baseline slightly so the tall sculptural wave above the bar sits centered in the 48dp box
-            float cy = h * 0.64f;
+            float cy = h * 0.65f;
             float thumbX = leftX + span * progress;
             float thumbR = (8.0f + 1.8f * dragExpand) * density;
             float barHalfH = 2.3f * density;
@@ -2995,7 +2999,7 @@ public final class VortexGramPlayerView extends FrameLayout {
                     && (SystemClock.uptimeMillis() - lastAudioSignalMs) < 900L;
                 float procRhythm = 0.84f + 0.16f * (float) Math.sin(wavePhase * 0.85f) * (float) Math.cos(wavePhase * 0.42f);
                 float rhythm = hasLiveAudio ? (0.48f + 0.82f * smoothedAudioEnergy) : procRhythm;
-                float maxWaveH = (15.2f + 2.8f * dragExpand) * density * waveAmp * lenFactor * rhythm;
+                float maxWaveH = (17.2f + 2.8f * dragExpand) * density * waveAmp * lenFactor * rhythm;
 
                 if (maxWaveH > 0.6f) {
                     float waveTop = baseY - maxWaveH;
@@ -3026,13 +3030,18 @@ public final class VortexGramPlayerView extends FrameLayout {
                         ));
                     }
 
+                    // Scale spatial wave frequency smoothly with played length in dp so long bars (>50%)
+                    // keep 2-3 lush undulating One UI 9 silk hills instead of stretching into one flat arch
+                    float playedDp = playedLen / density;
+                    float freqScale = Math.max(0.88f, Math.min(2.35f, playedDp / 105f));
+
                     // Layer A: Back counter-flowing accent silk wave
                     buildSilkWave(
                         waveBackPath, waveBackRimPath,
                         leftX + barHalfH * 0.5f, playedEnd, baseY,
                         maxWaveH * 1.06f,
                         -wavePhase * 0.82f + 1.4f, wavePhase * 0.62f,
-                        1.85f, 3.1f, 0.24f
+                        1.85f * freqScale, 3.1f * freqScale, 0.24f
                     );
                     canvas.drawPath(waveBackPath, waveBackPaint);
                     waveBackRimPaint.setColor(VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.50f), 105));
@@ -3044,7 +3053,7 @@ public final class VortexGramPlayerView extends FrameLayout {
                         leftX + barHalfH * 0.5f, playedEnd, baseY,
                         maxWaveH * 0.98f,
                         wavePhase, -wavePhase * 0.72f + 2.1f,
-                        2.15f, 3.5f, 0.28f
+                        2.15f * freqScale, 3.5f * freqScale, 0.28f
                     );
                     canvas.drawPath(waveFrontPath, waveFrontPaint);
 

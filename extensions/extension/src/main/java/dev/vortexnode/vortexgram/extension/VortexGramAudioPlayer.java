@@ -692,6 +692,76 @@ public final class VortexGramAudioPlayer {
         }
     }
 
+    static boolean skipTrack(Context ctx, boolean next, boolean allowRestart) {
+        Object mc = getMediaController();
+        if (mc == null) {
+            if (ctx != null) VortexGramLogManager.w(ctx, "[VortexPlayer] skip_track skipped: mc=null");
+            return false;
+        }
+        Object curMsg = getPlayingMessageObject(mc);
+        List<Object> playlist = getPlaylist();
+        int size = playlist.size();
+        if (size == 0) {
+            if (ctx != null) VortexGramLogManager.w(ctx, "[VortexPlayer] skip_track skipped: empty playlist");
+            return false;
+        }
+
+        TrackMeta curMeta = extractTrackMeta(curMsg);
+        if (!next && allowRestart && curMsg != null) {
+            long posMs = getCurrentPositionMs(mc, curMsg);
+            if (posMs > 3500L || size == 1) {
+                boolean sought = seekToTimestampMs(ctx, 0L, curMeta.durationSec);
+                if (ctx != null) {
+                    VortexGramLogManager.i(ctx, "[VortexPlayer] skip_track dir=prev action=restart posMs=" + posMs + " ok=" + sought);
+                }
+                return sought;
+            }
+        }
+
+        if (size == 1) {
+            boolean sought = seekToTimestampMs(ctx, 0L, curMeta.durationSec);
+            if (ctx != null) {
+                VortexGramLogManager.i(ctx, "[VortexPlayer] skip_track dir=" + (next ? "next" : "prev") + " single_track_restart ok=" + sought);
+            }
+            return sought;
+        }
+
+        int curIdx = -1;
+        for (int i = 0; i < size; i++) {
+            if (playlist.get(i) == curMsg) {
+                curIdx = i;
+                break;
+            }
+        }
+        if (curIdx < 0 && !curMeta.trackKey.isEmpty()) {
+            for (int i = 0; i < size; i++) {
+                if (curMeta.trackKey.equals(extractTrackMeta(playlist.get(i)).trackKey)) {
+                    curIdx = i;
+                    break;
+                }
+            }
+        }
+        if (curIdx < 0) curIdx = 0;
+
+        boolean shuffle = isShuffleMusic(ctx);
+        int targetIdx;
+        if (shuffle && size > 1) {
+            int r = new java.util.Random().nextInt(size - 1);
+            targetIdx = r >= curIdx ? r + 1 : r;
+        } else {
+            targetIdx = next ? (curIdx + 1) % size : (curIdx - 1 + size) % size;
+        }
+
+        Object targetObj = playlist.get(targetIdx);
+        boolean ok = playQueueItem(ctx, targetObj);
+        if (ctx != null) {
+            VortexGramLogManager.i(ctx, "[VortexPlayer] skip_track dir=" + (next ? "next" : "prev")
+                + " from=" + curIdx + " to=" + targetIdx + " size=" + size
+                + " shuffle=" + shuffle + " ok=" + ok);
+        }
+        return ok;
+    }
+
     static View[] getAlertButtons(Object alertObj) {
         if (alertObj == null || alertButtonsFieldName.isEmpty()) return null;
         try {
