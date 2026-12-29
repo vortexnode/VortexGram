@@ -3134,6 +3134,46 @@ public final class VortexGramAudioPlayer {
         applyEqEffects(ctx);
     }
 
+    private static long lastLiveEqApplyMs = 0L;
+
+    static void setEqBandLevelLive(Context ctx, int bandIdx, int levelMb) {
+        if (ctx == null || bandIdx < 0 || bandIdx >= 5) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastLiveEqApplyMs < 60L) return;
+        lastLiveEqApplyMs = now;
+        try {
+            if (vortexEqualizer == null) {
+                vortexEqualizer = new Equalizer(0, 0);
+            }
+            vortexEqualizer.setEnabled(true);
+            short numBands = vortexEqualizer.getNumberOfBands();
+            if (numBands > 0) {
+                int clamped = Math.max(-1000, Math.min(1000, levelMb));
+                short[] range = vortexEqualizer.getBandLevelRange();
+                short minLvl = range != null && range.length >= 2 ? range[0] : (short) -1500;
+                short maxLvl = range != null && range.length >= 2 ? range[1] : (short) 1500;
+                short targetBand = (short) Math.min(numBands - 1, Math.round(bandIdx * (numBands - 1) / 4.0f));
+                short targetLvl = (short) Math.max(minLvl, Math.min(maxLvl, clamped));
+                vortexEqualizer.setBandLevel(targetBand, targetLvl);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    static void setEqBassStrengthLive(Context ctx, int strength) {
+        if (ctx == null) return;
+        long now = SystemClock.uptimeMillis();
+        if (now - lastLiveEqApplyMs < 60L) return;
+        lastLiveEqApplyMs = now;
+        try {
+            if (vortexBassBoost == null) {
+                vortexBassBoost = new BassBoost(0, 0);
+            }
+            short s = (short) Math.max(0, Math.min(1000, strength));
+            vortexBassBoost.setEnabled(s > 0);
+            if (s > 0) vortexBassBoost.setStrength(s);
+        } catch (Throwable ignored) {}
+    }
+
     static void setEqBandLevel(Context ctx, int bandIdx, int levelMb) {
         if (ctx == null || bandIdx < 0 || bandIdx >= 5) return;
         int clamped = Math.max(-1000, Math.min(1000, levelMb));

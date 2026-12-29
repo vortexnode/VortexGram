@@ -36,7 +36,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -80,13 +79,10 @@ public final class VortexGramPlayerView extends FrameLayout {
     private int savedStatusBarColor = Color.TRANSPARENT;
     private int savedNavBarColor = Color.TRANSPARENT;
 
-    // Root & dynamic 3-stop gradient
+    // Root & live animated ambient mesh background
+    private final LiveAmbientBackgroundView liveAmbientBg;
     private final LinearLayout contentCol;
-    private int currentTopColor = DEFAULT_TOP_COLOR;
-    private int currentMidColor = DEFAULT_MID_COLOR;
-    private int currentBotColor = DEFAULT_BOT_COLOR;
     private int currentAccentColor = DEFAULT_ACCENT_COLOR;
-    private ValueAnimator bgAnimator;
 
     // Top bar (source + quality badge)
     private final TextView headerSourceTv;
@@ -118,7 +114,7 @@ public final class VortexGramPlayerView extends FrameLayout {
     private final TextView titleTv;
     private final TextView artistTv;
     private final ImageView profileBtn;
-    private final VortexWaveSeekBar seekBar;
+    private final OneUi9CometSeekBar seekBar;
     private final LinearLayout timeRow;
     private final TextView curTimeTv;
     private final TextView durTimeTv;
@@ -383,7 +379,13 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         setClickable(true);
         setFocusable(true);
-        applyAmbientGradient(currentTopColor, currentMidColor, currentBotColor);
+        setBackgroundColor(DEFAULT_BOT_COLOR);
+
+        liveAmbientBg = new LiveAmbientBackgroundView(ctx);
+        addView(liveAmbientBg, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
 
         contentCol = new LinearLayout(ctx);
         contentCol.setOrientation(LinearLayout.VERTICAL);
@@ -690,10 +692,10 @@ public final class VortexGramPlayerView extends FrameLayout {
         infoRow.addView(profileBtn, profLp);
 
         // ---------------------------------------------------------------------
-        // 4. Hybrid SeekBar (M3 Expressive Wave + Apple Music / One UI 9 Capsule)
+        // 4. One UI 9 Comet SeekBar (Glowing Expanding Comet Wedge + Glass Thumb)
         // ---------------------------------------------------------------------
-        seekBar = new VortexWaveSeekBar(ctx);
-        seekBar.setOnSeekListener(new VortexWaveSeekBar.OnSeekListener() {
+        seekBar = new OneUi9CometSeekBar(ctx);
+        seekBar.setOnSeekListener(new OneUi9CometSeekBar.OnSeekListener() {
             @Override
             public void onSeekStart(float fraction) {
                 isDraggingSeek = true;
@@ -706,9 +708,7 @@ public final class VortexGramPlayerView extends FrameLayout {
             public void onSeekChange(float fraction) {
                 if (lastTrackDurSec > 0) {
                     long targetMs = (long) (fraction * lastTrackDurSec * 1000L);
-                    String ts = formatTrackTime(targetMs);
-                    curTimeTv.setText(ts);
-                    seekBar.setPreviewTimeText(ts);
+                    curTimeTv.setText(formatTrackTime(targetMs));
                 }
             }
 
@@ -726,8 +726,8 @@ public final class VortexGramPlayerView extends FrameLayout {
             }
         });
         LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        sbLp.topMargin = -dp(12);
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        sbLp.topMargin = dp(4);
         contentCol.addView(seekBar, sbLp);
 
         timeRow = new LinearLayout(ctx);
@@ -926,10 +926,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         attached = false;
         VortexGramAudioPlayer.mainHandler.removeCallbacks(uiTicker);
         seekBar.setPlaying(false);
-        if (bgAnimator != null) {
-            bgAnimator.cancel();
-            bgAnimator = null;
-        }
+        liveAmbientBg.setPlaying(false);
         VortexGramAudioPlayer.setVortexTimerListener(null);
         restoreSystemBars();
         VortexGramLogManager.i(ctx, "[VortexPlayer] detached");
@@ -1237,11 +1234,11 @@ public final class VortexGramPlayerView extends FrameLayout {
                 }
                 coverPlaceholder.setVisibility(View.GONE);
 
-                int[] palette = extractAmbientPalette(coverBmp);
-                currentAccentColor = palette[3];
+                int[] palette = extractLiveMeshPalette(coverBmp);
+                currentAccentColor = palette[4];
                 coverGlowView.setGlowColor(currentAccentColor);
                 seekBar.setAccentColor(currentAccentColor);
-                animateAmbientGradient(palette[0], palette[1], palette[2]);
+                liveAmbientBg.setPalette(palette[0], palette[1], palette[2], palette[3]);
                 styleQualityBadge();
                 updateSleepDockButton();
                 updateEqDockVisual();
@@ -1254,20 +1251,21 @@ public final class VortexGramPlayerView extends FrameLayout {
                         + "' artist='" + meta.cleanArtist + "' dur=" + meta.durationSec
                         + "s quality='" + meta.formatQualityBadge() + "' cover="
                         + coverBmp.getWidth() + "x" + coverBmp.getHeight()
-                        + " ambient=#" + Integer.toHexString(palette[0])
-                        + " accent=#" + Integer.toHexString(palette[3]));
+                        + " mesh=#" + Integer.toHexString(palette[1])
+                        + " accent=#" + Integer.toHexString(palette[4]));
                 } else {
                     VortexGramLogManager.i(ctx, "[VortexPlayer] cover_loaded "
                         + coverBmp.getWidth() + "x" + coverBmp.getHeight()
-                        + " ambient=#" + Integer.toHexString(palette[0])
-                        + " accent=#" + Integer.toHexString(palette[3]));
+                        + " mesh=#" + Integer.toHexString(palette[1])
+                        + " accent=#" + Integer.toHexString(palette[4]));
                 }
             } else {
                 coverImage.setVisibility(View.GONE);
                 coverPlaceholder.setVisibility(View.VISIBLE);
                 currentAccentColor = DEFAULT_ACCENT_COLOR;
                 coverGlowView.setGlowColor(currentAccentColor);
-                animateAmbientGradient(DEFAULT_TOP_COLOR, DEFAULT_MID_COLOR, DEFAULT_BOT_COLOR);
+                seekBar.setAccentColor(currentAccentColor);
+                liveAmbientBg.setPalette(DEFAULT_BOT_COLOR, DEFAULT_TOP_COLOR, DEFAULT_MID_COLOR, DEFAULT_ACCENT_COLOR);
                 if (trackChanged) {
                     VortexGramLogManager.i(ctx, "[VortexPlayer] track_changed title='" + meta.cleanTitle
                         + "' artist='" + meta.cleanArtist + "' dur=" + meta.durationSec
@@ -1283,6 +1281,7 @@ public final class VortexGramPlayerView extends FrameLayout {
             coverScaleInitialized = true;
             playPauseIcon.setImageDrawable(paused ? createPlayIcon(0xFF0E1117) : createPauseIcon(0xFF0E1117));
             seekBar.setPlaying(!paused);
+            liveAmbientBg.setPlaying(!paused);
             float targetScale = paused ? 0.90f : 1.0f;
             float glowAlpha = paused ? 0.25f : 0.65f;
             coverCard.animate()
@@ -1675,7 +1674,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         final VortexGramAudioPlayer.SheetPalette pal = currentDarkPalette();
         LinearLayout root = VortexGramAudioPlayer.createSheetRoot(ctx, pal, 20, 18);
 
-        // Header: Title + smooth One UI style Toggle Switch
+        // Header: Title + smooth One UI Toggle Switch
         LinearLayout hdr = new LinearLayout(ctx);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
@@ -1687,7 +1686,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         TextView title = new TextView(ctx);
         title.setText(VortexGramLocales.t(ctx, "audio_player_eq"));
         title.setTextColor(pal.text);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19.5f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         hdr.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -1696,42 +1695,37 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         final Dialog dlg = VortexGramAudioPlayer.createBottomSheetDialog(ctx, root, false, true);
 
-        // Horizontal scrollable preset chips (6 built-in + Custom)
+        // Pure Samsung One UI 5-band vertical sliders card (26dp rounded corners)
+        final OneUiEqBandsView eqBands = new OneUiEqBandsView(ctx, pal.accent);
+        LinearLayout.LayoutParams eqLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(228));
+        eqLp.bottomMargin = dp(14);
+        root.addView(eqBands, eqLp);
+
+        // Pure Samsung One UI 2-column preset grid (4 rows: 6 presets + Custom)
         final String[] presetKeys = new String[] {
-            "audio_player_eq_preset_flat", "audio_player_eq_preset_bass", "audio_player_eq_preset_vocal",
-            "audio_player_eq_preset_rock", "audio_player_eq_preset_elec", "audio_player_eq_preset_night",
+            "audio_player_eq_preset_flat", "audio_player_eq_preset_bass",
+            "audio_player_eq_preset_vocal", "audio_player_eq_preset_rock",
+            "audio_player_eq_preset_elec", "audio_player_eq_preset_night",
             "audio_player_eq_preset_custom"
         };
-        final TextView[] presetChips = new TextView[7];
+        final TextView[] presetBtns = new TextView[7];
 
-        HorizontalScrollView presetScroll = new HorizontalScrollView(ctx);
-        presetScroll.setHorizontalScrollBarEnabled(false);
-        presetScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        LinearLayout presetRow = new LinearLayout(ctx);
-        presetRow.setOrientation(LinearLayout.HORIZONTAL);
-        presetRow.setGravity(Gravity.CENTER_VERTICAL);
-        presetScroll.addView(presetRow, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams psLp = new LinearLayout.LayoutParams(
+        LinearLayout presetGrid = new LinearLayout(ctx);
+        presetGrid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams pgLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        psLp.bottomMargin = dp(14);
-        root.addView(presetScroll, psLp);
+        pgLp.bottomMargin = dp(14);
+        root.addView(presetGrid, pgLp);
 
-        // Interactive 5-band frequency response curve (Spotify / One UI SoundAssistant style)
-        final VortexEqGraphView eqGraph = new VortexEqGraphView(ctx, pal.accent);
-        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(212));
-        gLp.bottomMargin = dp(16);
-        root.addView(eqGraph, gLp);
-
-        // Bass Boost custom glass capsule slider
+        // Bass Boost card with matching One UI horizontal ring slider
         LinearLayout bassBox = new LinearLayout(ctx);
         bassBox.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bbBg = new GradientDrawable();
         bbBg.setColor(pal.surface);
-        bbBg.setCornerRadius(dp(16));
+        bbBg.setCornerRadius(dp(20));
         bassBox.setBackground(bbBg);
-        bassBox.setPadding(dp(14), dp(10), dp(14), dp(8));
+        bassBox.setPadding(dp(16), dp(12), dp(16), dp(10));
         LinearLayout.LayoutParams bassBoxLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bassBoxLp.bottomMargin = dp(12);
@@ -1756,9 +1750,9 @@ public final class VortexGramPlayerView extends FrameLayout {
         bassValTv.setTypeface(Typeface.DEFAULT_BOLD);
         bassHdr.addView(bassValTv);
 
-        final VortexCapsuleSlider bassSlider = new VortexCapsuleSlider(ctx, pal.accent);
+        final OneUiHorizontalSlider bassSlider = new OneUiHorizontalSlider(ctx, pal.accent);
         LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(34));
         bsLp.topMargin = dp(2);
         bassBox.addView(bassSlider, bsLp);
 
@@ -1769,15 +1763,15 @@ public final class VortexGramPlayerView extends FrameLayout {
 
             for (int i = 0; i < 7; i++) {
                 boolean sel = enabled && ((i < 6 && curPreset == i) || (i == 6 && curPreset < 0));
-                presetChips[i].setTextColor(sel ? pal.accentText : (enabled ? pal.text : pal.sub));
-                presetChips[i].setBackground(VortexGramAudioPlayer.createRippleDrawable(
-                    ctx, sel ? pal.accent : pal.surface, pal.ripple, 18));
+                presetBtns[i].setTextColor(sel ? pal.accentText : (enabled ? pal.text : pal.sub));
+                presetBtns[i].setBackground(VortexGramAudioPlayer.createRippleDrawable(
+                    ctx, sel ? pal.accent : pal.surface, pal.ripple, 21));
             }
             int[] bands = new int[5];
             for (int i = 0; i < 5; i++) {
                 bands[i] = VortexGramAudioPlayer.getEqBandLevel(ctx, i);
             }
-            eqGraph.setState(bands, enabled);
+            eqBands.setState(bands, enabled);
 
             int bass = VortexGramAudioPlayer.getEqBassStrength(ctx);
             bassSlider.setState(bass / 1000f, enabled);
@@ -1791,45 +1785,58 @@ public final class VortexGramPlayerView extends FrameLayout {
             refreshUi.run();
         });
 
-        for (int i = 0; i < 7; i++) {
-            final int idx = i;
-            TextView chip = new TextView(ctx);
-            chip.setText(VortexGramLocales.t(ctx, presetKeys[i]));
-            chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setGravity(Gravity.CENTER);
-            chip.setSingleLine(true);
-            chip.setPadding(dp(14), dp(7), dp(14), dp(7));
-            chip.setOnClickListener(v -> {
-                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                if (idx < 6) {
-                    VortexGramAudioPlayer.applyEqPreset(ctx, idx);
+        for (int row = 0; row < 4; row++) {
+            LinearLayout rowLayout = new LinearLayout(ctx);
+            rowLayout.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (row > 0) rLp.topMargin = dp(9);
+            presetGrid.addView(rowLayout, rLp);
+
+            for (int col = 0; col < 2; col++) {
+                final int idx = row * 2 + col;
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+                if (col == 1) cLp.leftMargin = dp(10);
+                if (idx < 7) {
+                    TextView btn = new TextView(ctx);
+                    btn.setText(VortexGramLocales.t(ctx, presetKeys[idx]));
+                    btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                    btn.setTypeface(Typeface.DEFAULT_BOLD);
+                    btn.setGravity(Gravity.CENTER);
+                    btn.setSingleLine(true);
+                    btn.setEllipsize(TextUtils.TruncateAt.END);
+                    btn.setPadding(dp(10), 0, dp(10), 0);
+                    btn.setOnClickListener(v -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        if (idx < 6) {
+                            VortexGramAudioPlayer.applyEqPreset(ctx, idx);
+                        } else {
+                            VortexGramAudioPlayer.setEqEnabled(ctx, true);
+                        }
+                        refreshUi.run();
+                    });
+                    presetBtns[idx] = btn;
+                    rowLayout.addView(btn, cLp);
                 } else {
-                    VortexGramAudioPlayer.setEqEnabled(ctx, true);
+                    rowLayout.addView(new View(ctx), cLp);
                 }
-                refreshUi.run();
-            });
-            presetChips[i] = chip;
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
-            if (i > 0) cLp.leftMargin = dp(8);
-            presetRow.addView(chip, cLp);
+            }
         }
 
-        eqGraph.setOnBandChangeListener(new VortexEqGraphView.OnBandChangeListener() {
+        eqBands.setOnBandChangeListener(new OneUiEqBandsView.OnBandChangeListener() {
             @Override
             public void onBandChanged(int bandIdx, int levelMb, boolean isFinal) {
-                VortexGramAudioPlayer.setEqBandLevel(ctx, bandIdx, levelMb);
                 if (isFinal) {
+                    VortexGramAudioPlayer.setEqBandLevel(ctx, bandIdx, levelMb);
                     refreshUi.run();
                 } else {
-                    // Keep switch and Custom chip visually active while dragging
+                    VortexGramAudioPlayer.setEqBandLevelLive(ctx, bandIdx, levelMb);
                     eqSwitch.setChecked(true, true);
                     for (int i = 0; i < 7; i++) {
                         boolean sel = (i == 6);
-                        presetChips[i].setTextColor(sel ? pal.accentText : pal.text);
-                        presetChips[i].setBackground(VortexGramAudioPlayer.createRippleDrawable(
-                            ctx, sel ? pal.accent : pal.surface, pal.ripple, 18));
+                        presetBtns[i].setTextColor(sel ? pal.accentText : pal.text);
+                        presetBtns[i].setBackground(VortexGramAudioPlayer.createRippleDrawable(
+                            ctx, sel ? pal.accent : pal.surface, pal.ripple, 21));
                     }
                     updateEqDockVisual();
                 }
@@ -1842,6 +1849,8 @@ public final class VortexGramPlayerView extends FrameLayout {
             if (isFinal) {
                 VortexGramAudioPlayer.setEqBassStrength(ctx, strength);
                 refreshUi.run();
+            } else {
+                VortexGramAudioPlayer.setEqBassStrengthLive(ctx, strength);
             }
         });
 
@@ -2262,94 +2271,95 @@ public final class VortexGramPlayerView extends FrameLayout {
     }
 
     // -------------------------------------------------------------------------
-    // Dynamic 3-Stop Ambient Gradient, Radial Cover Glow & Palette Extraction
+    // Live Animated Mesh Ambient Background & 4-Zone Palette Extraction
     // -------------------------------------------------------------------------
 
-    private void applyAmbientGradient(int topColor, int midColor, int botColor) {
-        GradientDrawable grad = new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] { topColor, midColor, botColor }
-        );
-        setBackground(grad);
-    }
-
-    private void animateAmbientGradient(int targetTop, int targetMid, int targetBot) {
-        if (targetTop == currentTopColor && targetMid == currentMidColor && targetBot == currentBotColor) return;
-        if (bgAnimator != null) {
-            bgAnimator.cancel();
-        }
-        final int startTop = currentTopColor;
-        final int startMid = currentMidColor;
-        final int startBot = currentBotColor;
-        final ArgbEvaluator eval = new ArgbEvaluator();
-        bgAnimator = ValueAnimator.ofFloat(0f, 1f);
-        bgAnimator.setDuration(480L);
-        bgAnimator.addUpdateListener(anim -> {
-            float f = (float) anim.getAnimatedValue();
-            currentTopColor = (int) eval.evaluate(f, startTop, targetTop);
-            currentMidColor = (int) eval.evaluate(f, startMid, targetMid);
-            currentBotColor = (int) eval.evaluate(f, startBot, targetBot);
-            applyAmbientGradient(currentTopColor, currentMidColor, currentBotColor);
-        });
-        bgAnimator.start();
-    }
-
-    private static int[] extractAmbientPalette(Bitmap bmp) {
+    private static int[] extractLiveMeshPalette(Bitmap bmp) {
         try {
             int w = bmp.getWidth();
             int h = bmp.getHeight();
             if (w <= 0 || h <= 0) {
-                return new int[] { DEFAULT_TOP_COLOR, DEFAULT_MID_COLOR, DEFAULT_BOT_COLOR, DEFAULT_ACCENT_COLOR };
+                return new int[] { DEFAULT_BOT_COLOR, DEFAULT_TOP_COLOR, DEFAULT_MID_COLOR, DEFAULT_ACCENT_COLOR, DEFAULT_ACCENT_COLOR };
             }
-            int stepX = Math.max(1, w / 16);
-            int stepY = Math.max(1, h / 16);
-            long rSum = 0, gSum = 0, bSum = 0, count = 0;
-            long vrSum = 0, vgSum = 0, vbSum = 0, vCount = 0;
-            float[] hsv = new float[3];
+            int z1 = sampleZoneColor(bmp, 0, 0, w / 2, h / 2, DEFAULT_TOP_COLOR);
+            int z2 = sampleZoneColor(bmp, w / 2, 0, w, h / 2, DEFAULT_MID_COLOR);
+            int z3 = sampleZoneColor(bmp, w / 6, h / 2, (w * 5) / 6, h, DEFAULT_TOP_COLOR);
 
-            for (int y = stepY; y < h - stepY; y += stepY) {
-                for (int x = stepX; x < w - stepX; x += stepX) {
-                    int px = bmp.getPixel(x, y);
-                    if (Color.alpha(px) < 128) continue;
-                    int r = Color.red(px);
-                    int g = Color.green(px);
-                    int b = Color.blue(px);
-                    rSum += r; gSum += g; bSum += b; count++;
-                    Color.RGBToHSV(r, g, b, hsv);
-                    if (hsv[1] > 0.20f && hsv[2] > 0.16f && hsv[2] < 0.94f) {
-                        int weight = hsv[1] > 0.45f ? 3 : 1;
-                        vrSum += (long) r * weight;
-                        vgSum += (long) g * weight;
-                        vbSum += (long) b * weight;
-                        vCount += weight;
-                    }
-                }
-            }
-            if (count == 0) {
-                return new int[] { DEFAULT_TOP_COLOR, DEFAULT_MID_COLOR, DEFAULT_BOT_COLOR, DEFAULT_ACCENT_COLOR };
-            }
-            int baseR = (int) (vCount > 4 ? (vrSum / vCount) : (rSum / count));
-            int baseG = (int) (vCount > 4 ? (vgSum / vCount) : (gSum / count));
-            int baseB = (int) (vCount > 4 ? (vbSum / vCount) : (bSum / count));
+            float[] h1 = new float[3];
+            float[] h2 = new float[3];
+            float[] h3 = new float[3];
+            Color.colorToHSV(z1, h1);
+            Color.colorToHSV(z2, h2);
+            Color.colorToHSV(z3, h3);
 
-            Color.RGBToHSV(baseR, baseG, baseB, hsv);
-            float hHue = hsv[0];
-            float sBase = hsv[1];
+            // Pick the richest zone as primary hue anchor
+            float[] best = h1;
+            if (h2[1] * h2[2] > best[1] * best[2]) best = h2;
+            if (h3[1] * h3[2] > best[1] * best[2]) best = h3;
 
-            float topS = sBase > 0.08f ? Math.min(0.68f, Math.max(0.30f, sBase * 1.15f)) : 0.14f;
-            int topColor = Color.HSVToColor(new float[] { hHue, topS, 0.44f });
-            int midColor = Color.HSVToColor(new float[] { hHue, Math.min(0.55f, topS * 0.90f), 0.21f });
-            int botColor = blendColors(DEFAULT_BOT_COLOR, topColor, 0.16f);
+            float baseHue = best[0];
+            float baseSat = best[1] > 0.08f ? Math.min(0.45f, Math.max(0.18f, best[1] * 0.85f)) : 0.12f;
+            int baseDark = Color.HSVToColor(new float[] { baseHue, baseSat, 0.11f });
 
-            float accS = sBase > 0.10f ? Math.min(0.75f, Math.max(0.45f, sBase * 1.25f)) : 0.55f;
-            int accentColor = sBase > 0.10f
-                ? Color.HSVToColor(new float[] { hHue, accS, 0.90f })
+            // Tune 3 atmospheric mesh blobs so each is lush and visibly distinct on dark OLED
+            int blob1 = tuneMeshBlobColor(h1, baseHue, 0f, 0.62f, 0.72f);
+            float diff12 = Math.abs(h2[0] - h1[0]);
+            if (diff12 > 180f) diff12 = 360f - diff12;
+            int blob2 = tuneMeshBlobColor(h2, baseHue, diff12 < 18f ? 26f : 0f, 0.56f, 0.64f);
+            float diff13 = Math.abs(h3[0] - h1[0]);
+            if (diff13 > 180f) diff13 = 360f - diff13;
+            int blob3 = tuneMeshBlobColor(h3, baseHue, diff13 < 18f ? -24f : 0f, 0.52f, 0.56f);
+
+            float accSat = best[1] > 0.10f ? Math.min(0.78f, Math.max(0.48f, best[1] * 1.25f)) : 0.58f;
+            int accentColor = best[1] > 0.10f
+                ? Color.HSVToColor(new float[] { baseHue, accSat, 0.92f })
                 : DEFAULT_ACCENT_COLOR;
 
-            return new int[] { topColor, midColor, botColor, accentColor };
+            return new int[] { baseDark, blob1, blob2, blob3, accentColor };
         } catch (Throwable ignored) {
-            return new int[] { DEFAULT_TOP_COLOR, DEFAULT_MID_COLOR, DEFAULT_BOT_COLOR, DEFAULT_ACCENT_COLOR };
+            return new int[] { DEFAULT_BOT_COLOR, DEFAULT_TOP_COLOR, DEFAULT_MID_COLOR, DEFAULT_ACCENT_COLOR, DEFAULT_ACCENT_COLOR };
         }
+    }
+
+    private static int sampleZoneColor(Bitmap bmp, int x0, int y0, int x1, int y1, int fallback) {
+        int zw = Math.max(1, x1 - x0);
+        int zh = Math.max(1, y1 - y0);
+        int stepX = Math.max(1, zw / 8);
+        int stepY = Math.max(1, zh / 8);
+        long rSum = 0, gSum = 0, bSum = 0, count = 0;
+        long vrSum = 0, vgSum = 0, vbSum = 0, vCount = 0;
+        float[] hsv = new float[3];
+        for (int y = y0 + stepY / 2; y < y1; y += stepY) {
+            for (int x = x0 + stepX / 2; x < x1; x += stepX) {
+                int px = bmp.getPixel(x, y);
+                if (Color.alpha(px) < 128) continue;
+                int r = Color.red(px);
+                int g = Color.green(px);
+                int b = Color.blue(px);
+                rSum += r; gSum += g; bSum += b; count++;
+                Color.RGBToHSV(r, g, b, hsv);
+                if (hsv[1] > 0.18f && hsv[2] > 0.14f && hsv[2] < 0.95f) {
+                    int w = hsv[1] > 0.42f ? 3 : 1;
+                    vrSum += (long) r * w;
+                    vgSum += (long) g * w;
+                    vbSum += (long) b * w;
+                    vCount += w;
+                }
+            }
+        }
+        if (count == 0) return fallback;
+        int r = (int) (vCount > 2 ? (vrSum / vCount) : (rSum / count));
+        int g = (int) (vCount > 2 ? (vgSum / vCount) : (gSum / count));
+        int b = (int) (vCount > 2 ? (vbSum / vCount) : (bSum / count));
+        return Color.rgb(r, g, b);
+    }
+
+    private static int tuneMeshBlobColor(float[] hsv, float fallbackHue, float hueShift, float targetSat, float targetVal) {
+        float hue = hsv[1] > 0.07f ? hsv[0] : fallbackHue;
+        hue = (hue + hueShift + 360f) % 360f;
+        float sat = hsv[1] > 0.07f ? Math.min(0.80f, Math.max(0.36f, Math.max(hsv[1] * 1.15f, targetSat))) : 0.22f;
+        float val = Math.min(0.82f, Math.max(0.42f, targetVal));
+        return Color.HSVToColor(new float[] { hue, sat, val });
     }
 
     private static int blendColors(int c1, int c2, float ratio) {
@@ -2358,6 +2368,180 @@ public final class VortexGramPlayerView extends FrameLayout {
         int g = (int) (Color.green(c1) * inv + Color.green(c2) * ratio);
         int b = (int) (Color.blue(c1) * inv + Color.blue(c2) * ratio);
         return Color.rgb(r, g, b);
+    }
+
+    private static final class LiveAmbientBackgroundView extends View {
+        private final Paint[] blobPaints = new Paint[] {
+            new Paint(Paint.ANTI_ALIAS_FLAG),
+            new Paint(Paint.ANTI_ALIAS_FLAG),
+            new Paint(Paint.ANTI_ALIAS_FLAG)
+        };
+        private final Paint bottomScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private int curBase = DEFAULT_BOT_COLOR;
+        private int curBlob0 = DEFAULT_TOP_COLOR;
+        private int curBlob1 = DEFAULT_MID_COLOR;
+        private int curBlob2 = DEFAULT_ACCENT_COLOR;
+
+        private boolean playing = false;
+        private float playIntensity = 0.62f;
+        private float phase = 0f;
+        private long lastFrameMs = 0L;
+        private ValueAnimator colorAnim;
+
+        private final Runnable frameTicker = new Runnable() {
+            @Override
+            public void run() {
+                long now = SystemClock.uptimeMillis();
+                float dt = lastFrameMs > 0L ? Math.min(0.10f, (now - lastFrameMs) / 1000f) : 0.033f;
+                lastFrameMs = now;
+
+                float targetIntensity = playing ? 1.0f : 0.56f;
+                float diff = targetIntensity - playIntensity;
+                if (Math.abs(diff) > 0.008f) {
+                    playIntensity += diff * Math.min(1f, dt * 4.5f);
+                } else {
+                    playIntensity = targetIntensity;
+                }
+
+                if (playing) {
+                    phase += dt * 0.62f;
+                    if (phase > 6283f) phase -= 6283f;
+                }
+
+                invalidate();
+                if (playing || Math.abs(targetIntensity - playIntensity) > 0.008f) {
+                    postDelayed(this, 33L);
+                } else {
+                    lastFrameMs = 0L;
+                }
+            }
+        };
+
+        LiveAmbientBackgroundView(Context ctx) {
+            super(ctx);
+            rebuildBlobShaders();
+        }
+
+        void setPalette(int base, int b0, int b1, int b2) {
+            if (base == curBase && b0 == curBlob0 && b1 == curBlob1 && b2 == curBlob2) return;
+            if (colorAnim != null) colorAnim.cancel();
+            final int sBase = curBase;
+            final int s0 = curBlob0;
+            final int s1 = curBlob1;
+            final int s2 = curBlob2;
+            final ArgbEvaluator eval = new ArgbEvaluator();
+            colorAnim = ValueAnimator.ofFloat(0f, 1f);
+            colorAnim.setDuration(620L);
+            colorAnim.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                curBase = (int) eval.evaluate(f, sBase, base);
+                curBlob0 = (int) eval.evaluate(f, s0, b0);
+                curBlob1 = (int) eval.evaluate(f, s1, b1);
+                curBlob2 = (int) eval.evaluate(f, s2, b2);
+                rebuildBlobShaders();
+                invalidate();
+            });
+            colorAnim.start();
+        }
+
+        void setPlaying(boolean isPlaying) {
+            if (this.playing == isPlaying) return;
+            this.playing = isPlaying;
+            removeCallbacks(frameTicker);
+            lastFrameMs = SystemClock.uptimeMillis();
+            post(frameTicker);
+        }
+
+        private void rebuildBlobShaders() {
+            int[] cols = new int[] { curBlob0, curBlob1, curBlob2 };
+            int[] centerAlphas = new int[] { 172, 150, 126 };
+            int[] midAlphas = new int[] { 78, 64, 52 };
+            for (int i = 0; i < 3; i++) {
+                blobPaints[i].setShader(new RadialGradient(
+                    0f, 0f, 1f,
+                    new int[] {
+                        VortexGramAudioPlayer.withAlpha(cols[i], centerAlphas[i]),
+                        VortexGramAudioPlayer.withAlpha(cols[i], midAlphas[i]),
+                        Color.TRANSPARENT
+                    },
+                    new float[] { 0.0f, 0.50f, 1.0f },
+                    Shader.TileMode.CLAMP
+                ));
+            }
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            if (h > 0) {
+                bottomScrimPaint.setShader(new LinearGradient(
+                    0f, h * 0.48f, 0f, h,
+                    new int[] { 0x00000000, 0x7A080A10, 0xD406080D },
+                    new float[] { 0.0f, 0.58f, 1.0f },
+                    Shader.TileMode.CLAMP
+                ));
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            playing = false;
+            removeCallbacks(frameTicker);
+            if (colorAnim != null) {
+                colorAnim.cancel();
+                colorAnim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+
+            canvas.drawColor(curBase);
+
+            int masterAlpha = Math.max(85, Math.min(255, (int) (255f * playIntensity)));
+            float t = phase;
+
+            // Blob 0: top-left lush drifting orb
+            float cx0 = w * (0.24f + 0.19f * (float) Math.sin(t * 0.72f));
+            float cy0 = h * (0.20f + 0.11f * (float) Math.cos(t * 0.54f));
+            float r0 = w * (0.86f + 0.11f * (float) Math.sin(t * 0.91f));
+            blobPaints[0].setAlpha(masterAlpha);
+            canvas.save();
+            canvas.translate(cx0, cy0);
+            canvas.scale(r0, r0);
+            canvas.drawCircle(0f, 0f, 1f, blobPaints[0]);
+            canvas.restore();
+
+            // Blob 1: right-mid counter-orbiting orb
+            float cx1 = w * (0.78f + 0.17f * (float) Math.cos(t * 0.61f + 1.3f));
+            float cy1 = h * (0.38f + 0.13f * (float) Math.sin(t * 0.49f + 0.7f));
+            float r1 = w * (0.80f + 0.12f * (float) Math.cos(t * 0.83f + 1.0f));
+            blobPaints[1].setAlpha(masterAlpha);
+            canvas.save();
+            canvas.translate(cx1, cy1);
+            canvas.scale(r1, r1);
+            canvas.drawCircle(0f, 0f, 1f, blobPaints[1]);
+            canvas.restore();
+
+            // Blob 2: lower-center breathing accent orb
+            float cx2 = w * (0.46f + 0.20f * (float) Math.sin(t * 0.53f + 2.5f));
+            float cy2 = h * (0.62f + 0.10f * (float) Math.cos(t * 0.67f + 2.0f));
+            float r2 = w * (0.74f + 0.10f * (float) Math.sin(t * 0.77f + 1.9f));
+            blobPaints[2].setAlpha(masterAlpha);
+            canvas.save();
+            canvas.translate(cx2, cy2);
+            canvas.scale(r2, r2);
+            canvas.drawCircle(0f, 0f, 1f, blobPaints[2]);
+            canvas.restore();
+
+            // Soft bottom scrim for crisp controls readability
+            canvas.drawRect(0f, h * 0.48f, w, h, bottomScrimPaint);
+        }
     }
 
     private static final class AmbientGlowView extends View {
@@ -2399,10 +2583,10 @@ public final class VortexGramPlayerView extends FrameLayout {
     }
 
     // -------------------------------------------------------------------------
-    // Hybrid SeekBar (Variant 3: M3 Expressive Wave + Apple Music / One UI 9 Capsule)
+    // Samsung One UI 9 Comet SeekBar (Expanding Glowing Wedge + Glass Thumb)
     // -------------------------------------------------------------------------
 
-    private static final class VortexWaveSeekBar extends View {
+    private static final class OneUi9CometSeekBar extends View {
 
         interface OnSeekListener {
             void onSeekStart(float fraction);
@@ -2410,84 +2594,69 @@ public final class VortexGramPlayerView extends FrameLayout {
             void onSeekEnd(float fraction);
         }
 
-        private final Paint trackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint playedFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint barThumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint tipGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bubbleBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bubbleStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bubbleTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path wavePath = new Path();
-        private final RectF rect = new RectF();
+        private final Paint unplayedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cometOuterGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cometInnerGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cometFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private final Path cometPath = new Path();
+        private final Path glowPath = new Path();
+        private final RectF trackRect = new RectF();
         private final float density;
 
         private float progress = 0f;
         private boolean playing = false;
         private boolean dragging = false;
-        private float dragExpand = 0f;      // 0 = idle wave+vertical bar, 1 = expanded liquid capsule
-        private float waveAmpFactor = 0f;   // 0 = flat, 1 = lively wave
-        private float wavePhase = 0f;
+        private float dragExpand = 0f;
+        private float glowPhase = 0f;
         private long lastFrameMs = 0L;
-        private int accentColor = 0xFF4DA6FF;
-        private String previewTimeText = "";
+        private int accentColor = DEFAULT_ACCENT_COLOR;
         private ValueAnimator dragAnim;
         private OnSeekListener listener;
 
-        private final Runnable frameTicker = new Runnable() {
+        // Cached shader endpoints to avoid reallocating every frame when stationary
+        private float lastShaderLeft = -1f;
+        private float lastShaderRight = -1f;
+        private int lastShaderAccent = 0;
+
+        private final Runnable breathTicker = new Runnable() {
             @Override
             public void run() {
-                long now = SystemClock.uptimeMillis();
-                float dt = lastFrameMs > 0 ? Math.min(0.05f, (now - lastFrameMs) / 1000f) : 0.016f;
-                lastFrameMs = now;
-
-                float targetAmp = (playing && !dragging) ? 1f : 0f;
-                waveAmpFactor += (targetAmp - waveAmpFactor) * Math.min(1f, dt * 9f);
-                if (waveAmpFactor > 0.01f) {
-                    wavePhase += dt * 5.2f;
-                    if (wavePhase > 62.8318f) wavePhase -= 62.8318f;
-                    invalidate();
-                    postOnAnimation(this);
-                } else {
-                    waveAmpFactor = 0f;
+                if (!playing && !dragging) {
                     lastFrameMs = 0L;
-                    invalidate();
+                    return;
                 }
+                long now = SystemClock.uptimeMillis();
+                float dt = lastFrameMs > 0L ? Math.min(0.10f, (now - lastFrameMs) / 1000f) : 0.033f;
+                lastFrameMs = now;
+                glowPhase += dt * 2.1f;
+                if (glowPhase > 6283f) glowPhase -= 6283f;
+                invalidate();
+                postDelayed(this, 33L);
             }
         };
 
-        VortexWaveSeekBar(Context ctx) {
+        OneUi9CometSeekBar(Context ctx) {
             super(ctx);
             this.density = ctx.getResources().getDisplayMetrics().density;
 
-            trackBgPaint.setColor(0x36FFFFFF);
-            trackBgPaint.setStyle(Paint.Style.FILL);
+            unplayedPaint.setColor(0x38FFFFFF);
+            unplayedPaint.setStyle(Paint.Style.FILL);
 
-            playedFillPaint.setColor(0xFFFFFFFF);
-            playedFillPaint.setStyle(Paint.Style.FILL);
+            cometOuterGlowPaint.setStyle(Paint.Style.FILL);
+            cometInnerGlowPaint.setStyle(Paint.Style.FILL);
+            cometFillPaint.setStyle(Paint.Style.FILL);
 
-            wavePaint.setColor(0xFFFFFFFF);
-            wavePaint.setStyle(Paint.Style.STROKE);
-            wavePaint.setStrokeCap(Paint.Cap.ROUND);
-            wavePaint.setStrokeJoin(Paint.Join.ROUND);
+            thumbHaloPaint.setStyle(Paint.Style.FILL);
+            thumbFillPaint.setColor(0xF6FFFFFF);
+            thumbFillPaint.setStyle(Paint.Style.FILL);
 
-            barThumbPaint.setColor(0xFFFFFFFF);
-            barThumbPaint.setStyle(Paint.Style.FILL);
-
-            tipGlowPaint.setStyle(Paint.Style.FILL);
-            tipGlowPaint.setColor(0x55FFFFFF);
-
-            bubbleBgPaint.setColor(0xE0141720);
-            bubbleBgPaint.setStyle(Paint.Style.FILL);
-
-            bubbleStrokePaint.setColor(0x38FFFFFF);
-            bubbleStrokePaint.setStyle(Paint.Style.STROKE);
-            bubbleStrokePaint.setStrokeWidth(1.0f * density);
-
-            bubbleTextPaint.setColor(0xFFFFFFFF);
-            bubbleTextPaint.setTextSize(11.5f * density);
-            bubbleTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-            bubbleTextPaint.setTextAlign(Paint.Align.CENTER);
+            thumbRimPaint.setColor(0xFFFFFFFF);
+            thumbRimPaint.setStyle(Paint.Style.STROKE);
+            thumbRimPaint.setStrokeWidth(1.25f * density);
         }
 
         void setOnSeekListener(OnSeekListener l) {
@@ -2495,42 +2664,36 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
 
         void setAccentColor(int color) {
-            this.accentColor = color;
+            if (accentColor == color) return;
+            accentColor = color;
+            lastShaderAccent = 0;
             invalidate();
         }
 
-        void setPreviewTimeText(String ts) {
-            this.previewTimeText = ts != null ? ts : "";
+        void setProgress(float fraction) {
+            float clamped = Math.max(0f, Math.min(1f, fraction));
+            if (Math.abs(clamped - progress) < 0.0005f) return;
+            progress = clamped;
             invalidate();
         }
 
         void setPlaying(boolean isPlaying) {
             if (this.playing == isPlaying) return;
             this.playing = isPlaying;
-            removeCallbacks(frameTicker);
-            if (isPlaying || waveAmpFactor > 0.01f) {
+            removeCallbacks(breathTicker);
+            if (playing || dragging) {
                 lastFrameMs = SystemClock.uptimeMillis();
-                postOnAnimation(frameTicker);
+                post(breathTicker);
             }
+            invalidate();
         }
 
-        void setProgress(float fraction) {
-            float clamped = Math.max(0f, Math.min(1f, fraction));
-            if (Math.abs(clamped - progress) > 0.0005f) {
-                progress = clamped;
-                invalidate();
-            }
-        }
-
-        private void animateDragExpand(boolean expanded) {
+        private void animateDrag(boolean active) {
             if (dragAnim != null) dragAnim.cancel();
-            dragAnim = ValueAnimator.ofFloat(dragExpand, expanded ? 1f : 0f);
-            dragAnim.setDuration(expanded ? 170L : 200L);
-            if (expanded) {
-                dragAnim.setInterpolator(new OvershootInterpolator(1.1f));
-            }
+            dragAnim = ValueAnimator.ofFloat(dragExpand, active ? 1f : 0f);
+            dragAnim.setDuration(active ? 150L : 200L);
             dragAnim.addUpdateListener(a -> {
-                dragExpand = Math.max(0f, (float) a.getAnimatedValue());
+                dragExpand = (float) a.getAnimatedValue();
                 invalidate();
             });
             dragAnim.start();
@@ -2538,155 +2701,133 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         @Override
         protected void onDetachedFromWindow() {
-            removeCallbacks(frameTicker);
-            if (dragAnim != null) dragAnim.cancel();
+            playing = false;
+            dragging = false;
+            removeCallbacks(breathTicker);
+            if (dragAnim != null) {
+                dragAnim.cancel();
+                dragAnim = null;
+            }
             super.onDetachedFromWindow();
+        }
+
+        private void buildCometWedge(Path out, float leftX, float headX, float cy, float tailHalfH, float headHalfH) {
+            out.reset();
+            float len = Math.max(1f, headX - leftX);
+            float ctrlX = leftX + len * 0.62f;
+            float ctrlHalfH = tailHalfH + (headHalfH - tailHalfH) * 0.34f;
+            out.moveTo(leftX, cy - tailHalfH);
+            out.quadTo(ctrlX, cy - ctrlHalfH, headX, cy - headHalfH);
+            out.lineTo(headX, cy + headHalfH);
+            out.quadTo(ctrlX, cy + ctrlHalfH, leftX, cy + tailHalfH);
+            out.close();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0f || h <= 0f) return;
 
-            float pad = 4f * density;
-            float left = pad;
-            float right = w - pad;
-            if (right <= left) return;
+            float padX = 12f * density;
+            float leftX = padX;
+            float rightX = w - padX;
+            float span = Math.max(1f, rightX - leftX);
+            float cy = h * 0.5f;
+            float thumbX = leftX + span * progress;
 
-            // Track positioned in lower portion so floating time badge fits cleanly above
-            float cy = h - 13f * density;
-            float thumbX = left + (right - left) * progress;
-            float exp = Math.min(1f, dragExpand);
+            // 1. Clean translucent unplayed right track (3.5dp)
+            float trackHalfH = 1.75f * density;
+            trackRect.set(leftX, cy - trackHalfH, rightX, cy + trackHalfH);
+            canvas.drawRoundRect(trackRect, trackHalfH, trackHalfH, unplayedPaint);
 
-            if (exp > 0.55f) {
-                // Apple Music / One UI 9 expanded liquid glass capsule mode
-                float capH = (3.0f + 6.8f * dragExpand) * density;
-                float halfH = capH * 0.5f;
+            // Subtle breathing factor while playing (0.86 .. 1.0)
+            float breath = playing ? (0.88f + 0.12f * (float) Math.sin(glowPhase)) : 0.78f;
+            if (dragging) breath = 1.0f;
 
-                rect.set(left, cy - halfH, right, cy + halfH);
-                trackBgPaint.setColor(0x3CFFFFFF);
-                canvas.drawRoundRect(rect, halfH, halfH, trackBgPaint);
+            // 2. Expanding glowing comet tail wedge (left -> thumb)
+            float tailHalfH = 1.75f * density;
+            float headHalfH = (6.6f + 1.9f * dragExpand) * density;
+            float playedLen = thumbX - leftX;
 
-                float fillRight = Math.max(left + capH, thumbX);
-                if (fillRight > left) {
-                    canvas.save();
-                    wavePath.reset();
-                    wavePath.addRoundRect(rect, halfH, halfH, Path.Direction.CW);
-                    canvas.clipPath(wavePath);
-
-                    rect.set(left, cy - halfH, Math.min(right, thumbX), cy + halfH);
-                    canvas.drawRoundRect(rect, halfH, halfH, playedFillPaint);
-
-                    // Subtle accent glow at the leading edge
-                    tipGlowPaint.setColor(VortexGramAudioPlayer.withAlpha(accentColor, 110));
-                    canvas.drawCircle(thumbX, cy, halfH * 1.45f, tipGlowPaint);
-                    canvas.restore();
-                }
-            } else {
-                // Material 3 Expressive lively wave + crisp vertical indicator bar (zero round dot)
-                float strokeW = (2.8f + 4.0f * exp) * density;
-                float halfH = strokeW * 0.5f;
-                float gap = (4.5f * (1f - exp)) * density;
-
-                // Unplayed straight track after vertical bar
-                float bgStart = Math.min(right, thumbX + gap);
-                if (right > bgStart) {
-                    trackBgPaint.setColor(0x36FFFFFF);
-                    rect.set(bgStart, cy - halfH, right, cy + halfH);
-                    canvas.drawRoundRect(rect, halfH, halfH, trackBgPaint);
+            if (playedLen > 2f * density) {
+                if (Math.abs(thumbX - lastShaderRight) > 0.5f
+                        || Math.abs(leftX - lastShaderLeft) > 0.5f
+                        || accentColor != lastShaderAccent) {
+                    lastShaderLeft = leftX;
+                    lastShaderRight = thumbX;
+                    lastShaderAccent = accentColor;
+                    int cStart = VortexGramAudioPlayer.withAlpha(accentColor, 175);
+                    int cMid = blendColors(accentColor, 0xFFFFFFFF, 0.36f);
+                    int cNear = blendColors(accentColor, 0xFFFFFFFF, 0.78f);
+                    cometFillPaint.setShader(new LinearGradient(
+                        leftX, cy, thumbX, cy,
+                        new int[] { cStart, cMid, cNear, 0xFFFFFFFF },
+                        new float[] { 0.0f, 0.52f, 0.86f, 1.0f },
+                        Shader.TileMode.CLAMP
+                    ));
                 }
 
-                // Played track: noticeable lively sine wave when playing, flat when paused
-                float waveEnd = Math.max(left, thumbX - gap);
-                if (waveEnd > left + 1f) {
-                    wavePaint.setStrokeWidth(strokeW);
-                    float amp = 4.6f * density * waveAmpFactor * (1f - exp);
-                    if (amp < 0.35f) {
-                        rect.set(left, cy - halfH, waveEnd, cy + halfH);
-                        canvas.drawRoundRect(rect, halfH, halfH, playedFillPaint);
-                    } else {
-                        wavePath.reset();
-                        float wavelength = 28f * density;
-                        float freq = (float) (2.0 * Math.PI / wavelength);
-                        float step = Math.max(1.5f, 2.0f * density);
-                        float span = waveEnd - left;
-                        float x = left;
-                        boolean first = true;
-                        while (x <= waveEnd) {
-                            float rel = x - left;
-                            float edgeFade = Math.min(1f, Math.min(rel / (10f * density), (span - rel) / (10f * density)));
-                            float y = cy + (float) Math.sin(rel * freq - wavePhase) * amp * Math.max(0f, edgeFade);
-                            if (first) {
-                                wavePath.moveTo(x, y);
-                                first = false;
-                            } else {
-                                wavePath.lineTo(x, y);
-                            }
-                            if (x == waveEnd) break;
-                            x = Math.min(waveEnd, x + step);
-                        }
-                        canvas.drawPath(wavePath, wavePaint);
-                    }
-                }
+                // Soft double-pass outer ambient glow (100% hardware accelerated)
+                cometOuterGlowPaint.setColor(VortexGramAudioPlayer.withAlpha(
+                    accentColor, (int) ((36 + 22 * dragExpand) * breath)));
+                buildCometWedge(glowPath, leftX, thumbX, cy, tailHalfH + 2.5f * density, headHalfH + 4.8f * density);
+                canvas.drawPath(glowPath, cometOuterGlowPaint);
 
-                // Vertical rounded bar thumb (Material 3 Expressive / Android 16 style)
-                float barAlpha = Math.max(0f, 1f - exp * 1.8f);
-                if (barAlpha > 0.02f) {
-                    float barW = 3.5f * density;
-                    float barH = (playing ? 15.5f : 13.0f) * density;
-                    barThumbPaint.setAlpha((int) (255 * barAlpha));
-                    rect.set(thumbX - barW * 0.5f, cy - barH * 0.5f, thumbX + barW * 0.5f, cy + barH * 0.5f);
-                    canvas.drawRoundRect(rect, barW * 0.5f, barW * 0.5f, barThumbPaint);
-                }
+                cometInnerGlowPaint.setColor(VortexGramAudioPlayer.withAlpha(
+                    blendColors(accentColor, 0xFFFFFFFF, 0.45f), (int) ((58 + 28 * dragExpand) * breath)));
+                buildCometWedge(glowPath, leftX, thumbX, cy, tailHalfH + 1.1f * density, headHalfH + 2.2f * density);
+                canvas.drawPath(glowPath, cometInnerGlowPaint);
+
+                // Rounded start cap + crisp luminous comet body
+                cometFillPaint.setAlpha(255);
+                buildCometWedge(cometPath, leftX, thumbX, cy, tailHalfH, headHalfH);
+                canvas.drawCircle(leftX, cy, tailHalfH, cometFillPaint);
+                canvas.drawPath(cometPath, cometFillPaint);
             }
 
-            // Floating glass time badge above finger while dragging
-            if (exp > 0.08f && !previewTimeText.isEmpty()) {
-                float bW = Math.max(46f * density, bubbleTextPaint.measureText(previewTimeText) + 18f * density);
-                float bH = 21f * density;
-                float bx = Math.max(bW * 0.5f, Math.min(w - bW * 0.5f, thumbX));
-                float by = cy - (18f + 4f * exp) * density;
+            // 3. Glass circular comet head thumb + soft radial halo
+            float thumbR = (7.4f + 2.8f * dragExpand) * density;
+            float haloR = thumbR * (2.05f + 0.20f * dragExpand);
+            thumbHaloPaint.setShader(new RadialGradient(
+                thumbX, cy, haloR,
+                new int[] {
+                    VortexGramAudioPlayer.withAlpha(0xFFFFFFFF, (int) ((115 + 45 * dragExpand) * breath)),
+                    VortexGramAudioPlayer.withAlpha(accentColor, (int) ((72 + 32 * dragExpand) * breath)),
+                    Color.TRANSPARENT
+                },
+                new float[] { 0.0f, 0.48f, 1.0f },
+                Shader.TileMode.CLAMP
+            ));
+            canvas.drawCircle(thumbX, cy, haloR, thumbHaloPaint);
+            canvas.drawCircle(thumbX, cy, thumbR, thumbFillPaint);
+            canvas.drawCircle(thumbX, cy, thumbR - 0.6f * density, thumbRimPaint);
+        }
 
-                int bgAlpha = (int) (228 * exp);
-                int strokeAlpha = (int) (72 * exp);
-                int txtAlpha = (int) (255 * exp);
-
-                bubbleBgPaint.setAlpha(bgAlpha);
-                bubbleStrokePaint.setAlpha(strokeAlpha);
-                bubbleTextPaint.setAlpha(txtAlpha);
-
-                rect.set(bx - bW * 0.5f, by - bH * 0.5f, bx + bW * 0.5f, by + bH * 0.5f);
-                canvas.drawRoundRect(rect, bH * 0.5f, bH * 0.5f, bubbleBgPaint);
-                canvas.drawRoundRect(rect, bH * 0.5f, bH * 0.5f, bubbleStrokePaint);
-
-                Paint.FontMetrics fm = bubbleTextPaint.getFontMetrics();
-                float ty = by - (fm.ascent + fm.descent) * 0.5f;
-                canvas.drawText(previewTimeText, bx, ty, bubbleTextPaint);
-            }
+        private float touchToFraction(float x) {
+            float padX = 12f * density;
+            float span = Math.max(1f, getWidth() - padX * 2f);
+            return Math.max(0f, Math.min(1f, (x - padX) / span));
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            float w = getWidth();
-            float pad = 4f * density;
-            float usable = Math.max(1f, w - pad * 2f);
-            float frac = Math.max(0f, Math.min(1f, (ev.getX() - pad) / usable));
-
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     dragging = true;
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    progress = frac;
-                    animateDragExpand(true);
-                    if (listener != null) listener.onSeekStart(progress);
-                    if (listener != null) listener.onSeekChange(progress);
+                    progress = touchToFraction(ev.getX());
+                    animateDrag(true);
+                    if (listener != null) {
+                        listener.onSeekStart(progress);
+                        listener.onSeekChange(progress);
+                    }
                     invalidate();
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (dragging) {
-                        progress = frac;
+                        progress = touchToFraction(ev.getX());
                         if (listener != null) listener.onSeekChange(progress);
                         invalidate();
                     }
@@ -2695,12 +2836,8 @@ public final class VortexGramPlayerView extends FrameLayout {
                 case MotionEvent.ACTION_CANCEL:
                     if (dragging) {
                         dragging = false;
-                        progress = frac;
-                        animateDragExpand(false);
-                        if (playing) {
-                            lastFrameMs = SystemClock.uptimeMillis();
-                            postOnAnimation(frameTicker);
-                        }
+                        progress = touchToFraction(ev.getX());
+                        animateDrag(false);
                         if (listener != null) listener.onSeekEnd(progress);
                         invalidate();
                     }
@@ -2711,23 +2848,21 @@ public final class VortexGramPlayerView extends FrameLayout {
     }
 
     // -------------------------------------------------------------------------
-    // Modern YouTube / Apple Double-Tap Arc Ripple Overlay (-10s / +10s)
+    // Pure YouTube Double-Tap Seek Overlay (Clean Translucent Arc + 3 Filled Triangles)
     // -------------------------------------------------------------------------
 
     private static final class DoubleTapSeekOverlayView extends View {
         private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint arcEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint chevronPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint triPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path chevronPath = new Path();
+        private final Path triPath = new Path();
         private final float density;
 
         private boolean active = false;
         private boolean forward = true;
         private String label = "";
-        private int accentColor = 0xFF4DA6FF;
         private long animStartMs = 0L;
-        private static final long DURATION_MS = 760L;
+        private static final long DURATION_MS = 740L;
 
         private final Runnable ticker = new Runnable() {
             @Override
@@ -2748,26 +2883,22 @@ public final class VortexGramPlayerView extends FrameLayout {
             super(ctx);
             this.density = ctx.getResources().getDisplayMetrics().density;
 
+            arcPaint.setColor(0xFFFFFFFF);
             arcPaint.setStyle(Paint.Style.FILL);
-            arcEdgePaint.setStyle(Paint.Style.STROKE);
-            arcEdgePaint.setStrokeWidth(1.5f * density);
 
-            chevronPaint.setStyle(Paint.Style.STROKE);
-            chevronPaint.setStrokeWidth(2.6f * density);
-            chevronPaint.setStrokeCap(Paint.Cap.ROUND);
-            chevronPaint.setStrokeJoin(Paint.Join.ROUND);
+            triPaint.setColor(0xFFFFFFFF);
+            triPaint.setStyle(Paint.Style.FILL);
 
             textPaint.setColor(0xFFFFFFFF);
-            textPaint.setTextSize(14f * density);
+            textPaint.setTextSize(14.5f * density);
             textPaint.setTypeface(Typeface.DEFAULT_BOLD);
             textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setShadowLayer(4f * density, 0f, 1.5f * density, 0x88000000);
+            textPaint.setShadowLayer(4f * density, 0f, 1.5f * density, 0x77000000);
         }
 
-        void trigger(boolean isForward, String text, int accent) {
+        void trigger(boolean isForward, String text, int unusedAccent) {
             this.forward = isForward;
             this.label = text != null ? text : "";
-            this.accentColor = accent;
             this.active = true;
             this.animStartMs = SystemClock.uptimeMillis();
             removeCallbacks(ticker);
@@ -2787,15 +2918,15 @@ public final class VortexGramPlayerView extends FrameLayout {
             if (!active) return;
             float w = getWidth();
             float h = getHeight();
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0f || h <= 0f) return;
 
             long elapsed = SystemClock.uptimeMillis() - animStartMs;
             float t = Math.max(0f, Math.min(1f, elapsed / (float) DURATION_MS));
 
-            // Fast fade-in (0..0.18), hold (0.18..0.68), smooth fade-out (0.68..1.0)
+            // Fast fade-in (0..0.16), hold (0.16..0.68), smooth fade-out (0.68..1.0)
             float masterAlpha;
-            if (t < 0.18f) {
-                masterAlpha = t / 0.18f;
+            if (t < 0.16f) {
+                masterAlpha = t / 0.16f;
             } else if (t < 0.68f) {
                 masterAlpha = 1f;
             } else {
@@ -2803,54 +2934,48 @@ public final class VortexGramPlayerView extends FrameLayout {
             }
             masterAlpha = Math.max(0f, Math.min(1f, masterAlpha));
 
-            // Expanding semicircular arc from left or right edge
-            float expand = Math.min(1f, t / 0.30f);
+            // Clean YouTube semicircular soft translucent white arc (~18% opacity, zero border)
+            float expand = Math.min(1f, t / 0.28f);
             float easedExpand = 1f - (1f - expand) * (1f - expand);
-            float baseRadius = h * 0.68f;
-            float radius = baseRadius * (0.72f + 0.28f * easedExpand);
+            float baseRadius = h * 0.70f;
+            float radius = baseRadius * (0.78f + 0.22f * easedExpand);
             float cx = forward ? (w + baseRadius * 0.38f) : (-baseRadius * 0.38f);
             float cy = h * 0.5f;
 
-            arcPaint.setColor(0x52000000);
-            arcPaint.setAlpha((int) (132 * masterAlpha));
+            arcPaint.setAlpha((int) (46 * masterAlpha));
             canvas.drawCircle(cx, cy, radius, arcPaint);
 
-            arcEdgePaint.setColor(accentColor);
-            arcEdgePaint.setAlpha((int) (95 * masterAlpha));
-            canvas.drawCircle(cx, cy, radius, arcEdgePaint);
-
-            // 3 sequentially pulsing chevrons inside the visible side half
-            float iconCenterX = forward ? (w * 0.74f) : (w * 0.26f);
-            float iconCenterY = h * 0.45f;
-            float spacing = 11f * density;
-            float chevW = 5.5f * density;
-            float chevH = 6.5f * density;
+            // 3 filled white triangles pulsing sequentially in seek direction
+            float iconCenterX = forward ? (w * 0.75f) : (w * 0.25f);
+            float iconCenterY = h * 0.46f;
+            float spacing = 12.5f * density;
+            float triW = 8.2f * density;
+            float triHalfH = 6.0f * density;
             float dirSign = forward ? 1f : -1f;
 
             for (int i = 0; i < 3; i++) {
-                float phase = ((t * 2.2f) - i * 0.22f);
-                float pulse = (float) Math.max(0.22, Math.sin(Math.max(0f, Math.min(1f, phase)) * Math.PI));
-                int alpha = (int) (255 * masterAlpha * pulse);
-                chevronPaint.setColor(0xFFFFFFFF);
-                chevronPaint.setAlpha(alpha);
+                float phase = (t * 2.2f) - i * 0.22f;
+                float pulse = (float) Math.max(0.24, Math.sin(Math.max(0f, Math.min(1f, phase)) * Math.PI));
+                triPaint.setAlpha((int) (255 * masterAlpha * pulse));
 
                 float xOff = (i - 1) * spacing * dirSign;
                 float x = iconCenterX + xOff;
-                chevronPath.reset();
-                chevronPath.moveTo(x - chevW * 0.5f * dirSign, iconCenterY - chevH);
-                chevronPath.lineTo(x + chevW * 0.5f * dirSign, iconCenterY);
-                chevronPath.lineTo(x - chevW * 0.5f * dirSign, iconCenterY + chevH);
-                canvas.drawPath(chevronPath, chevronPaint);
+                triPath.reset();
+                triPath.moveTo(x - triW * 0.45f * dirSign, iconCenterY - triHalfH);
+                triPath.lineTo(x + triW * 0.55f * dirSign, iconCenterY);
+                triPath.lineTo(x - triW * 0.45f * dirSign, iconCenterY + triHalfH);
+                triPath.close();
+                canvas.drawPath(triPath, triPaint);
             }
 
-            // Crisp accumulating label below chevrons
+            // Crisp accumulating label below triangles
             textPaint.setAlpha((int) (255 * masterAlpha));
             canvas.drawText(label, iconCenterX, iconCenterY + 26f * density, textPaint);
         }
     }
 
     // -------------------------------------------------------------------------
-    // Modern One UI / Spotify Equalizer Custom Controls (Switch, Curve Graph, Capsule Slider)
+    // Pure Samsung One UI Equalizer Controls (Toggle, 5-Band Sliders, Ring Slider)
     // -------------------------------------------------------------------------
 
     private static final class VortexToggleSwitch extends View {
@@ -2933,80 +3058,76 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
     }
 
-    private static final class VortexEqGraphView extends View {
+    private static final class OneUiEqBandsView extends View {
         interface OnBandChangeListener {
             void onBandChanged(int bandIdx, int levelMb, boolean isFinal);
         }
 
-        private static final String[] FREQ_LABELS = new String[] { "60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz" };
+        private static final String[] FREQ_LABELS = new String[] { "60", "230", "910", "3.6k", "14k" };
 
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint zeroGridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint railPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint curvePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint nodeOuterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint nodeInnerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cardBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint zeroTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbCenterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint valPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path curvePath = new Path();
-        private final Path fillPath = new Path();
+        private final Paint freqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
         private final RectF rect = new RectF();
         private final float density;
         private final int accentColor;
 
-        private final int[] bandLevels = new int[5]; // -1000..+1000
+        private final int[] bandLevels = new int[5]; // -1000..+1000 mB
         private boolean eqEnabled = false;
         private int activeBand = -1;
         private long lastTapMs = 0L;
         private int lastTapBand = -1;
         private OnBandChangeListener listener;
 
-        VortexEqGraphView(Context ctx, int accent) {
+        OneUiEqBandsView(Context ctx, int accent) {
             super(ctx);
             this.density = ctx.getResources().getDisplayMetrics().density;
             this.accentColor = accent;
 
-            bgPaint.setColor(0x16FFFFFF);
-            bgPaint.setStyle(Paint.Style.FILL);
+            cardPaint.setColor(0x18FFFFFF);
+            cardPaint.setStyle(Paint.Style.FILL);
 
-            borderPaint.setColor(0x22FFFFFF);
-            borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(1.0f * density);
+            cardBorderPaint.setColor(0x1FFFFFFF);
+            cardBorderPaint.setStyle(Paint.Style.STROKE);
+            cardBorderPaint.setStrokeWidth(1.0f * density);
 
-            gridPaint.setColor(0x18FFFFFF);
-            gridPaint.setStyle(Paint.Style.STROKE);
-            gridPaint.setStrokeWidth(1.0f * density);
+            trackBgPaint.setColor(0x28FFFFFF);
+            trackBgPaint.setStyle(Paint.Style.STROKE);
+            trackBgPaint.setStrokeWidth(5.0f * density);
+            trackBgPaint.setStrokeCap(Paint.Cap.ROUND);
 
-            zeroGridPaint.setColor(0x38FFFFFF);
-            zeroGridPaint.setStyle(Paint.Style.STROKE);
-            zeroGridPaint.setStrokeWidth(1.2f * density);
+            trackFillPaint.setStyle(Paint.Style.STROKE);
+            trackFillPaint.setStrokeWidth(5.0f * density);
+            trackFillPaint.setStrokeCap(Paint.Cap.ROUND);
 
-            railPaint.setColor(0x28FFFFFF);
-            railPaint.setStyle(Paint.Style.STROKE);
-            railPaint.setStrokeWidth(2.4f * density);
-            railPaint.setStrokeCap(Paint.Cap.ROUND);
+            zeroTickPaint.setColor(0x36FFFFFF);
+            zeroTickPaint.setStyle(Paint.Style.STROKE);
+            zeroTickPaint.setStrokeWidth(1.2f * density);
+            zeroTickPaint.setStrokeCap(Paint.Cap.ROUND);
 
-            curvePaint.setStyle(Paint.Style.STROKE);
-            curvePaint.setStrokeWidth(2.8f * density);
-            curvePaint.setStrokeCap(Paint.Cap.ROUND);
-            curvePaint.setStrokeJoin(Paint.Join.ROUND);
+            thumbHaloPaint.setStyle(Paint.Style.FILL);
 
-            fillPaint.setStyle(Paint.Style.FILL);
+            thumbCenterPaint.setColor(0xFF141822);
+            thumbCenterPaint.setStyle(Paint.Style.FILL);
 
-            nodeOuterPaint.setStyle(Paint.Style.FILL);
-            nodeInnerPaint.setColor(0xFFFFFFFF);
-            nodeInnerPaint.setStyle(Paint.Style.FILL);
+            thumbRingPaint.setStyle(Paint.Style.STROKE);
+            thumbRingPaint.setStrokeWidth(2.6f * density);
 
-            labelPaint.setColor(0x99FFFFFF);
-            labelPaint.setTextSize(10.5f * density);
-            labelPaint.setTextAlign(Paint.Align.CENTER);
-
-            valPaint.setTextSize(10.5f * density);
+            valPaint.setTextSize(11.0f * density);
             valPaint.setTypeface(Typeface.DEFAULT_BOLD);
             valPaint.setTextAlign(Paint.Align.CENTER);
+
+            freqPaint.setTextSize(11.5f * density);
+            freqPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            freqPaint.setTextAlign(Paint.Align.CENTER);
         }
 
         void setOnBandChangeListener(OnBandChangeListener l) {
@@ -3027,16 +3148,16 @@ public final class VortexGramPlayerView extends FrameLayout {
             return sidePad + span * (idx / 4f);
         }
 
-        private float graphTop() {
-            return 30f * density;
+        private float trackTop() {
+            return 38f * density;
         }
 
-        private float graphBottom(float h) {
-            return h - 30f * density;
+        private float trackBottom(float h) {
+            return h - 38f * density;
         }
 
         private float levelToY(int levelMb, float top, float bottom) {
-            float norm = (levelMb + 1000f) / 2000f; // 0 = -10dB, 1 = +10dB
+            float norm = (levelMb + 1000f) / 2000f;
             return bottom - norm * (bottom - top);
         }
 
@@ -3044,7 +3165,6 @@ public final class VortexGramPlayerView extends FrameLayout {
             float norm = 1f - ((y - top) / Math.max(1f, bottom - top));
             norm = Math.max(0f, Math.min(1f, norm));
             int raw = Math.round((norm * 2000f) - 1000f);
-            // Snap gently to 50 mB steps
             return Math.round(raw / 50f) * 50;
         }
 
@@ -3052,79 +3172,55 @@ public final class VortexGramPlayerView extends FrameLayout {
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0f || h <= 0f) return;
 
-            float radius = 18f * density;
+            // Single dark rounded One UI card (26dp radius)
+            float radius = 26f * density;
             rect.set(0.5f * density, 0.5f * density, w - 0.5f * density, h - 0.5f * density);
-            canvas.drawRoundRect(rect, radius, radius, bgPaint);
-            canvas.drawRoundRect(rect, radius, radius, borderPaint);
+            canvas.drawRoundRect(rect, radius, radius, cardPaint);
+            canvas.drawRoundRect(rect, radius, radius, cardBorderPaint);
 
-            float top = graphTop();
-            float bottom = graphBottom(h);
+            float top = trackTop();
+            float bottom = trackBottom(h);
             float midY = (top + bottom) * 0.5f;
+            int activeCol = eqEnabled ? accentColor : 0x70FFFFFF;
 
-            // Horizontal reference lines (+10, 0, -10 dB)
-            float gridL = 14f * density;
-            float gridR = w - 14f * density;
-            canvas.drawLine(gridL, top, gridR, top, gridPaint);
-            canvas.drawLine(gridL, midY, gridR, midY, zeroGridPaint);
-            canvas.drawLine(gridL, bottom, gridR, bottom, gridPaint);
-
-            float[] xs = new float[5];
-            float[] ys = new float[5];
             for (int i = 0; i < 5; i++) {
-                xs[i] = bandX(i, w);
-                ys[i] = levelToY(bandLevels[i], top, bottom);
-                // Vertical thin rail
-                canvas.drawLine(xs[i], top, xs[i], bottom, railPaint);
-            }
-
-            // Build smooth cubic Bezier frequency response curve
-            int activeCol = eqEnabled ? accentColor : 0x77FFFFFF;
-            curvePath.reset();
-            curvePath.moveTo(xs[0], ys[0]);
-            for (int i = 0; i < 4; i++) {
-                float cx1 = (xs[i] + xs[i + 1]) * 0.5f;
-                curvePath.cubicTo(cx1, ys[i], cx1, ys[i + 1], xs[i + 1], ys[i + 1]);
-            }
-
-            // Soft gradient fill under the curve
-            fillPath.reset();
-            fillPath.addPath(curvePath);
-            fillPath.lineTo(xs[4], bottom);
-            fillPath.lineTo(xs[0], bottom);
-            fillPath.close();
-            int fillTopCol = VortexGramAudioPlayer.withAlpha(activeCol, eqEnabled ? 110 : 38);
-            int fillBotCol = VortexGramAudioPlayer.withAlpha(activeCol, 0);
-            fillPaint.setShader(new LinearGradient(0, top, 0, bottom, fillTopCol, fillBotCol, Shader.TileMode.CLAMP));
-            canvas.drawPath(fillPath, fillPaint);
-
-            // Draw spline curve on top
-            curvePaint.setColor(activeCol);
-            canvas.drawPath(curvePath, curvePaint);
-
-            // Nodes + dB values (top) + frequency labels (bottom)
-            for (int i = 0; i < 5; i++) {
+                float x = bandX(i, w);
+                float thumbY = levelToY(bandLevels[i], top, bottom);
                 boolean isDrag = (i == activeBand);
-                float outerR = (isDrag ? 9.5f : 6.8f) * density;
-                float innerR = (isDrag ? 4.5f : 3.4f) * density;
 
-                if (isDrag) {
-                    nodeOuterPaint.setColor(VortexGramAudioPlayer.withAlpha(activeCol, 72));
-                    canvas.drawCircle(xs[i], ys[i], outerR + 5f * density, nodeOuterPaint);
+                // Subtle 0 dB center mark behind track
+                canvas.drawLine(x - 6f * density, midY, x + 6f * density, midY, zeroTickPaint);
+
+                // Full vertical background rail
+                canvas.drawLine(x, top, x, bottom, trackBgPaint);
+
+                // Bottom-up One UI accent fill from bottom to thumb
+                if (bottom - thumbY > 1f) {
+                    trackFillPaint.setColor(activeCol);
+                    canvas.drawLine(x, bottom, x, thumbY, trackFillPaint);
                 }
-                nodeOuterPaint.setColor(activeCol);
-                canvas.drawCircle(xs[i], ys[i], outerR, nodeOuterPaint);
-                nodeInnerPaint.setAlpha(eqEnabled ? 255 : 150);
-                canvas.drawCircle(xs[i], ys[i], innerR, nodeInnerPaint);
 
+                // Hollow circular ring thumb (dark center + accent ring)
+                float ringR = (isDrag ? 10.0f : 8.5f) * density;
+                if (isDrag) {
+                    thumbHaloPaint.setColor(VortexGramAudioPlayer.withAlpha(activeCol, 56));
+                    canvas.drawCircle(x, thumbY, ringR + 6f * density, thumbHaloPaint);
+                }
+                canvas.drawCircle(x, thumbY, ringR, thumbCenterPaint);
+                thumbRingPaint.setColor(activeCol);
+                canvas.drawCircle(x, thumbY, ringR, thumbRingPaint);
+
+                // dB value strictly above slider
                 int db = Math.round(bandLevels[i] / 100f);
                 String dbStr = (db > 0 ? "+" : "") + db;
-                valPaint.setColor(isDrag ? 0xFFFFFFFF : (eqEnabled ? 0xDDFFFFFF : 0x77FFFFFF));
-                canvas.drawText(dbStr, xs[i], top - 10f * density, valPaint);
+                valPaint.setColor(isDrag ? 0xFFFFFFFF : (eqEnabled ? 0xCCFFFFFF : 0x66FFFFFF));
+                canvas.drawText(dbStr, x, top - 16f * density, valPaint);
 
-                labelPaint.setColor(isDrag ? 0xFFFFFFFF : 0x99FFFFFF);
-                canvas.drawText(FREQ_LABELS[i], xs[i], h - 10f * density, labelPaint);
+                // Frequency label strictly below slider
+                freqPaint.setColor(isDrag ? 0xFFFFFFFF : 0xAAFFFFFF);
+                canvas.drawText(FREQ_LABELS[i], x, h - 13f * density, freqPaint);
             }
         }
 
@@ -3145,19 +3241,16 @@ public final class VortexGramPlayerView extends FrameLayout {
         public boolean onTouchEvent(MotionEvent ev) {
             float w = getWidth();
             float h = getHeight();
-            if (w <= 0 || h <= 0) return false;
-            float top = graphTop();
-            float bottom = graphBottom(h);
-
-            int band = findNearestBand(ev.getX(), w);
-            int level = yToLevel(ev.getY(), top, bottom);
+            if (w <= 0f || h <= 0f) return false;
+            float top = trackTop();
+            float bottom = trackBottom(h);
 
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    int band = findNearestBand(ev.getX(), w);
                     long now = SystemClock.elapsedRealtime();
                     if (band == lastTapBand && (now - lastTapMs) < 300L) {
-                        // Double-tap resets band to 0 dB
                         lastTapMs = 0L;
                         bandLevels[band] = 0;
                         eqEnabled = true;
@@ -3171,19 +3264,21 @@ public final class VortexGramPlayerView extends FrameLayout {
                     lastTapBand = band;
                     activeBand = band;
                     eqEnabled = true;
-                    bandLevels[band] = level;
+                    int lvl = yToLevel(ev.getY(), top, bottom);
+                    bandLevels[band] = lvl;
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-                    if (listener != null) listener.onBandChanged(band, level, false);
+                    if (listener != null) listener.onBandChanged(band, lvl, false);
                     invalidate();
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (activeBand >= 0) {
-                        // Allow sweeping finger across all 5 bands smoothly
-                        activeBand = band;
-                        eqEnabled = true;
-                        bandLevels[band] = level;
-                        if (listener != null) listener.onBandChanged(band, level, false);
-                        invalidate();
+                        int moveLvl = yToLevel(ev.getY(), top, bottom);
+                        if (moveLvl != bandLevels[activeBand]) {
+                            eqEnabled = true;
+                            bandLevels[activeBand] = moveLvl;
+                            if (listener != null) listener.onBandChanged(activeBand, moveLvl, false);
+                            invalidate();
+                        }
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
@@ -3201,31 +3296,44 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
     }
 
-    private static final class VortexCapsuleSlider extends View {
+    private static final class OneUiHorizontalSlider extends View {
         interface OnChangeListener {
             void onChanged(float fraction, boolean isFinal);
         }
 
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF rect = new RectF();
-        private final Path clipPath = new Path();
+        private final Paint trackBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbCenterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float density;
         private final int accentColor;
         private float value = 0f;
         private boolean enabledState = false;
         private boolean dragging = false;
-        private float expand = 0f;
-        private ValueAnimator anim;
         private OnChangeListener listener;
 
-        VortexCapsuleSlider(Context ctx, int accent) {
+        OneUiHorizontalSlider(Context ctx, int accent) {
             super(ctx);
             this.density = ctx.getResources().getDisplayMetrics().density;
             this.accentColor = accent;
-            bgPaint.setColor(0x2EFFFFFF);
-            bgPaint.setStyle(Paint.Style.FILL);
-            fillPaint.setStyle(Paint.Style.FILL);
+
+            trackBgPaint.setColor(0x28FFFFFF);
+            trackBgPaint.setStyle(Paint.Style.STROKE);
+            trackBgPaint.setStrokeWidth(5.0f * density);
+            trackBgPaint.setStrokeCap(Paint.Cap.ROUND);
+
+            trackFillPaint.setStyle(Paint.Style.STROKE);
+            trackFillPaint.setStrokeWidth(5.0f * density);
+            trackFillPaint.setStrokeCap(Paint.Cap.ROUND);
+
+            thumbHaloPaint.setStyle(Paint.Style.FILL);
+
+            thumbCenterPaint.setColor(0xFF141822);
+            thumbCenterPaint.setStyle(Paint.Style.FILL);
+
+            thumbRingPaint.setStyle(Paint.Style.STROKE);
+            thumbRingPaint.setStrokeWidth(2.6f * density);
         }
 
         void setOnChangeListener(OnChangeListener l) {
@@ -3238,54 +3346,44 @@ public final class VortexGramPlayerView extends FrameLayout {
             invalidate();
         }
 
-        private void animateExpand(boolean exp) {
-            if (anim != null) anim.cancel();
-            anim = ValueAnimator.ofFloat(expand, exp ? 1f : 0f);
-            anim.setDuration(150L);
-            anim.addUpdateListener(a -> {
-                expand = (float) a.getAnimatedValue();
-                invalidate();
-            });
-            anim.start();
-        }
-
-        @Override
-        protected void onDetachedFromWindow() {
-            if (anim != null) anim.cancel();
-            super.onDetachedFromWindow();
-        }
-
         @Override
         protected void onDraw(Canvas canvas) {
             float w = getWidth();
             float h = getHeight();
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0f || h <= 0f) return;
 
+            float padX = 12f * density;
+            float leftX = padX;
+            float rightX = w - padX;
             float cy = h * 0.5f;
-            float barH = (5.0f + 4.5f * expand) * density;
-            float halfH = barH * 0.5f;
+            float thumbX = leftX + (rightX - leftX) * value;
+            int activeCol = enabledState ? accentColor : 0x70FFFFFF;
 
-            rect.set(0, cy - halfH, w, cy + halfH);
-            canvas.drawRoundRect(rect, halfH, halfH, bgPaint);
-
-            float fillW = w * value;
-            if (fillW > 1f) {
-                canvas.save();
-                clipPath.reset();
-                clipPath.addRoundRect(rect, halfH, halfH, Path.Direction.CW);
-                canvas.clipPath(clipPath);
-
-                fillPaint.setColor(enabledState ? accentColor : 0x77FFFFFF);
-                rect.set(0, cy - halfH, Math.max(barH, fillW), cy + halfH);
-                canvas.drawRoundRect(rect, halfH, halfH, fillPaint);
-                canvas.restore();
+            canvas.drawLine(leftX, cy, rightX, cy, trackBgPaint);
+            if (thumbX - leftX > 1f) {
+                trackFillPaint.setColor(activeCol);
+                canvas.drawLine(leftX, cy, thumbX, cy, trackFillPaint);
             }
+
+            float ringR = (dragging ? 9.5f : 8.0f) * density;
+            if (dragging) {
+                thumbHaloPaint.setColor(VortexGramAudioPlayer.withAlpha(activeCol, 56));
+                canvas.drawCircle(thumbX, cy, ringR + 5.5f * density, thumbHaloPaint);
+            }
+            canvas.drawCircle(thumbX, cy, ringR, thumbCenterPaint);
+            thumbRingPaint.setColor(activeCol);
+            canvas.drawCircle(thumbX, cy, ringR, thumbRingPaint);
+        }
+
+        private float touchToFraction(float x) {
+            float padX = 12f * density;
+            float span = Math.max(1f, getWidth() - padX * 2f);
+            return Math.max(0f, Math.min(1f, (x - padX) / span));
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            float w = Math.max(1f, getWidth());
-            float frac = Math.max(0f, Math.min(1f, ev.getX() / w));
+            float frac = touchToFraction(ev.getX());
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     dragging = true;
@@ -3293,7 +3391,6 @@ public final class VortexGramPlayerView extends FrameLayout {
                     if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     value = frac;
-                    animateExpand(true);
                     if (listener != null) listener.onChanged(value, false);
                     invalidate();
                     return true;
@@ -3309,7 +3406,6 @@ public final class VortexGramPlayerView extends FrameLayout {
                     if (dragging) {
                         dragging = false;
                         value = frac;
-                        animateExpand(false);
                         if (listener != null) listener.onChanged(value, true);
                         invalidate();
                     }
