@@ -882,11 +882,47 @@ public final class VortexGramAudioPlayer {
         int bitrateKbps = 0;
         long fileSizeBytes = 0L;
 
+        String formatQualityTier() {
+            String c = codec != null ? codec.toUpperCase(Locale.US) : "";
+            boolean losslessCodec = "FLAC".equals(c) || "ALAC".equals(c) || "WAV".equals(c) || "AIFF".equals(c) || "APE".equals(c);
+            if (losslessCodec) {
+                return bitrateKbps > 1411 ? "Hi-Res" : "Lossless";
+            }
+            if (bitrateKbps <= 0) return "";
+            if ("OPUS".equals(c) || "OGG".equals(c)) {
+                if (bitrateKbps >= 128) return "HQ";
+                if (bitrateKbps >= 64) return "SQ";
+                return "LQ";
+            }
+            if ("M4A".equals(c) || "AAC".equals(c)) {
+                if (bitrateKbps >= 192) return "HQ";
+                if (bitrateKbps >= 96) return "SQ";
+                return "LQ";
+            }
+            if (bitrateKbps >= 256) return "HQ";
+            if (bitrateKbps >= 128) return "SQ";
+            return "LQ";
+        }
+
+        boolean isHighQualityTier() {
+            String tier = formatQualityTier();
+            return "Hi-Res".equals(tier) || "Lossless".equals(tier) || "HQ".equals(tier);
+        }
+
         String formatQualityBadge() {
             if (codec.isEmpty() && bitrateKbps <= 0) return "";
-            if (!codec.isEmpty() && bitrateKbps > 0) return codec + " · " + bitrateKbps + " kbps";
-            if (!codec.isEmpty()) return codec;
-            return bitrateKbps + " kbps";
+            String tier = formatQualityTier();
+            StringBuilder sb = new StringBuilder();
+            if (!tier.isEmpty()) sb.append(tier);
+            if (!codec.isEmpty()) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(codec);
+            }
+            if (bitrateKbps > 0) {
+                if (sb.length() > 0) sb.append(" · ");
+                sb.append(bitrateKbps).append(" kbps");
+            }
+            return sb.toString();
         }
     }
 
