@@ -72,9 +72,6 @@ import java.util.regex.Pattern;
  */
 public final class VortexGramAudioPlayer {
 
-    public static final int OPTION_SLEEP_TIMER = 125;
-    public static final int OPTION_LYRICS = 126;
-
     private static final String LRCLIB_UA = "VortexGram/0.1.0 (https://github.com/vortexnode/VortexGram)";
     private static final int MAX_CACHE_FILES = 100;
     private static final long FADE_OUT_MS = 5000L;
@@ -89,7 +86,11 @@ public final class VortexGramAudioPlayer {
     private static volatile String mcGetCurPosMethodName = "";
     private static volatile String vpSetVolumeMethodName = "";
     private static volatile String msgOwnerFieldName = "";
-    private static volatile String amiAddSubItemMethodName = "";
+    private static volatile String ioAddDrawableMethodName = "";
+    private static volatile String ioAddGapMethodName = "";
+    private static volatile String ioThemeClassName = "";
+    private static volatile String ioThemeIconKeyField = "";
+    private static volatile String ioThemeTextKeyField = "";
 
     private static volatile boolean reflectionInit = false;
     private static Method mMcGetInstance;
@@ -100,11 +101,11 @@ public final class VortexGramAudioPlayer {
     private static Method mMcGetCurPos;
     private static Method mVpSetVolume;
     private static Field fMsgOwner;
-    private static Method mAmiAddSubItem;
-
-    // Active AudioPlayerAlert sub-item references for live label/visibility refresh
-    private static WeakReference<View> sleepSubItemRef = null;
-    private static WeakReference<View> lyricsSubItemRef = null;
+    private static Method mIoAddDrawable;
+    private static Method mIoAddGap;
+    private static int cachedThemeIconKey = 0;
+    private static int cachedThemeTextKey = 0;
+    private static boolean themeKeysResolved = false;
 
     // Sleep timer state
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -125,7 +126,7 @@ public final class VortexGramAudioPlayer {
     public static void registerAudioPlayerBridge(String packed) {
         if (packed == null || packed.isEmpty()) return;
         String[] parts = packed.split("\\|", -1);
-        if (parts.length >= 10) {
+        if (parts.length >= 14) {
             bridgeStatus = parts[0];
             mcGetInstanceName = parts[1];
             mcPauseMessageName = parts[2];
@@ -135,8 +136,13 @@ public final class VortexGramAudioPlayer {
             mcGetCurPosMethodName = parts[6];
             vpSetVolumeMethodName = parts[7];
             msgOwnerFieldName = parts[8];
-            amiAddSubItemMethodName = parts[9];
+            ioAddDrawableMethodName = parts[9];
+            ioAddGapMethodName = parts[10];
+            ioThemeClassName = parts[11];
+            ioThemeIconKeyField = parts[12];
+            ioThemeTextKeyField = parts[13];
             reflectionInit = false;
+            themeKeysResolved = false;
         }
         Context ctx = VortexGramPrefs.getAppContext();
         if (ctx != null) {
@@ -148,20 +154,41 @@ public final class VortexGramAudioPlayer {
         return bridgeStatus;
     }
 
-    private static void ensureReflection(Object sampleMsgObj, Object sampleOptionsBtn) {
+    private static void ensureReflection(Object sampleMsgObj, Object sampleItemOptions) {
+        if (sampleItemOptions != null) {
+            if (mIoAddDrawable == null && !ioAddDrawableMethodName.isEmpty()) {
+                try {
+                    mIoAddDrawable = sampleItemOptions.getClass().getDeclaredMethod(
+                        ioAddDrawableMethodName,
+                        int.class, Drawable.class, CharSequence.class, String.class, int.class, int.class, Runnable.class
+                    );
+                    mIoAddDrawable.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+            if (mIoAddGap == null && !ioAddGapMethodName.isEmpty()) {
+                try {
+                    mIoAddGap = sampleItemOptions.getClass().getDeclaredMethod(ioAddGapMethodName);
+                    mIoAddGap.setAccessible(true);
+                } catch (Throwable ignored) {}
+            }
+        }
+        if (!themeKeysResolved && !ioThemeClassName.isEmpty() && !ioThemeIconKeyField.isEmpty() && !ioThemeTextKeyField.isEmpty()) {
+            try {
+                Class<?> themeCls = Class.forName(ioThemeClassName);
+                Field fIcon = themeCls.getDeclaredField(ioThemeIconKeyField);
+                fIcon.setAccessible(true);
+                cachedThemeIconKey = fIcon.getInt(null);
+                Field fText = themeCls.getDeclaredField(ioThemeTextKeyField);
+                fText.setAccessible(true);
+                cachedThemeTextKey = fText.getInt(null);
+                themeKeysResolved = true;
+            } catch (Throwable ignored) {}
+        }
         if (reflectionInit) {
             if (fMsgOwner == null && sampleMsgObj != null && !msgOwnerFieldName.isEmpty()) {
                 try {
                     fMsgOwner = sampleMsgObj.getClass().getDeclaredField(msgOwnerFieldName);
                     fMsgOwner.setAccessible(true);
-                } catch (Throwable ignored) {}
-            }
-            if (mAmiAddSubItem == null && sampleOptionsBtn != null && !amiAddSubItemMethodName.isEmpty()) {
-                try {
-                    mAmiAddSubItem = sampleOptionsBtn.getClass().getMethod(
-                        amiAddSubItemMethodName,
-                        Drawable.class, String.class, int.class, boolean.class, int.class
-                    );
                 } catch (Throwable ignored) {}
             }
             return;
@@ -210,12 +237,6 @@ public final class VortexGramAudioPlayer {
                 fMsgOwner = sampleMsgObj.getClass().getDeclaredField(msgOwnerFieldName);
                 fMsgOwner.setAccessible(true);
             }
-            if (sampleOptionsBtn != null && !amiAddSubItemMethodName.isEmpty()) {
-                mAmiAddSubItem = sampleOptionsBtn.getClass().getMethod(
-                    amiAddSubItemMethodName,
-                    Drawable.class, String.class, int.class, boolean.class, int.class
-                );
-            }
             reflectionInit = true;
         } catch (Throwable t) {
             Context ctx = VortexGramPrefs.getAppContext();
@@ -226,81 +247,55 @@ public final class VortexGramAudioPlayer {
     }
 
     // -------------------------------------------------------------------------
-    // AudioPlayerAlert hooks
+    // AudioPlayerAlert ItemOptions popup hook
     // -------------------------------------------------------------------------
 
-    public static void onAudioPlayerCreated(Object alertObj, Object optionsButtonObj) {
-        if (alertObj == null || optionsButtonObj == null) return;
+    public static void onAudioPlayerOptionsMenu(Object alertObj, Object itemOptionsObj) {
+        if (alertObj == null || itemOptionsObj == null) return;
         try {
-            Context ctx = extractContext(alertObj);
+            final Context ctx = extractContext(alertObj);
             if (ctx == null) return;
             VortexGramPrefs.init(ctx);
-            ensureReflection(null, optionsButtonObj);
-            if (mAmiAddSubItem == null) {
-                VortexGramLogManager.w(ctx, "[AudioPlayer] addSubItem method unresolved, skipping menu inject");
+            boolean showSleep = VortexGramPrefs.isAudioSleepTimer(ctx);
+            boolean showLyrics = VortexGramPrefs.isAudioLyrics(ctx);
+            if (!showSleep && !showLyrics) return;
+
+            ensureReflection(null, itemOptionsObj);
+            if (mIoAddDrawable == null) {
+                VortexGramLogManager.w(ctx, "[AudioPlayer] ItemOptions.addDrawable unresolved, skipping menu inject");
                 return;
             }
-            boolean dark = VortexGramOneUi.isDark(ctx);
-            int iconColor = dark ? 0xFFE5E9F0 : 0xFF333940;
 
-            Object sleepView = mAmiAddSubItem.invoke(
-                optionsButtonObj,
-                createSleepTimerIcon(ctx, iconColor),
-                formatSleepMenuLabel(ctx),
-                OPTION_SLEEP_TIMER,
-                false,
-                0
-            );
-            if (sleepView instanceof View) {
-                View v = (View) sleepView;
-                v.setVisibility(VortexGramPrefs.isAudioSleepTimer(ctx) ? View.VISIBLE : View.GONE);
-                sleepSubItemRef = new WeakReference<>(v);
+            if (mIoAddGap != null) {
+                try {
+                    mIoAddGap.invoke(itemOptionsObj);
+                } catch (Throwable ignored) {}
             }
 
-            Object lyricsView = mAmiAddSubItem.invoke(
-                optionsButtonObj,
-                createLyricsIcon(ctx, iconColor),
-                VortexGramLocales.t(ctx, "audio_lyrics_menu"),
-                OPTION_LYRICS,
-                false,
-                0
-            );
-            if (lyricsView instanceof View) {
-                View v = (View) lyricsView;
-                v.setVisibility(VortexGramPrefs.isAudioLyrics(ctx) ? View.VISIBLE : View.GONE);
-                lyricsSubItemRef = new WeakReference<>(v);
+            int iconColorKey = cachedThemeIconKey;
+            int textColorKey = cachedThemeTextKey;
+
+            if (showSleep) {
+                String label = VortexGramLocales.t(ctx, "audio_sleep_timer_menu");
+                String subtext = formatSleepMenuSubtext(ctx);
+                Drawable icon = createSleepTimerIcon(ctx, Color.WHITE);
+                Runnable action = () -> showSleepTimerDialog(ctx);
+                mIoAddDrawable.invoke(itemOptionsObj, 0, icon, label, subtext, iconColorKey, textColorKey, action);
             }
-            VortexGramLogManager.i(ctx, "[AudioPlayer] menu injected (sleep=" + VortexGramPrefs.isAudioSleepTimer(ctx)
-                + ", lyrics=" + VortexGramPrefs.isAudioLyrics(ctx) + ")");
+
+            if (showLyrics) {
+                String label = VortexGramLocales.t(ctx, "audio_lyrics_menu");
+                Drawable icon = createLyricsIcon(ctx, Color.WHITE);
+                Runnable action = () -> showLyricsDialog(ctx);
+                mIoAddDrawable.invoke(itemOptionsObj, 0, icon, label, null, iconColorKey, textColorKey, action);
+            }
+
+            VortexGramLogManager.i(ctx, "[AudioPlayer] ItemOptions menu injected (sleep=" + showSleep
+                + ", lyrics=" + showLyrics + ", themeKeys=" + themeKeysResolved + ")");
         } catch (Throwable t) {
             Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx != null) VortexGramLogManager.e(ctx, "[AudioPlayer] onAudioPlayerCreated failed", t);
+            if (ctx != null) VortexGramLogManager.e(ctx, "[AudioPlayer] onAudioPlayerOptionsMenu failed", t);
         }
-    }
-
-    public static void onAudioPlayerUpdated(Object alertObj) {
-        try {
-            Context ctx = extractContext(alertObj);
-            if (ctx == null) return;
-            refreshMenuItemsUi(ctx);
-        } catch (Throwable ignored) {}
-    }
-
-    public static boolean onAudioPlayerMenuClick(Object alertObj, int itemId) {
-        if (itemId != OPTION_SLEEP_TIMER && itemId != OPTION_LYRICS) {
-            return false;
-        }
-        Context ctx = extractContext(alertObj);
-        if (ctx == null) return true;
-        if (itemId == OPTION_SLEEP_TIMER) {
-            showSleepTimerDialog(ctx);
-            return true;
-        }
-        if (itemId == OPTION_LYRICS) {
-            showLyricsDialog(ctx);
-            return true;
-        }
-        return false;
     }
 
     private static Context extractContext(Object alertObj) {
@@ -310,46 +305,13 @@ public final class VortexGramAudioPlayer {
         return VortexGramPrefs.getAppContext();
     }
 
-    private static void refreshMenuItemsUi(Context ctx) {
-        View sleepV = sleepSubItemRef != null ? sleepSubItemRef.get() : null;
-        if (sleepV != null) {
-            boolean enabled = VortexGramPrefs.isAudioSleepTimer(ctx);
-            sleepV.setVisibility(enabled ? View.VISIBLE : View.GONE);
-            updateSubItemText(sleepV, formatSleepMenuLabel(ctx));
-        }
-        View lyricsV = lyricsSubItemRef != null ? lyricsSubItemRef.get() : null;
-        if (lyricsV != null) {
-            lyricsV.setVisibility(VortexGramPrefs.isAudioLyrics(ctx) ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    private static void updateSubItemText(View subItem, String text) {
-        if (subItem == null || text == null) return;
-        try {
-            Method setText = subItem.getClass().getMethod("setText", CharSequence.class);
-            setText.invoke(subItem, text);
-            return;
-        } catch (Throwable ignored) {}
-        if (subItem instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) subItem;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View child = vg.getChildAt(i);
-                if (child instanceof TextView) {
-                    ((TextView) child).setText(text);
-                    return;
-                }
-            }
-        }
-    }
-
-    private static String formatSleepMenuLabel(Context ctx) {
-        String base = VortexGramLocales.t(ctx, "audio_sleep_timer_menu");
-        if (!sleepTimerActive) return base;
+    private static String formatSleepMenuSubtext(Context ctx) {
+        if (!sleepTimerActive) return null;
         if (sleepEndOfTrack) {
-            return base + " (" + VortexGramLocales.t(ctx, "audio_sleep_end_of_track_short") + ")";
+            return VortexGramLocales.t(ctx, "audio_sleep_end_of_track_short");
         }
         long remMs = Math.max(0L, sleepEndUptimeMs - SystemClock.elapsedRealtime());
-        return base + " (" + formatCountdown(remMs) + ")";
+        return formatCountdown(remMs);
     }
 
     private static String formatCountdown(long ms) {
@@ -775,7 +737,6 @@ public final class VortexGramAudioPlayer {
         Object mc = getMediaController();
         if (mc != null) setAudioPlayerVolume(mc, 1.0f);
         startSleepTicker(ctx.getApplicationContext());
-        refreshMenuItemsUi(ctx);
         VortexGramLogManager.i(ctx, "[AudioPlayer] SleepTimer started: " + minutes + " min");
         Toast.makeText(ctx,
             VortexGramLocales.t(ctx, "audio_sleep_toast_set") + ": " + minutes + " "
@@ -799,7 +760,6 @@ public final class VortexGramAudioPlayer {
         sleepInitialTrackKey = meta.trackKey;
         setAudioPlayerVolume(mc, 1.0f);
         startSleepTicker(ctx.getApplicationContext());
-        refreshMenuItemsUi(ctx);
         VortexGramLogManager.i(ctx, "[AudioPlayer] SleepTimer started: end_of_track key=" + sleepInitialTrackKey);
         Toast.makeText(ctx,
             VortexGramLocales.t(ctx, "audio_sleep_toast_set") + ": "
@@ -821,8 +781,7 @@ public final class VortexGramAudioPlayer {
             sleepFadeApplied = false;
         }
         if (ctx != null) {
-            refreshMenuItemsUi(ctx);
-            if (wasActive) {
+                if (wasActive) {
                 VortexGramLogManager.i(ctx, "[AudioPlayer] SleepTimer cancelled reason=" + reason);
             }
             if (showToast) {
@@ -898,14 +857,10 @@ public final class VortexGramAudioPlayer {
                     }
                 }
 
-                // Update dialog & menu label live
+                // Update open dialog status live
                 TextView statusView = sleepDialogStatusRef != null ? sleepDialogStatusRef.get() : null;
                 if (statusView != null) {
                     statusView.setText(buildSleepStatusText(appCtx));
-                }
-                View sleepV = sleepSubItemRef != null ? sleepSubItemRef.get() : null;
-                if (sleepV != null && sleepV.isShown()) {
-                    updateSubItemText(sleepV, formatSleepMenuLabel(appCtx));
                 }
 
                 mainHandler.postDelayed(this, 250L);
@@ -928,7 +883,6 @@ public final class VortexGramAudioPlayer {
             Object curMc = getMediaController();
             if (curMc != null) setAudioPlayerVolume(curMc, 1.0f);
             sleepFadeApplied = false;
-            refreshMenuItemsUi(appCtx);
         }, 180L);
     }
 
