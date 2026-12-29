@@ -122,6 +122,7 @@ public final class VortexGramPrefs {
     public static final String KEY_APP_ICON = "vg_app_icon";
     public static final String KEY_NOTIF_ICON = "vg_notif_icon";
     public static final String KEY_VORTEX_AUDIO_PLAYER = "vg_vortex_audio_player";
+    public static final String KEY_AUDIO_WAVE_REACTIVE = "vg_audio_wave_reactive";
     public static final String KEY_AUDIO_SLEEP_TIMER = "vg_audio_sleep_timer";
     public static final String KEY_AUDIO_LYRICS = "vg_audio_lyrics";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
@@ -1382,5 +1383,15 @@ public final class VortexGramPrefs {
     public static void setVortexAudioPlayer(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_VORTEX_AUDIO_PLAYER, enabled).apply();
+    }
+
+    public static boolean isAudioWaveReactive(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_AUDIO_WAVE_REACTIVE, false);
+    }
+
+    public static void setAudioWaveReactive(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_AUDIO_WAVE_REACTIVE, enabled).apply();
     }
 }

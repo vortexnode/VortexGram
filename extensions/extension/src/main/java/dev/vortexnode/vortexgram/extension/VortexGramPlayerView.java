@@ -1,11 +1,14 @@
 package dev.vortexnode.vortexgram.extension;
 
+import android.Manifest;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.audiofx.Visualizer;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -650,19 +653,14 @@ public final class VortexGramPlayerView extends FrameLayout {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // ---------------------------------------------------------------------
-        // 3. Track Info Row: Marquee Title + Artist + Live Add/In-Profile Icon
+        // 3. Track Info Block: Full-Width Marquee Title + Artist Row with Profile Icon
         // ---------------------------------------------------------------------
-        LinearLayout infoRow = new LinearLayout(ctx);
-        infoRow.setOrientation(LinearLayout.HORIZONTAL);
-        infoRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout infoCol = new LinearLayout(ctx);
+        infoCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        infoLp.bottomMargin = dp(10);
-        contentCol.addView(infoRow, infoLp);
-
-        LinearLayout textCol = new LinearLayout(ctx);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        infoRow.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        infoLp.bottomMargin = dp(6);
+        contentCol.addView(infoCol, infoLp);
 
         titleTv = new TextView(ctx);
         titleTv.setTextColor(0xFFFFFFFF);
@@ -674,31 +672,40 @@ public final class VortexGramPlayerView extends FrameLayout {
         titleTv.setHorizontalFadingEdgeEnabled(true);
         titleTv.setFadingEdgeLength(dp(22));
         titleTv.setSelected(true);
-        textCol.addView(titleTv);
+        infoCol.addView(titleTv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout artistRow = new LinearLayout(ctx);
+        artistRow.setOrientation(LinearLayout.HORIZONTAL);
+        artistRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams artRowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        artRowLp.topMargin = dp(1);
+        infoCol.addView(artistRow, artRowLp);
 
         artistTv = new TextView(ctx);
         artistTv.setTextColor(0xB3FFFFFF);
         artistTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         artistTv.setSingleLine(true);
         artistTv.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        artLp.topMargin = dp(2);
-        textCol.addView(artistTv, artLp);
+        artistRow.addView(artistTv, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        profileBtn = buildCleanIconBtn(VortexGramAudioPlayer.createProfileMusicIcon(ctx, 0xB8FFFFFF), 9);
+        profileBtn = buildCleanIconBtn(VortexGramAudioPlayer.createProfileMusicIcon(ctx, 0xB8FFFFFF), 5);
         profileBtn.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             triggerProfileToggle();
         });
-        LinearLayout.LayoutParams profLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        LinearLayout.LayoutParams profLp = new LinearLayout.LayoutParams(dp(32), dp(32));
         profLp.leftMargin = dp(10);
-        infoRow.addView(profileBtn, profLp);
+        artistRow.addView(profileBtn, profLp);
 
         // ---------------------------------------------------------------------
         // 4. One UI 9 Comet SeekBar (Glowing Expanding Comet Wedge + Glass Thumb)
         // ---------------------------------------------------------------------
         seekBar = new OneUi9CometSeekBar(ctx);
+        seekBar.setAudioReactiveEnabled(VortexGramPrefs.isAudioWaveReactive(ctx));
+        seekBar.setPlaybackSpeed(VortexGramAudioPlayer.getPlaybackSpeed());
         seekBar.setOnSeekListener(new OneUi9CometSeekBar.OnSeekListener() {
             @Override
             public void onSeekStart(float fraction) {
@@ -1312,6 +1319,8 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         // Playback speed label
         float spd = VortexGramAudioPlayer.getPlaybackSpeed();
+        seekBar.setPlaybackSpeed(spd);
+        seekBar.setAudioReactiveEnabled(VortexGramPrefs.isAudioWaveReactive(ctx));
         String spdLabel = formatSpeedShort(spd);
         if (!spdLabel.equals(speedBtn.getText().toString())) {
             speedBtn.setText(spdLabel);
@@ -2644,6 +2653,7 @@ public final class VortexGramPlayerView extends FrameLayout {
             void onSeekEnd(float fraction);
         }
 
+        private final Context appCtx;
         private final Paint unplayedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint barGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint playedBarPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2651,7 +2661,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         private final Paint waveBackRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint waveFrontPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint waveShimmerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint waveFrontRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint waveFrontBloomPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbCenterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2669,10 +2679,19 @@ public final class VortexGramPlayerView extends FrameLayout {
         private float dragExpand = 0f;
         private float waveAmp = 0f;
         private float wavePhase = 0f;
+        private float playbackSpeed = 1.0f;
         private long lastFrameMs = 0L;
         private int accentColor = DEFAULT_ACCENT_COLOR;
         private ValueAnimator dragAnim;
         private OnSeekListener listener;
+
+        // Optional live beat-reactive mode via Android Visualizer (graceful fallback to procedural wave)
+        private boolean audioReactiveEnabled = false;
+        private Visualizer visualizer;
+        private volatile float liveAudioEnergy = 0f;
+        private volatile long lastAudioSignalMs = 0L;
+        private float smoothedAudioEnergy = 0f;
+        private boolean loggedPermSkip = false;
 
         // Cached wave shaders
         private float lastWaveTop = -1f;
@@ -2694,8 +2713,16 @@ public final class VortexGramPlayerView extends FrameLayout {
                     waveAmp = targetAmp;
                 }
 
+                boolean hasLiveSignal = audioReactiveEnabled && visualizer != null
+                    && (now - lastAudioSignalMs) < 900L;
+                float targetEnergy = hasLiveSignal ? liveAudioEnergy : 0f;
+                float lerpRate = targetEnergy > smoothedAudioEnergy ? 18.0f : 7.5f;
+                smoothedAudioEnergy += (targetEnergy - smoothedAudioEnergy) * Math.min(1f, dt * lerpRate);
+
                 if (playing || dragging) {
-                    wavePhase += dt * (dragging ? 4.4f : 3.2f);
+                    float speedMul = dragging ? 1.38f : playbackSpeed;
+                    float beatBoost = hasLiveSignal ? (1.0f + 0.42f * smoothedAudioEnergy) : 1.0f;
+                    wavePhase += dt * (3.2f * speedMul * beatBoost);
                     if (wavePhase > 6283f) wavePhase -= 6283f;
                 }
 
@@ -2710,6 +2737,7 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         OneUi9CometSeekBar(Context ctx) {
             super(ctx);
+            this.appCtx = ctx.getApplicationContext();
             this.density = ctx.getResources().getDisplayMetrics().density;
 
             unplayedPaint.setColor(0x55FFFFFF);
@@ -2720,17 +2748,18 @@ public final class VortexGramPlayerView extends FrameLayout {
 
             waveBackPaint.setStyle(Paint.Style.FILL);
             waveBackRimPaint.setStyle(Paint.Style.STROKE);
-            waveBackRimPaint.setStrokeWidth(1.35f * density);
+            waveBackRimPaint.setStrokeWidth(1.0f * density);
             waveBackRimPaint.setStrokeCap(Paint.Cap.ROUND);
             waveBackRimPaint.setStrokeJoin(Paint.Join.ROUND);
 
             waveFrontPaint.setStyle(Paint.Style.FILL);
             waveShimmerPaint.setStyle(Paint.Style.FILL);
 
-            waveFrontRimPaint.setStyle(Paint.Style.STROKE);
-            waveFrontRimPaint.setStrokeWidth(1.45f * density);
-            waveFrontRimPaint.setStrokeCap(Paint.Cap.ROUND);
-            waveFrontRimPaint.setStrokeJoin(Paint.Join.ROUND);
+            // Soft pearlescent inner crest bloom (clipped inside waveFrontPath, no harsh outer wire)
+            waveFrontBloomPaint.setStyle(Paint.Style.STROKE);
+            waveFrontBloomPaint.setStrokeWidth(3.4f * density);
+            waveFrontBloomPaint.setStrokeCap(Paint.Cap.ROUND);
+            waveFrontBloomPaint.setStrokeJoin(Paint.Join.ROUND);
 
             thumbHaloPaint.setStyle(Paint.Style.FILL);
             thumbCenterPaint.setStyle(Paint.Style.FILL);
@@ -2751,6 +2780,19 @@ public final class VortexGramPlayerView extends FrameLayout {
             invalidate();
         }
 
+        void setPlaybackSpeed(float speed) {
+            float clamped = Math.max(0.5f, Math.min(2.5f, speed));
+            if (Math.abs(clamped - playbackSpeed) < 0.02f) return;
+            playbackSpeed = clamped;
+        }
+
+        void setAudioReactiveEnabled(boolean enabled) {
+            if (audioReactiveEnabled == enabled) return;
+            audioReactiveEnabled = enabled;
+            loggedPermSkip = false;
+            syncVisualizerState();
+        }
+
         void setProgress(float fraction) {
             float clamped = Math.max(0f, Math.min(1f, fraction));
             if (Math.abs(clamped - progress) < 0.0005f) return;
@@ -2761,9 +2803,77 @@ public final class VortexGramPlayerView extends FrameLayout {
         void setPlaying(boolean isPlaying) {
             if (this.playing == isPlaying) return;
             this.playing = isPlaying;
+            syncVisualizerState();
             removeCallbacks(animTicker);
             lastFrameMs = SystemClock.uptimeMillis();
             postOnAnimation(animTicker);
+        }
+
+        private void syncVisualizerState() {
+            boolean shouldRun = audioReactiveEnabled && playing && isAttachedToWindow();
+            if (!shouldRun) {
+                releaseVisualizer();
+                return;
+            }
+            if (visualizer != null) return;
+            try {
+                if (Build.VERSION.SDK_INT >= 23
+                        && appCtx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    if (!loggedPermSkip) {
+                        loggedPermSkip = true;
+                        VortexGramLogManager.i(appCtx, "[VortexPlayer] wave_visualizer skipped (no RECORD_AUDIO), using procedural wave");
+                    }
+                    return;
+                }
+                int[] range = Visualizer.getCaptureSizeRange();
+                int capSize = (range != null && range.length > 0)
+                    ? Math.min(256, Math.max(range[0], 128))
+                    : 128;
+                Visualizer v = new Visualizer(0);
+                v.setCaptureSize(capSize);
+                int rate = Math.min(Visualizer.getMaxCaptureRate(), 20000);
+                v.setDataCaptureListener(new Visualizer.OnDataCaptureListener() {
+                    @Override
+                    public void onWaveFormDataCapture(Visualizer vis, byte[] waveform, int samplingRate) {}
+
+                    @Override
+                    public void onFftDataCapture(Visualizer vis, byte[] fft, int samplingRate) {
+                        if (fft == null || fft.length < 12) return;
+                        int bins = Math.min(14, (fft.length / 2) - 1);
+                        float sum = 0f;
+                        for (int i = 1; i <= bins; i++) {
+                            int re = fft[2 * i];
+                            int im = fft[2 * i + 1];
+                            float mag = (float) Math.hypot(re, im);
+                            float wBin = i <= 4 ? 1.45f : 0.85f;
+                            sum += mag * wBin;
+                        }
+                        float avg = sum / Math.max(1, bins);
+                        if (avg > 0.35f) {
+                            lastAudioSignalMs = SystemClock.uptimeMillis();
+                        }
+                        float norm = Math.max(0f, Math.min(1f, (float) Math.pow(avg / 42f, 0.78)));
+                        liveAudioEnergy = norm;
+                    }
+                }, rate, false, true);
+                v.setEnabled(true);
+                visualizer = v;
+                VortexGramLogManager.i(appCtx, "[VortexPlayer] wave_visualizer attached cap=" + capSize + " rate_mhz=" + rate);
+            } catch (Throwable t) {
+                releaseVisualizer();
+                VortexGramLogManager.w(appCtx, "[VortexPlayer] wave_visualizer unavailable: " + t.getMessage());
+            }
+        }
+
+        private void releaseVisualizer() {
+            if (visualizer != null) {
+                try { visualizer.setEnabled(false); } catch (Throwable ignored) {}
+                try { visualizer.setDataCaptureListener(null, 0, false, false); } catch (Throwable ignored) {}
+                try { visualizer.release(); } catch (Throwable ignored) {}
+                visualizer = null;
+            }
+            liveAudioEnergy = 0f;
+            lastAudioSignalMs = 0L;
         }
 
         private void animateDrag(boolean active) {
@@ -2778,9 +2888,16 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
 
         @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            syncVisualizerState();
+        }
+
+        @Override
         protected void onDetachedFromWindow() {
             playing = false;
             dragging = false;
+            releaseVisualizer();
             removeCallbacks(animTicker);
             if (dragAnim != null) {
                 dragAnim.cancel();
@@ -2811,14 +2928,14 @@ public final class VortexGramPlayerView extends FrameLayout {
 
                 // Full, sculptural envelope (strictly 0 at ends, gently fuller toward center-right like One UI 9)
                 float sinEnv = (float) Math.sin(u * Math.PI);
-                float env = (float) Math.pow(sinEnv, 0.72) * (0.86f + biasRight * u);
+                float env = (float) Math.pow(sinEnv, 0.70) * (0.88f + biasRight * u);
 
-                // Multi-harmonic fluid music wave with lively crossing hills
+                // Multi-harmonic fluid music wave with lush crossing hills
                 float w1 = 0.50f + 0.50f * (float) Math.sin(u * (float) Math.PI * freq1 - primaryPhase);
                 float w2 = 0.50f + 0.50f * (float) Math.sin(u * (float) Math.PI * freq2 + secondaryPhase);
                 float w3 = 0.50f + 0.50f * (float) Math.sin(u * (float) Math.PI * (freq1 + 1.4f) - primaryPhase * 1.45f);
 
-                float hVal = maxHeight * env * (0.34f + 0.40f * w1 + 0.18f * w2 + 0.08f * w3);
+                float hVal = maxHeight * env * (0.40f + 0.36f * w1 + 0.16f * w2 + 0.08f * w3);
                 float y = baseY - hVal;
 
                 if (i == 0) {
@@ -2849,7 +2966,7 @@ public final class VortexGramPlayerView extends FrameLayout {
             float rightX = w - padX;
             float span = Math.max(1f, rightX - leftX);
             // Lower baseline slightly so the tall sculptural wave above the bar sits centered in the 48dp box
-            float cy = h * 0.62f;
+            float cy = h * 0.64f;
             float thumbX = leftX + span * progress;
             float thumbR = (8.0f + 1.8f * dragExpand) * density;
             float barHalfH = 2.3f * density;
@@ -2866,17 +2983,19 @@ public final class VortexGramPlayerView extends FrameLayout {
             float playedLen = playedEnd - leftX;
 
             if (playedLen > 2f * density) {
-                // Soft ambient glow behind the played bar
-                barGlowPaint.setColor(VortexGramAudioPlayer.withAlpha(accentColor, (int) (46 + 24 * dragExpand)));
-                trackRect.set(leftX - 2f * density, cy - barHalfH - 2.6f * density, playedEnd + 2f * density, cy + barHalfH + 2.6f * density);
-                canvas.drawRoundRect(trackRect, barHalfH + 2.6f * density, barHalfH + 2.6f * density, barGlowPaint);
+                // Tight upward ambient glow only so bottom edge of playedBar stays razor-crisp like One UI 9
+                barGlowPaint.setColor(VortexGramAudioPlayer.withAlpha(accentColor, (int) (32 + 18 * dragExpand)));
+                trackRect.set(leftX - 1.2f * density, cy - barHalfH - 2.0f * density, playedEnd + 1.2f * density, cy + barHalfH + 0.3f * density);
+                canvas.drawRoundRect(trackRect, barHalfH + 1.2f * density, barHalfH + 1.2f * density, barGlowPaint);
 
                 // 2. Three-layer iridescent One UI 9 Silk Wave rising strictly ABOVE the played bar
                 float baseY = cy;
                 float lenFactor = Math.min(1f, playedLen / (38f * density));
-                // Organic musical pulse modulation so wave height breathes rhythmically
-                float rhythm = 0.84f + 0.16f * (float) Math.sin(wavePhase * 0.85f) * (float) Math.cos(wavePhase * 0.42f);
-                float maxWaveH = (13.2f + 2.8f * dragExpand) * density * waveAmp * lenFactor * rhythm;
+                boolean hasLiveAudio = audioReactiveEnabled && visualizer != null
+                    && (SystemClock.uptimeMillis() - lastAudioSignalMs) < 900L;
+                float procRhythm = 0.84f + 0.16f * (float) Math.sin(wavePhase * 0.85f) * (float) Math.cos(wavePhase * 0.42f);
+                float rhythm = hasLiveAudio ? (0.48f + 0.82f * smoothedAudioEnergy) : procRhythm;
+                float maxWaveH = (15.2f + 2.8f * dragExpand) * density * waveAmp * lenFactor * rhythm;
 
                 if (maxWaveH > 0.6f) {
                     float waveTop = baseY - maxWaveH;
@@ -2888,26 +3007,26 @@ public final class VortexGramPlayerView extends FrameLayout {
                         lastWaveAccent = accentColor;
 
                         // Back wave: rich luminous accent silk gradient
-                        int backTop = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.36f), 228);
-                        int backBot = VortexGramAudioPlayer.withAlpha(accentColor, 175);
+                        int backTop = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.38f), 224);
+                        int backBot = VortexGramAudioPlayer.withAlpha(accentColor, 178);
                         waveBackPaint.setShader(new LinearGradient(
                             0f, waveTop, 0f, baseY,
                             backTop, backBot, Shader.TileMode.CLAMP
                         ));
 
-                        // Front wave: bright pearlescent white-pastel silk fusing seamlessly into played bar
-                        int frontTop = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.88f), 248);
-                        int frontMid = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.52f), 228);
-                        int frontBot = VortexGramAudioPlayer.withAlpha(vividAccent, 210);
+                        // Front wave: fuller creamy pearlescent white-pastel silk fusing into played bar
+                        int frontTop = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.92f), 252);
+                        int frontMid = VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.60f), 235);
+                        int frontBot = VortexGramAudioPlayer.withAlpha(vividAccent, 224);
                         waveFrontPaint.setShader(new LinearGradient(
                             0f, waveTop, 0f, baseY,
                             new int[] { frontTop, frontMid, frontBot },
-                            new float[] { 0.0f, 0.50f, 1.0f },
+                            new float[] { 0.0f, 0.58f, 1.0f },
                             Shader.TileMode.CLAMP
                         ));
                     }
 
-                    // Layer A: Back counter-flowing accent silk wave (peeks behind/above the front crest)
+                    // Layer A: Back counter-flowing accent silk wave
                     buildSilkWave(
                         waveBackPath, waveBackRimPath,
                         leftX + barHalfH * 0.5f, playedEnd, baseY,
@@ -2916,20 +3035,20 @@ public final class VortexGramPlayerView extends FrameLayout {
                         1.85f, 3.1f, 0.24f
                     );
                     canvas.drawPath(waveBackPath, waveBackPaint);
-                    waveBackRimPaint.setColor(VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.48f), 205));
+                    waveBackRimPaint.setColor(VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFFFFF, 0.50f), 105));
                     canvas.drawPath(waveBackRimPath, waveBackRimPaint);
 
                     // Layer B: Front forward-flowing bright pearlescent silk wave
                     buildSilkWave(
                         waveFrontPath, waveFrontRimPath,
                         leftX + barHalfH * 0.5f, playedEnd, baseY,
-                        maxWaveH * 0.96f,
+                        maxWaveH * 0.98f,
                         wavePhase, -wavePhase * 0.72f + 2.1f,
                         2.15f, 3.5f, 0.28f
                     );
                     canvas.drawPath(waveFrontPath, waveFrontPaint);
 
-                    // Layer C: Gliding liquid specular shimmer sweeping left-to-right inside the front wave
+                    // Layer C: Gliding liquid specular shimmer + soft inner crest luminescence clipped inside front wave
                     float shimmerSpan = playedLen + 56f * density;
                     float shimmerProgress = (wavePhase * 0.16f) % 1.0f;
                     if (shimmerProgress < 0f) shimmerProgress += 1.0f;
@@ -2937,18 +3056,16 @@ public final class VortexGramPlayerView extends FrameLayout {
                     float shimmerHalfW = Math.max(18f * density, playedLen * 0.22f);
                     waveShimmerPaint.setShader(new LinearGradient(
                         sx - shimmerHalfW, cy, sx + shimmerHalfW, cy,
-                        new int[] { 0x00FFFFFF, 0x8CFFFFFF, 0x00FFFFFF },
+                        new int[] { 0x00FFFFFF, 0x82FFFFFF, 0x00FFFFFF },
                         new float[] { 0.0f, 0.5f, 1.0f },
                         Shader.TileMode.CLAMP
                     ));
+                    waveFrontBloomPaint.setColor(VortexGramAudioPlayer.withAlpha(0xFFFFFFFF, 118));
                     canvas.save();
                     canvas.clipPath(waveFrontPath);
                     canvas.drawRect(leftX, waveTop - 4f * density, playedEnd, baseY, waveShimmerPaint);
+                    canvas.drawPath(waveFrontRimPath, waveFrontBloomPaint);
                     canvas.restore();
-
-                    // Crisp luminous white-pastel top crest highlight
-                    waveFrontRimPaint.setColor(VortexGramAudioPlayer.withAlpha(0xFFFFFFFF, 225));
-                    canvas.drawPath(waveFrontRimPath, waveFrontRimPaint);
                 }
 
                 // 3. Flat, straight uniform played bar (4.6dp) fused seamlessly with the wave base
