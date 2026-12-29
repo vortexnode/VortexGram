@@ -44,6 +44,7 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Full-screen Vortex Player (Stage 4.1 Step 2):
@@ -152,7 +153,10 @@ public final class VortexGramPlayerView extends FrameLayout {
     public static void attach(final Object alertObj, final Context ctx) {
         if (!(alertObj instanceof Dialog) || ctx == null) return;
         final Dialog dialog = (Dialog) alertObj;
-        Runnable attachTask = () -> {
+        final AtomicBoolean mounted = new AtomicBoolean(false);
+
+        final Runnable mountTask = () -> {
+            if (!mounted.compareAndSet(false, true)) return;
             try {
                 Window w = dialog.getWindow();
                 if (w == null) {
@@ -167,39 +171,111 @@ public final class VortexGramPlayerView extends FrameLayout {
                     VortexGramLogManager.w(ctx, "[VortexPlayer] attach skipped: root ViewGroup not found");
                     return;
                 }
-                ViewGroup rootGroup = (ViewGroup) contentView;
+                final ViewGroup rootGroup = (ViewGroup) contentView;
                 View existing = rootGroup.findViewWithTag(TAG_VORTEX_PLAYER);
                 if (existing != null) {
                     rootGroup.removeView(existing);
                 }
 
-                VortexGramPlayerView playerView = new VortexGramPlayerView(ctx, alertObj, dialog);
+                final VortexGramPlayerView playerView = new VortexGramPlayerView(ctx, alertObj, dialog);
                 playerView.setTag(TAG_VORTEX_PLAYER);
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 );
                 rootGroup.addView(playerView, lp);
+                if (Build.VERSION.SDK_INT >= 20) {
+                    playerView.requestApplyInsets();
+                }
+
+                // Subtle Spotify-style entrance transition
+                float enterShift = playerView.dp(28);
+                playerView.setAlpha(0f);
+                playerView.setTranslationY(enterShift);
+                playerView.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .start();
 
                 int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
                 int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
                 int qSize = VortexGramAudioPlayer.getPlaylist().size();
                 float spd = VortexGramAudioPlayer.getPlaybackSpeed();
                 boolean hasCover = VortexGramAudioPlayer.getAlertCoverBitmap(alertObj) != null;
-                VortexGramLogManager.i(ctx, "[VortexPlayer] attached mode=vortex_player screen="
-                    + screenW + "x" + screenH + " cover=" + hasCover + " queue=" + qSize
-                    + " speed=" + spd + "x bridge=" + VortexGramAudioPlayer.getBridgeStatus());
+                VortexGramLogManager.i(ctx, "[VortexPlayer] attached mode=vortex_player parent="
+                    + rootGroup.getClass().getSimpleName() + " children=" + rootGroup.getChildCount()
+                    + " showing=" + dialog.isShowing() + " screen=" + screenW + "x" + screenH
+                    + " cover=" + hasCover + " queue=" + qSize + " speed=" + spd
+                    + "x bridge=" + VortexGramAudioPlayer.getBridgeStatus());
+
+                // Verification log after first layout pass to confirm on-screen rendering
+                VortexGramAudioPlayer.mainHandler.postDelayed(() -> {
+                    try {
+                        boolean coverNow = VortexGramAudioPlayer.getAlertCoverBitmap(alertObj) != null;
+                        VortexGramLogManager.i(ctx, "[VortexPlayer] layout_check size="
+                            + playerView.getWidth() + "x" + playerView.getHeight()
+                            + " vis=" + playerView.getVisibility()
+                            + " attached=" + playerView.isAttachedToWindow()
+                            + " parentChildren=" + rootGroup.getChildCount()
+                            + " cover=" + coverNow);
+                    } catch (Throwable ignored) {}
+                }, 350L);
             } catch (Throwable t) {
                 VortexGramLogManager.e(ctx, "[VortexPlayer] attach failed", t);
             }
         };
 
-        Window w = dialog.getWindow();
-        if (w != null && w.findViewById(android.R.id.content) != null) {
-            attachTask.run();
-        } else {
-            VortexGramAudioPlayer.mainHandler.post(attachTask);
+        // Wait until BottomSheet.onCreate() -> setContentView(container) finishes!
+        // In AudioPlayerAlert.<init>(), android.R.id.content already exists on PhoneWindow,
+        // so adding synchronously gets wiped by setContentView(container) during dialog.show().
+        View anchor = null;
+        View[] btns = VortexGramAudioPlayer.getAlertButtons(alertObj);
+        if (btns != null) {
+            for (View b : btns) {
+                if (b != null) {
+                    anchor = b;
+                    break;
+                }
+            }
         }
+
+        if (anchor != null) {
+            if (anchor.isAttachedToWindow() && dialog.isShowing()) {
+                anchor.post(mountTask);
+            } else {
+                final View finalAnchor = anchor;
+                finalAnchor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override
+                    public void onViewAttachedToWindow(View v) {
+                        v.removeOnAttachStateChangeListener(this);
+                        v.post(mountTask);
+                    }
+
+                    @Override
+                    public void onViewDetachedFromWindow(View v) {
+                        v.removeOnAttachStateChangeListener(this);
+                    }
+                });
+            }
+        }
+
+        // Safety fallback poll in case anchor was unavailable or already attached before listener
+        final int[] attempts = {0};
+        final Runnable pollFallback = new Runnable() {
+            @Override
+            public void run() {
+                if (mounted.get()) return;
+                if (dialog.isShowing()) {
+                    mountTask.run();
+                    return;
+                }
+                if (attempts[0]++ < 20) {
+                    VortexGramAudioPlayer.mainHandler.postDelayed(this, 35L);
+                }
+            }
+        };
+        VortexGramAudioPlayer.mainHandler.postDelayed(pollFallback, 50L);
     }
 
     private VortexGramPlayerView(Context ctx, Object alertObj, Dialog dialog) {
@@ -214,7 +290,9 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         contentCol = new LinearLayout(ctx);
         contentCol.setOrientation(LinearLayout.VERTICAL);
-        contentCol.setPadding(dp(20), dp(14), dp(20), dp(18));
+        int initTopInset = getResourceBarHeight("status_bar_height");
+        int initBotInset = getResourceBarHeight("navigation_bar_height");
+        contentCol.setPadding(dp(20), dp(10) + initTopInset, dp(20), dp(16) + initBotInset);
         addView(contentCol, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -838,6 +916,10 @@ public final class VortexGramPlayerView extends FrameLayout {
                 if (trackChanged) {
                     VortexGramLogManager.i(ctx, "[VortexPlayer] track_changed title='" + meta.cleanTitle
                         + "' artist='" + meta.cleanArtist + "' dur=" + meta.durationSec + "s cover="
+                        + coverBmp.getWidth() + "x" + coverBmp.getHeight()
+                        + " ambient=#" + Integer.toHexString(ambient[0]));
+                } else {
+                    VortexGramLogManager.i(ctx, "[VortexPlayer] cover_loaded "
                         + coverBmp.getWidth() + "x" + coverBmp.getHeight()
                         + " ambient=#" + Integer.toHexString(ambient[0]));
                 }
@@ -1536,6 +1618,14 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
         String s = String.format(Locale.US, "%.2f", speed).replaceAll("0+$", "");
         return s + "x";
+    }
+
+    private int getResourceBarHeight(String resName) {
+        try {
+            int resId = ctx.getResources().getIdentifier(resName, "dimen", "android");
+            if (resId > 0) return ctx.getResources().getDimensionPixelSize(resId);
+        } catch (Throwable ignored) {}
+        return 0;
     }
 
     private int dp(float v) {
