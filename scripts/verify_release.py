@@ -140,6 +140,13 @@ def main() -> int:
             # 8. Verify Telegram drawable lookup includes org.telegram.messenger.web (renamed package breaks getPackageName-only lookup)
             if "resolveTgDrawable" in java_txt and "org.telegram.messenger.web" not in java_txt:
                 errors.append("VortexGramChatList.java: resolveTgDrawable must include org.telegram.messenger.web package fallback")
+            # 9. Stage 5.1 fix8 guardrails: News/Settings strictly from (I)BaseFragment factory, u0 FAB fingerprint, hybrid Chats long-tap
+            if "mtCls.superclass" not in kt_txt or "createFragMethod" not in kt_txt:
+                errors.append(f"{cl_patch.name}: mtNewsFragClass/mtSettingsFragClass must resolve inside (I)BaseFragment excluding mtCls.superclass")
+            if "setScrimViewBackgroundColor" in kt_txt:
+                errors.append(f"{cl_patch.name}: forbidden broken setScrimViewBackgroundColor heuristic for dlgFabField (matches E1 instead of u0)")
+            if "tabs[0].setOnLongClickListener" in java_txt:
+                errors.append("VortexGramChatList.java: do not override tabs[0] OnLongClickListener (breaks native folder list; use onChatsLongTapMenu hook)")
 
     if errors:
         for e in errors:

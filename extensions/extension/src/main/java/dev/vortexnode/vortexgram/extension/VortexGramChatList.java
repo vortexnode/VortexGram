@@ -5,6 +5,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.graphics.PixelFormat;
+import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -453,16 +456,8 @@ public final class VortexGramChatList {
         View[] tabs = (View[]) tabsObj;
         if (tabs.length < 4) return;
 
-        // Long-tap Chats tab (O[0]): Archive, Folders, Saved Messages, New Chat
-        if (tabs[0] != null) {
-            registerLongClickableInTabsLayout(tabsLayout, tabs[0]);
-            tabs[0].setOnLongClickListener(v -> {
-                if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return false;
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                showChatsQuickMenu(ctx, mainTabsActivity, v);
-                return true;
-            });
-        }
+        // Chats tab (O[0]) keeps Telegram's native s0(View)Z folder picker;
+        // VortexGram quick actions are injected directly into s0 via onChatsLongTapMenu().
 
         // Long-tap Settings tab (O[3] when Calls off, O[4] when Calls on):
         // Register BOTH in Lhf6;->Q HashSet so GlassTabsView does not switch tabs on long press!
@@ -539,19 +534,146 @@ public final class VortexGramChatList {
         return fallbackId;
     }
 
-    private static void showChatsQuickMenu(Context ctx, Object mainTabsActivity, View anchor) {
-        Object opts = createNativeItemOptions(mainTabsActivity, anchor);
-        if (opts == null) return;
-        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f0805c6, "msg_archive", "msg_folder"),
-            VortexGramLocales.t(ctx, "cl_quick_archive"), () -> openArchiveFragment(mainTabsActivity));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f0805c6, "msg_folders", "msg_folder"),
-            VortexGramLocales.t(ctx, "cl_quick_folders"), () -> openFoldersFragment(mainTabsActivity));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080715, "msg_saved", "msg_fave"),
-            VortexGramLocales.t(ctx, "cl_quick_saved"), () -> openSavedMessagesFragment(mainTabsActivity));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080571, "msg_contacts", "msg_addcontact"),
-            VortexGramLocales.t(ctx, "cl_quick_new_chat"), () -> openContactsFragment(mainTabsActivity));
-        showNativeItemOptions(opts);
-        VortexGramLogManager.d(ctx, TAG + "opened native ItemOptions quick menu for Chats");
+    private static void addNativeItemOptionDrawable(Object itemOptions, Drawable icon, CharSequence title, Runnable action, int fallbackIconResId) {
+        if (itemOptions == null) return;
+        if (icon != null) {
+            try {
+                Method target3 = null;
+                Method target4 = null;
+                for (Method m : itemOptions.getClass().getMethods()) {
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length == 3
+                        && pts[0] == Drawable.class
+                        && pts[1] == CharSequence.class
+                        && pts[2] == Runnable.class) {
+                        target3 = m;
+                        break;
+                    }
+                    if (pts.length == 4
+                        && pts[0] == Drawable.class
+                        && pts[1] == CharSequence.class
+                        && pts[2] == Runnable.class
+                        && pts[3] == boolean.class) {
+                        target4 = m;
+                    }
+                }
+                if (target3 != null) {
+                    target3.invoke(itemOptions, icon, title, action);
+                    return;
+                }
+                if (target4 != null) {
+                    target4.invoke(itemOptions, icon, title, action, false);
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
+        addNativeItemOption(itemOptions, fallbackIconResId, title, action);
+    }
+
+    private static Drawable createVortexOutlineDrawable(final Context ctx) {
+        final int size = dp(ctx, 24);
+        final float stroke = dp(ctx, 1.8f);
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(stroke);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setColor(0xFFFFFFFF);
+        return new Drawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                android.graphics.Rect b = getBounds();
+                float w = b.width() > 0 ? b.width() : size;
+                float h = b.height() > 0 ? b.height() : size;
+                float l = b.left;
+                float t = b.top;
+                float pad = w * 0.12f;
+                float rad = w * 0.26f;
+                RectF box = new RectF(l + pad, t + pad, l + w - pad, t + h - pad);
+                canvas.drawRoundRect(box, rad, rad, paint);
+                Path vPath = new Path();
+                vPath.moveTo(l + w * 0.30f, t + h * 0.33f);
+                vPath.lineTo(l + w * 0.50f, t + h * 0.71f);
+                vPath.lineTo(l + w * 0.70f, t + h * 0.33f);
+                canvas.drawPath(vPath, paint);
+            }
+            @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+            @Override public int getIntrinsicWidth() { return size; }
+            @Override public int getIntrinsicHeight() { return size; }
+        };
+    }
+
+    private static Drawable createTerminalOutlineDrawable(final Context ctx) {
+        final int size = dp(ctx, 24);
+        final float stroke = dp(ctx, 1.8f);
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(stroke);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setColor(0xFFFFFFFF);
+        return new Drawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                android.graphics.Rect b = getBounds();
+                float w = b.width() > 0 ? b.width() : size;
+                float h = b.height() > 0 ? b.height() : size;
+                float l = b.left;
+                float t = b.top;
+                float padX = w * 0.10f;
+                float padY = h * 0.16f;
+                float rad = w * 0.18f;
+                RectF box = new RectF(l + padX, t + padY, l + w - padX, t + h - padY);
+                canvas.drawRoundRect(box, rad, rad, paint);
+                // '>' chevron
+                Path chevron = new Path();
+                chevron.moveTo(l + w * 0.27f, t + h * 0.39f);
+                chevron.lineTo(l + w * 0.43f, t + h * 0.51f);
+                chevron.lineTo(l + w * 0.27f, t + h * 0.63f);
+                canvas.drawPath(chevron, paint);
+                // '_' underscore cursor
+                canvas.drawLine(l + w * 0.51f, t + h * 0.63f, l + w * 0.72f, t + h * 0.63f, paint);
+            }
+            @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter cf) { paint.setColorFilter(cf); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+            @Override public int getIntrinsicWidth() { return size; }
+            @Override public int getIntrinsicHeight() { return size; }
+        };
+    }
+
+    /**
+     * Hooked inside MainTabsActivity.s0(View)Z right before ItemOptions.show().
+     * Preserves Telegram's native folder picker and appends VortexGram quick actions below a divider.
+     */
+    public static void onChatsLongTapMenu(Object itemOptions) {
+        if (itemOptions == null) return;
+        ensureMetaParsed();
+        Object mt = activeMainTabsRef.get();
+        if (mt == null) return;
+        try {
+            Context ctx = getFragmentContext(mt);
+            if (ctx == null || !VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return;
+            if (itemOptAddMethod.isEmpty()) return;
+
+            if (!itemOptDividerMethod.isEmpty()) {
+                try {
+                    Method divMethod = itemOptions.getClass().getMethod(itemOptDividerMethod);
+                    divMethod.invoke(itemOptions);
+                } catch (Throwable ignored) {}
+            }
+            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f0805c6, "msg_archive", "msg_folder"),
+                VortexGramLocales.t(ctx, "cl_quick_archive"), () -> openArchiveFragment(mt));
+            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f080715, "msg_saved", "msg_fave"),
+                VortexGramLocales.t(ctx, "cl_quick_saved"), () -> openSavedMessagesFragment(mt));
+            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f080571, "msg_contacts", "msg_addcontact"),
+                VortexGramLocales.t(ctx, "cl_quick_new_chat"), () -> openContactsFragment(mt));
+            VortexGramLogManager.d(ctx, TAG + "injected VortexGram quick actions into native Chats folder menu");
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "onChatsLongTapMenu err", t);
+        }
     }
 
     private static void showSettingsQuickMenu(Context ctx, Object mainTabsActivity, View anchor) {
@@ -559,14 +681,12 @@ public final class VortexGramChatList {
         if (act == null || act.isFinishing()) return;
         Object opts = createNativeItemOptions(mainTabsActivity, anchor);
         if (opts == null) return;
-        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080676, "msg_customize", "msg_settings", "msg_settings_old"),
-            VortexGramLocales.t(ctx, "title_settings"), () -> openVortexGramSettings(act, null));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f0805c6, "msg_log", "msg_info"),
-            VortexGramLocales.t(ctx, "sec_logs"), () -> openVortexGramSettings(act, "logs"));
-        if (!mtAccountSwitcherMethod.isEmpty()) {
-            addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080700, "msg_groups", "msg_contacts"),
-                VortexGramLocales.t(ctx, "cl_quick_accounts"), () -> openAccountSwitcher(mainTabsActivity, anchor));
-        }
+        addNativeItemOptionDrawable(opts, createVortexOutlineDrawable(ctx),
+            VortexGramLocales.t(ctx, "title_settings"), () -> openVortexGramSettings(act, null),
+            resolveTgDrawable(ctx, 0x7f080676, "msg_settings", "msg_settings_old"));
+        addNativeItemOptionDrawable(opts, createTerminalOutlineDrawable(ctx),
+            VortexGramLocales.t(ctx, "sec_logs"), () -> openVortexGramSettings(act, "logs"),
+            resolveTgDrawable(ctx, 0x7f0805c6, "msg_info", "msg_log"));
         showNativeItemOptions(opts);
         VortexGramLogManager.d(ctx, TAG + "opened native ItemOptions quick menu for Settings");
     }
@@ -658,6 +778,8 @@ public final class VortexGramChatList {
         });
     }
 
+    private static final WeakHashMap<View, Boolean> guardedFabs = new WeakHashMap<>();
+
     public static void enforceFabVisibility(final Object dialogsActivity) {
         if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
         ensureMetaParsed();
@@ -665,8 +787,19 @@ public final class VortexGramChatList {
             try {
                 Context ctx = getFragmentContext(dialogsActivity);
                 if (ctx == null) return;
-                View fab = getFieldAs(dialogsActivity, dlgFabField, View.class);
+                final View fab = getFieldAs(dialogsActivity, dlgFabField, View.class);
                 if (fab == null) return;
+                if (!Boolean.TRUE.equals(guardedFabs.get(fab))) {
+                    guardedFabs.put(fab, Boolean.TRUE);
+                    fab.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                        Context c = v.getContext();
+                        if (c != null && VortexGramPrefs.isHideChatFabEnabled(c)) {
+                            if (v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
+                            if (v.getAlpha() != 0f) v.setAlpha(0f);
+                            if (v.isClickable()) v.setClickable(false);
+                        }
+                    });
+                }
                 if (VortexGramPrefs.isHideChatFabEnabled(ctx)) {
                     if (fab.getVisibility() != View.GONE) {
                         fabHideCount.incrementAndGet();
@@ -674,6 +807,14 @@ public final class VortexGramChatList {
                     fab.setVisibility(View.GONE);
                     fab.setAlpha(0f);
                     fab.setClickable(false);
+                } else {
+                    if (fab.getVisibility() == View.GONE) {
+                        fab.setVisibility(View.VISIBLE);
+                    }
+                    if (fab.getAlpha() == 0f) {
+                        fab.setAlpha(1f);
+                    }
+                    fab.setClickable(true);
                 }
             } catch (Throwable ignored) {}
         });
@@ -735,12 +876,13 @@ public final class VortexGramChatList {
                     VortexGramLocales.t(ctx, "cl_quick_accounts"),
                     (Runnable) () -> openAccountSwitcher(mt, anchor), false);
             }
-            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f080676, "msg_customize", "msg_settings", "msg_settings_old"),
+            addNativeItemOptionDrawable(itemOptions, createVortexOutlineDrawable(ctx),
                 VortexGramLocales.t(ctx, "title_settings"),
-                (Runnable) () -> {
+                () -> {
                     Activity act = getFragmentActivity(navHost);
                     if (act != null) openVortexGramSettings(act, null);
-                }, false);
+                },
+                resolveTgDrawable(ctx, 0x7f080676, "msg_settings", "msg_settings_old"));
 
             overflowInjectCount.incrementAndGet();
             VortexGramLogManager.d(ctx, TAG + "injected hidden-bottom-bar fallback items into overflow menu");
@@ -1285,10 +1427,6 @@ public final class VortexGramChatList {
 
     private static void openContactsFragment(Object fragment) {
         openFragmentByClassName(fragment, "org.telegram.ui.ContactsActivity", true);
-    }
-
-    private static void openFoldersFragment(Object fragment) {
-        openFragmentByClassName(fragment, "org.telegram.ui.FiltersSetupActivity", false);
     }
 
     private static void openArchiveFragment(Object fragment) {

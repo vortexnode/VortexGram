@@ -151,12 +151,21 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 if (boolFields.size >= 2) mtHasCallsField = boolFields[1]
             }
 
-            // Find News and Settings fragment classes instantiated in MainTabsActivity
-            for (m in mtCls.methods) {
-                val insns = m.implementation?.instructions?.toList() ?: continue
+            // Find News (Lui7;) and Settings (Lg8a;) fragment classes strictly inside
+            // MainTabsActivity.createViewPagerFragment(I)Lorg/telegram/ui/ActionBar/e; (a0(I)),
+            // excluding mtCls.superclass (Llec;) and picking Settings (last Bundle ctor, after Calls Lh61;).
+            val createFragMethod = mtCls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "I" &&
+                    m.returnType == baseFragmentType
+            }
+            if (createFragMethod != null) {
+                val bundleFragClasses = mutableListOf<String>()
+                val insns = createFragMethod.implementation?.instructions?.toList().orEmpty()
                 for (i in insns.indices) {
                     val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
                     if (ref.name != "<init>") continue
+                    if (ref.definingClass == mtCls.superclass) continue
                     val targetCls = classDefByOrNull(ref.definingClass) ?: continue
                     if (targetCls.superclass != baseFragmentType) continue
                     if (ref.definingClass == "Lorg/telegram/ui/ContactsActivity;" ||
@@ -165,9 +174,13 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     ) continue
                     if (ref.parameterTypes.isEmpty() && mtNewsFragClass.isEmpty()) {
                         mtNewsFragClass = ref.definingClass.toJavaClassName()
-                    } else if (ref.parameterTypes == listOf("Landroid/os/Bundle;") && mtSettingsFragClass.isEmpty()) {
-                        mtSettingsFragClass = ref.definingClass.toJavaClassName()
+                    } else if (ref.parameterTypes == listOf("Landroid/os/Bundle;")) {
+                        val jName = ref.definingClass.toJavaClassName()
+                        if (jName !in bundleFragClasses) bundleFragClasses.add(jName)
                     }
+                }
+                if (bundleFragClasses.isNotEmpty()) {
+                    mtSettingsFragClass = bundleFragClasses.last()
                 }
             }
 
@@ -302,19 +315,33 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 }
             }
 
-            // 5b. Find FAB field (E1): field on which setScrimViewBackgroundColor(I)V is invoked
-            for (m in dlgCls.methods) {
-                if (dlgFabField.isNotEmpty()) break
-                val insns = m.implementation?.instructions?.toList() ?: continue
-                for (i in insns.indices) {
-                    val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                    if (ref.name == "setScrimViewBackgroundColor") {
-                        for (j in maxOf(0, i - 6) until i) {
-                            val fRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
-                            if (fRef != null && fRef.definingClass == dlgCls.type && insns[j].opcode == Opcode.IGET_OBJECT) {
-                                dlgFabField = fRef.name
-                                break
-                            }
+            // 5b. Find New Chat FAB field (u0:Ljl4; = FragmentFloatingButton):
+            // Structural fingerprint: field whose class defines setImageResource(I)V + updateColors()V
+            // and is initialized via the 2-arg constructor (Landroid/content/Context;L...;)V
+            // (distinguishing u0 New Chat FAB from v0 3-arg Stories/Camera FAB).
+            val fabFieldTypes = dlgCls.fields.map { it.type }.distinct().filter { fType ->
+                val fCls = classDefByOrNull(fType) ?: return@filter false
+                val hasSetImg = fCls.methods.any { it.name == "setImageResource" && it.parameters.size == 1 && it.parameters[0].type == "I" }
+                val hasUpdColors = fCls.methods.any { it.name == "updateColors" && it.parameters.isEmpty() }
+                hasSetImg && hasUpdColors
+            }.toSet()
+
+            if (fabFieldTypes.isNotEmpty()) {
+                for (m in dlgCls.methods) {
+                    if (dlgFabField.isNotEmpty()) break
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    for (i in insns.indices) {
+                        if (insns[i].opcode != Opcode.IPUT_OBJECT) continue
+                        val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (fRef.definingClass != dlgCls.type || fRef.type !in fabFieldTypes) continue
+                        val has2ArgContextCtor = (maxOf(0, i - 6) until i).any { j ->
+                            val mRef = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference
+                            mRef != null && mRef.definingClass == fRef.type && mRef.name == "<init>" &&
+                                mRef.parameterTypes.size == 2 && mRef.parameterTypes[0] == "Landroid/content/Context;"
+                        }
+                        if (has2ArgContextCtor) {
+                            dlgFabField = fRef.name
+                            break
                         }
                     }
                 }
@@ -464,6 +491,48 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             invoke-static/range {v$regOpt .. v$regOpt}, $CHAT_LIST_HELPER_CLASS->onDialogsOverflowMenu(Ljava/lang/Object;)V
                             """.trimIndent(),
                         )
+                    }
+                }
+            }
+
+            // Hook 4E: Hybrid Chats long-tap menu inside MainTabsActivity.s0(View)Z
+            // Injects VortexGram quick actions right before ItemOptions.show() so Telegram's
+            // native folder list stays 100% intact.
+            if (mtCls != null && itemOptType.isNotEmpty() && itemOptShowMethod.isNotEmpty()) {
+                val chatsLongTapMethod = mtCls.methods.firstOrNull { m ->
+                    m.parameters.size == 1 &&
+                        m.parameters[0].type == "Landroid/view/View;" &&
+                        m.returnType == "Z" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null && ref.definingClass == itemOptType &&
+                                ref.name == itemOptShowMethod && ref.parameterTypes.isEmpty()
+                        } == true
+                }
+                if (chatsLongTapMethod != null) {
+                    val mutMt2 = mutableClassDefBy(mtCls)
+                    val mutChatsLt = mutMt2.methods.firstOrNull {
+                        it.name == chatsLongTapMethod.name &&
+                            it.parameters.size == 1 &&
+                            it.parameters[0].type == "Landroid/view/View;" &&
+                            it.returnType == "Z"
+                    }
+                    if (mutChatsLt != null) {
+                        val ltInsns = mutChatsLt.implementation?.instructions?.toList().orEmpty()
+                        val showIdx = ltInsns.indexOfLast { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null && ref.definingClass == itemOptType &&
+                                ref.name == itemOptShowMethod && ref.parameterTypes.isEmpty()
+                        }
+                        if (showIdx >= 0) {
+                            val optReg = (ltInsns[showIdx] as? FiveRegisterInstruction)?.registerC
+                            if (optReg != null) {
+                                mutChatsLt.addInstructions(
+                                    showIdx,
+                                    "invoke-static/range {v$optReg .. v$optReg}, $CHAT_LIST_HELPER_CLASS->onChatsLongTapMenu(Ljava/lang/Object;)V",
+                                )
+                            }
+                        }
                     }
                 }
             }
