@@ -343,8 +343,9 @@ public final class VortexLockPlayerActivity extends Activity {
         sActiveInstanceRef = new WeakReference<>(this);
         cancelFsiNotification(this);
         VortexGramPrefs.init(this);
-        configureLockscreenWindow();
+        configureLockscreenFlags();
         buildContentView();
+        configureSystemBarsAfterContent();
         VortexGramLogManager.i(this, TAG + "activity_created");
         updateUiState();
     }
@@ -389,24 +390,40 @@ public final class VortexLockPlayerActivity extends Activity {
     }
 
     @SuppressWarnings("deprecation")
-    private void configureLockscreenWindow() {
-        if (Build.VERSION.SDK_INT >= 27) {
-            setShowWhenLocked(true);
-            setTurnScreenOn(false);
-        } else {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
-        }
-        Window window = getWindow();
-        window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= 30) {
-            window.setDecorFitsSystemWindows(false);
-            WindowInsetsController ctrl = window.getInsetsController();
-            if (ctrl != null) {
-                ctrl.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
-                ctrl.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+    private void configureLockscreenFlags() {
+        try {
+            if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true);
+                setTurnScreenOn(false);
+            } else {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
             }
+            Window window = getWindow();
+            if (window != null) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(this, TAG + "configureLockscreenFlags failed", t);
+        }
+    }
+
+    private void configureSystemBarsAfterContent() {
+        try {
+            Window window = getWindow();
+            if (window == null) return;
+            window.getDecorView();
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+                WindowInsetsController ctrl = window.getInsetsController();
+                if (ctrl != null) {
+                    ctrl.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+                    ctrl.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                }
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(this, TAG + "configureSystemBars failed", t);
         }
     }
 
