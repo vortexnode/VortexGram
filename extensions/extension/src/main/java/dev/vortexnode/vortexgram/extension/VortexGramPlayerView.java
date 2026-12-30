@@ -19,6 +19,8 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -3381,10 +3383,14 @@ public final class VortexGramPlayerView extends FrameLayout {
 
     /**
      * Hardware-accelerated Immersive Full-Bleed Cover renderer with seamless card-to-edge morphing,
-     * adaptive top contrast scrim (status bar + header/clock), and 6-stop smoothstep bottom feather
-     * melting into the ambient mesh base color. Zero requestLayout() per animation frame.
+     * adaptive top contrast scrim (status bar + header/clock), and true PorterDuff DST_IN alpha
+     * feathering at the bottom so the artwork dissolves seamlessly into the live ambient mesh
+     * background with zero hard seam. Zero requestLayout() per animation frame.
      */
     static final class FullBleedCoverView extends View {
+        private static final int[] MASK_TARGET_ALPHAS = new int[] { 255, 232, 178, 104, 38, 0 };
+        private static final float[] MASK_STOPS = new float[] { 0f, 0.20f, 0.44f, 0.68f, 0.88f, 1f };
+
         private Bitmap bitmap;
         private int baseColor = DEFAULT_BOT_COLOR;
         private float morphProgress = 0f;
@@ -3397,20 +3403,21 @@ public final class VortexGramPlayerView extends FrameLayout {
         private final Matrix drawMatrix = new Matrix();
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint topScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint bottomScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bottomMaskPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pauseDimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private int cachedShaderW = -1;
         private int cachedShaderH = -1;
         private int cachedTopScrimH = -1;
-        private int cachedBaseColor = 0;
+        private LinearGradient cachedFullMaskShader = null;
         private float pauseZoom = 1.0f;
         private ValueAnimator pauseAnim;
 
         FullBleedCoverView(Context context) {
             super(context);
-            topScrimHeightPx = Math.round(130f * context.getResources().getDisplayMetrics().density);
+            topScrimHeightPx = Math.round(138f * context.getResources().getDisplayMetrics().density);
             pauseDimPaint.setColor(0xFF000000);
+            bottomMaskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
 
         void setBitmap(Bitmap bmp) {
@@ -3419,11 +3426,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
 
         void setBaseColor(int color) {
-            if (this.baseColor != color) {
-                this.baseColor = color;
-                cachedBaseColor = 0;
-                invalidate();
-            }
+            this.baseColor = color;
         }
 
         void setTopScrimHeight(int heightPx) {
@@ -3469,37 +3472,32 @@ public final class VortexGramPlayerView extends FrameLayout {
             super.onDetachedFromWindow();
         }
 
-        private void ensureShaders(int w, int h) {
+        private void ensureStaticShaders(int w, int h) {
             if (w <= 0 || h <= 0) return;
-            int topH = Math.min(h, Math.max(topScrimHeightPx, h / 4));
+            int topH = Math.min(h, Math.max(topScrimHeightPx, (int) (h * 0.30f)));
             if (cachedShaderW != w || cachedTopScrimH != topH) {
                 cachedTopScrimH = topH;
                 topScrimPaint.setShader(new LinearGradient(
                     0f, 0f, 0f, topH,
-                    new int[] { 0xB8000000, 0x6E000000, 0x22000000, 0x00000000 },
-                    new float[] { 0f, 0.42f, 0.78f, 1f },
+                    new int[] { 0xCC000000, 0x84000000, 0x2E000000, 0x00000000 },
+                    new float[] { 0f, 0.44f, 0.80f, 1f },
                     Shader.TileMode.CLAMP
                 ));
             }
-            if (cachedShaderW != w || cachedShaderH != h || cachedBaseColor != baseColor) {
+            if (cachedShaderW != w || cachedShaderH != h || cachedFullMaskShader == null) {
                 cachedShaderW = w;
                 cachedShaderH = h;
-                cachedBaseColor = baseColor;
-                int rgb = baseColor & 0x00FFFFFF;
-                float featherStart = h * 0.50f;
-                bottomScrimPaint.setShader(new LinearGradient(
+                float featherStart = h * 0.46f;
+                int[] fullColors = new int[MASK_TARGET_ALPHAS.length];
+                for (int i = 0; i < MASK_TARGET_ALPHAS.length; i++) {
+                    fullColors[i] = (MASK_TARGET_ALPHAS[i] << 24) | 0x00FFFFFF;
+                }
+                cachedFullMaskShader = new LinearGradient(
                     0f, featherStart, 0f, h,
-                    new int[] {
-                        rgb,
-                        0x1C000000 | rgb,
-                        0x5C000000 | rgb,
-                        0xB0000000 | rgb,
-                        0xE8000000 | rgb,
-                        0xFF000000 | rgb
-                    },
-                    new float[] { 0f, 0.20f, 0.44f, 0.68f, 0.88f, 1f },
+                    fullColors,
+                    MASK_STOPS,
                     Shader.TileMode.CLAMP
-                ));
+                );
             }
         }
 
@@ -3519,7 +3517,11 @@ public final class VortexGramPlayerView extends FrameLayout {
             float radius = hasStart ? startRadiusPx * (1f - t) : 0f;
             curRect.set(l, top, r, b);
 
-            int save = canvas.save();
+            boolean applyBottomMask = t > 0.05f;
+            int layer = applyBottomMask
+                ? canvas.saveLayer(0f, 0f, w, h, null)
+                : canvas.save();
+
             if (t < 0.998f && hasStart) {
                 clipPath.reset();
                 clipPath.addRoundRect(curRect, radius, radius, Path.Direction.CW);
@@ -3546,17 +3548,34 @@ public final class VortexGramPlayerView extends FrameLayout {
                 canvas.drawRect(curRect, pauseDimPaint);
             }
 
-            // Top contrast scrim & bottom smoothstep feather
-            if (t > 0.05f) {
-                ensureShaders(w, h);
-                int scrimAlpha = Math.round(255f * t * t);
-                topScrimPaint.setAlpha(scrimAlpha);
-                bottomScrimPaint.setAlpha(scrimAlpha);
+            // Top contrast scrim for status bar + header / lockscreen clock
+            if (applyBottomMask) {
+                ensureStaticShaders(w, h);
+                float ease = t * t;
+                topScrimPaint.setAlpha(Math.round(255f * ease));
                 canvas.drawRect(0f, 0f, w, cachedTopScrimH, topScrimPaint);
-                canvas.drawRect(0f, h * 0.50f, w, h, bottomScrimPaint);
+
+                // Seamless bottom alpha feather (DST_IN) directly into live ambient mesh
+                float featherStart = h * 0.46f;
+                if (t >= 0.998f) {
+                    bottomMaskPaint.setShader(cachedFullMaskShader);
+                } else {
+                    int[] animColors = new int[MASK_TARGET_ALPHAS.length];
+                    for (int i = 0; i < MASK_TARGET_ALPHAS.length; i++) {
+                        int a = Math.round(255f - (255f - MASK_TARGET_ALPHAS[i]) * ease);
+                        animColors[i] = (Math.max(0, Math.min(255, a)) << 24) | 0x00FFFFFF;
+                    }
+                    bottomMaskPaint.setShader(new LinearGradient(
+                        0f, featherStart, 0f, h,
+                        animColors,
+                        MASK_STOPS,
+                        Shader.TileMode.CLAMP
+                    ));
+                }
+                canvas.drawRect(0f, featherStart, w, h, bottomMaskPaint);
             }
 
-            canvas.restoreToCount(save);
+            canvas.restoreToCount(layer);
         }
     }
 
