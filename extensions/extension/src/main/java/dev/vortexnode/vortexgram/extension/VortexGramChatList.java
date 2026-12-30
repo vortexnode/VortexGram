@@ -25,6 +25,7 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -537,38 +538,90 @@ public final class VortexGramChatList {
 
     private static void addNativeItemOptionDrawable(Object itemOptions, Drawable icon, CharSequence title, Runnable action, int fallbackIconResId) {
         if (itemOptions == null) return;
-        if (icon != null) {
-            try {
-                Method target3 = null;
-                Method target4 = null;
-                for (Method m : itemOptions.getClass().getMethods()) {
-                    Class<?>[] pts = m.getParameterTypes();
-                    if (pts.length == 3
-                        && pts[0] == Drawable.class
-                        && pts[1] == CharSequence.class
-                        && pts[2] == Runnable.class) {
-                        target3 = m;
-                        break;
-                    }
-                    if (pts.length == 4
-                        && pts[0] == Drawable.class
-                        && pts[1] == CharSequence.class
-                        && pts[2] == Runnable.class
-                        && pts[3] == boolean.class) {
-                        target4 = m;
-                    }
-                }
-                if (target3 != null) {
-                    target3.invoke(itemOptions, icon, title, action);
-                    return;
-                }
-                if (target4 != null) {
-                    target4.invoke(itemOptions, icon, title, action, false);
-                    return;
-                }
-            } catch (Throwable ignored) {}
-        }
         addNativeItemOption(itemOptions, fallbackIconResId, title, action);
+        if (icon != null && title != null) {
+            replaceItemOptionIconByTitle(itemOptions, title.toString(), icon);
+        }
+    }
+
+    private static void replaceItemOptionIconByTitle(Object itemOptions, String targetTitle, Drawable icon) {
+        try {
+            HashSet<Object> visited = new HashSet<>();
+            if (scanObjectForItemIcon(itemOptions, targetTitle, icon, visited, 0)) return;
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean scanObjectForItemIcon(Object obj, String targetTitle, Drawable icon, HashSet<Object> visited, int depth) {
+        if (obj == null || depth > 2 || !visited.add(obj)) return false;
+        if (obj instanceof ViewGroup) {
+            if (replaceIconInViewTree((ViewGroup) obj, targetTitle, icon)) return true;
+        }
+        Class<?> cls = obj.getClass();
+        while (cls != null && cls != Object.class) {
+            for (Field f : cls.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                try {
+                    f.setAccessible(true);
+                    Object val = f.get(obj);
+                    if (val instanceof ViewGroup) {
+                        if (replaceIconInViewTree((ViewGroup) val, targetTitle, icon)) return true;
+                    } else if (val != null && depth < 1
+                        && !val.getClass().getName().startsWith("java.")
+                        && !val.getClass().getName().startsWith("android.content.")
+                        && !val.getClass().getName().startsWith("android.app.")) {
+                        if (scanObjectForItemIcon(val, targetTitle, icon, visited, depth + 1)) return true;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            cls = cls.getSuperclass();
+        }
+        return false;
+    }
+
+    private static boolean replaceIconInViewTree(ViewGroup group, String targetTitle, Drawable icon) {
+        int count = group.getChildCount();
+        for (int i = count - 1; i >= 0; i--) {
+            View child = group.getChildAt(i);
+            if (child instanceof ViewGroup) {
+                ViewGroup row = (ViewGroup) child;
+                TextView matchedTv = findMatchingTextView(row, targetTitle);
+                if (matchedTv != null) {
+                    ImageView iv = findFirstImageView(row);
+                    if (iv != null) {
+                        int tintColor = matchedTv.getCurrentTextColor();
+                        icon.setColorFilter(tintColor, android.graphics.PorterDuff.Mode.SRC_IN);
+                        iv.setImageDrawable(icon);
+                        iv.setColorFilter(tintColor, android.graphics.PorterDuff.Mode.SRC_IN);
+                        return true;
+                    }
+                }
+                if (replaceIconInViewTree(row, targetTitle, icon)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static TextView findMatchingTextView(ViewGroup row, String targetTitle) {
+        int n = row.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View c = row.getChildAt(i);
+            if (c instanceof TextView) {
+                CharSequence cs = ((TextView) c).getText();
+                if (cs != null && targetTitle.equals(cs.toString())) {
+                    return (TextView) c;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static ImageView findFirstImageView(ViewGroup row) {
+        int n = row.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View c = row.getChildAt(i);
+            if (c instanceof ImageView) return (ImageView) c;
+        }
+        return null;
     }
 
     private static Drawable createVortexOutlineDrawable(final Context ctx) {
@@ -1443,17 +1496,23 @@ public final class VortexGramChatList {
     }
 
     private static void openSavedMessagesFragment(Object fragment) {
-        if (chatActivityClass.isEmpty()) return;
+        if (fragment == null || chatActivityClass.isEmpty()) return;
         try {
             long myId = getMyUserId(fragment);
-            if (myId <= 0) return;
+            if (myId <= 0) {
+                VortexGramLogManager.w(getFragmentContext(fragment), TAG + "openSavedMessages: could not resolve client user_id");
+                return;
+            }
             Bundle args = new Bundle();
             args.putLong("user_id", myId);
             Class<?> cls = Class.forName(chatActivityClass);
-            Constructor<?> ctor = cls.getConstructor(Bundle.class);
+            Constructor<?> ctor = cls.getDeclaredConstructor(Bundle.class);
+            ctor.setAccessible(true);
             Object chatFrag = ctor.newInstance(args);
             presentFragment(fragment, chatFrag);
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            VortexGramLogManager.e(getFragmentContext(fragment), TAG + "openSavedMessages err", t);
+        }
     }
 
     private static void openFragmentByClassName(Object hostFragment, String className, boolean passNullBundle) {
@@ -1784,11 +1843,34 @@ public final class VortexGramChatList {
             Method getUc = fragment.getClass().getMethod("getUserConfig");
             Object uc = getUc.invoke(fragment);
             if (uc != null) {
-                Method getClientId = uc.getClass().getMethod("getClientUserId");
-                Object id = getClientId.invoke(uc);
-                if (id instanceof Long) return ((Long) id).longValue();
+                // R8-proof: TLRPC$User.id is never obfuscated!
+                Class<?> tlUserCls = Class.forName("org.telegram.tgnet.TLRPC$User");
+                Field idField = tlUserCls.getField("id");
+                for (Field f : uc.getClass().getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    if (tlUserCls.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        Object user = f.get(uc);
+                        if (user != null) {
+                            long uid = idField.getLong(user);
+                            if (uid > 0) return uid;
+                        }
+                    }
+                }
+                for (Method m : uc.getClass().getDeclaredMethods()) {
+                    if (m.getParameterTypes().length == 0 && tlUserCls.isAssignableFrom(m.getReturnType())) {
+                        m.setAccessible(true);
+                        Object user = m.invoke(uc);
+                        if (user != null) {
+                            long uid = idField.getLong(user);
+                            if (uid > 0) return uid;
+                        }
+                    }
+                }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            VortexGramLogManager.e(getFragmentContext(fragment), TAG + "getMyUserId err", t);
+        }
         return 0L;
     }
 

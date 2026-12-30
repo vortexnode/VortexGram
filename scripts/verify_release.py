@@ -147,6 +147,8 @@ def main() -> int:
                 errors.append(f"{cl_patch.name}: forbidden broken setScrimViewBackgroundColor heuristic for dlgFabField (matches E1 instead of u0)")
             if "tabs[0].setOnLongClickListener" in java_txt:
                 errors.append("VortexGramChatList.java: do not override tabs[0] OnLongClickListener (breaks native folder list; use onChatsLongTapMenu hook)")
+            if '"getClientUserId"' in java_txt:
+                errors.append("VortexGramChatList.java: forbidden R8-obfuscated getClientUserId reflection (use TLRPC$User.id from UserConfig)")
             # 10. Automated Zero Dead Code gate for VortexGramChatList (private methods/fields + cl_* locale keys)
             for cls_name, pkg_imp in [
                 ("WeakHashMap", "import java.util.WeakHashMap;"),
