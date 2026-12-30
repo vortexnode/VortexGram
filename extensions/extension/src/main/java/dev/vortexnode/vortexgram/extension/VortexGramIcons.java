@@ -63,7 +63,7 @@ public final class VortexGramIcons {
 
     public static final AppIconSpec[] APP_ICONS = new AppIconSpec[] {
         new AppIconSpec("default", "org.telegram.messenger.DefaultIcon",  "icon_default", 0x7f0d0000),
-        new AppIconSpec("ocean",   "org.telegram.messenger.AquaIcon",     "icon_ocean",   0x7f0d000c),
+        new AppIconSpec("ocean",   "org.telegram.messenger.AquaIcon",     "icon_ocean",   0x7f0d000f),
         new AppIconSpec("red",     "org.telegram.messenger.VgIconRed",    "icon_red",     RES_ICON_RED),
         new AppIconSpec("green",   "org.telegram.messenger.VgIconGreen",  "icon_green",   RES_ICON_GREEN),
         new AppIconSpec("yellow",  "org.telegram.messenger.VgIconYellow", "icon_yellow",  RES_ICON_YELLOW),
@@ -73,10 +73,10 @@ public final class VortexGramIcons {
         new AppIconSpec("orange",  "org.telegram.messenger.VgIconOrange", "icon_orange",  RES_ICON_ORANGE),
         new AppIconSpec("black",   "org.telegram.messenger.VgIconBlack",  "icon_black",   RES_ICON_BLACK),
         new AppIconSpec("white",   "org.telegram.messenger.VgIconWhite",  "icon_white",   RES_ICON_WHITE),
-        new AppIconSpec("premium", "org.telegram.messenger.PremiumIcon",  "icon_premium", 0x7f0d000f),
+        new AppIconSpec("premium", "org.telegram.messenger.PremiumIcon",  "icon_premium", 0x7f0d000c),
         new AppIconSpec("turbo",   "org.telegram.messenger.TurboIcon",    "icon_turbo",   0x7f0d0015),
-        new AppIconSpec("nox",     "org.telegram.messenger.NoxIcon",      "icon_nox",     0x7f0d001b),
-        new AppIconSpec("vintage", "org.telegram.messenger.VintageIcon",  "icon_vintage", 0x7f0d0006),
+        new AppIconSpec("nox",     "org.telegram.messenger.NoxIcon",      "icon_nox",     0x7f0d0006),
+        new AppIconSpec("vintage", "org.telegram.messenger.VintageIcon",  "icon_vintage", 0x7f0d001b),
     };
 
     public static final NotifIconSpec[] NOTIF_ICONS = new NotifIconSpec[] {
