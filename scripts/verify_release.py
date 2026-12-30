@@ -153,6 +153,11 @@ def main() -> int:
                     errors.append(f"VortexGramChatList.java: missing required Stage 5.2a method {req_m}()")
             if "getFoldersMeta" not in kt_txt:
                 errors.append(f"{cl_patch.name}: missing getFoldersMeta injection")
+            if ".instructions.orEmpty()" in kt_txt:
+                errors.append(f"{cl_patch.name}: Iterable<Instruction> has no .orEmpty() (use ?: emptyList())")
+            for bad_h in ("findMethodNoArgs(", "getFieldValue(", "findField("):
+                if bad_h in java_txt:
+                    errors.append(f"VortexGramChatList.java: undefined helper {bad_h} (use findMethodInHierarchy/getFieldRaw/findFieldInHierarchy)")
             # 8. Verify Telegram drawable lookup includes org.telegram.messenger.web (renamed package breaks getPackageName-only lookup)
             if "resolveTgDrawable" in java_txt and "org.telegram.messenger.web" not in java_txt:
                 errors.append("VortexGramChatList.java: resolveTgDrawable must include org.telegram.messenger.web package fallback")

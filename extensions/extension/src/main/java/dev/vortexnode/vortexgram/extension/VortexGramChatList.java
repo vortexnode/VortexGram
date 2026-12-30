@@ -1948,8 +1948,25 @@ public final class VortexGramChatList {
         Class<?> cur = cls;
         while (cur != null && cur != Object.class) {
             try {
-                return cur.getDeclaredMethod(name, params);
+                Method m = cur.getDeclaredMethod(name, params);
+                m.setAccessible(true);
+                return m;
             } catch (NoSuchMethodException ignored) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static Field findFieldInHierarchy(Class<?> cls, String fieldName) {
+        if (cls == null || fieldName == null || fieldName.isEmpty()) return null;
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try {
+                Field f = cur.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
                 cur = cur.getSuperclass();
             }
         }
@@ -1958,19 +1975,12 @@ public final class VortexGramChatList {
 
     private static Object getFieldRaw(Object obj, String fieldName) {
         if (obj == null || fieldName == null || fieldName.isEmpty()) return null;
-        Class<?> cur = obj.getClass();
-        while (cur != null && cur != Object.class) {
-            try {
-                Field f = cur.getDeclaredField(fieldName);
-                f.setAccessible(true);
-                return f.get(obj);
-            } catch (NoSuchFieldException ignored) {
-                cur = cur.getSuperclass();
-            } catch (Throwable ignored) {
-                return null;
-            }
+        try {
+            Field f = findFieldInHierarchy(obj.getClass(), fieldName);
+            return f != null ? f.get(obj) : null;
+        } catch (Throwable ignored) {
+            return null;
         }
-        return null;
     }
 
     @SuppressWarnings("unchecked")
@@ -2009,7 +2019,7 @@ public final class VortexGramChatList {
     private static Object getMessagesControllerFromFragment(Object fragment) {
         if (fragment == null) return null;
         try {
-            Method m = findMethodNoArgs(fragment.getClass(), "getMessagesController");
+            Method m = findMethodInHierarchy(fragment.getClass(), "getMessagesController");
             if (m != null) return m.invoke(fragment);
         } catch (Throwable ignored) {}
         return null;
@@ -2044,7 +2054,7 @@ public final class VortexGramChatList {
     private static ArrayList<Object> getFiltersList(Object msgCtrl) {
         if (msgCtrl == null || fMsgGetFiltersMethod.isEmpty()) return null;
         try {
-            Method m = findMethodNoArgs(msgCtrl.getClass(), fMsgGetFiltersMethod);
+            Method m = findMethodInHierarchy(msgCtrl.getClass(), fMsgGetFiltersMethod);
             if (m != null) {
                 Object res = m.invoke(msgCtrl);
                 if (res instanceof ArrayList) return (ArrayList<Object>) res;
@@ -2055,20 +2065,20 @@ public final class VortexGramChatList {
 
     private static int getFilterId(Object filter) {
         if (filter == null || fDfIdField.isEmpty()) return -1;
-        Object v = getFieldValue(filter, fDfIdField);
+        Object v = getFieldRaw(filter, fDfIdField);
         return (v instanceof Integer) ? (Integer) v : -1;
     }
 
     private static String getFilterName(Object filter) {
         if (filter == null || fDfNameField.isEmpty()) return "";
-        Object v = getFieldValue(filter, fDfNameField);
+        Object v = getFieldRaw(filter, fDfNameField);
         return (v instanceof String) ? (String) v : "";
     }
 
     private static void setFilterOrder(Object filter, int order) {
         if (filter == null || fDfOrderField.isEmpty()) return;
         try {
-            Field f = findField(filter.getClass(), fDfOrderField);
+            Field f = findFieldInHierarchy(filter.getClass(), fDfOrderField);
             if (f != null) f.setInt(filter, order);
         } catch (Throwable ignored) {}
     }
@@ -2213,7 +2223,7 @@ public final class VortexGramChatList {
         ensureMetaParsed();
         try {
             if (fDelegateDialogsField.isEmpty()) return -1;
-            Object dlg = getFieldValue(delegate, fDelegateDialogsField);
+            Object dlg = getFieldRaw(delegate, fDelegateDialogsField);
             if (dlg == null) return -1;
             Context ctx = getFragmentContext(dlg);
             if (ctx == null) return -1;
@@ -2239,7 +2249,7 @@ public final class VortexGramChatList {
                 }
             } else {
                 if (!fDfDialogsField.isEmpty()) {
-                    Object res = getFieldValue(filter, fDfDialogsField);
+                    Object res = getFieldRaw(filter, fDfDialogsField);
                     if (res instanceof ArrayList) dialogs = (ArrayList<?>) res;
                 }
             }
@@ -2253,9 +2263,9 @@ public final class VortexGramChatList {
                 Object d = dialogs.get(i);
                 if (d == null) continue;
                 if (cachedDlgUnreadCountField == null) {
-                    cachedDlgUnreadCountField = findField(d.getClass(), "unread_count");
-                    cachedDlgUnreadMarkField = findField(d.getClass(), "unread_mark");
-                    cachedDlgIdField = findField(d.getClass(), "id");
+                    cachedDlgUnreadCountField = findFieldInHierarchy(d.getClass(), "unread_count");
+                    cachedDlgUnreadMarkField = findFieldInHierarchy(d.getClass(), "unread_mark");
+                    cachedDlgIdField = findFieldInHierarchy(d.getClass(), "id");
                 }
                 if (cachedDlgUnreadCountField == null || cachedDlgIdField == null) return -1;
                 int unread = cachedDlgUnreadCountField.getInt(d);

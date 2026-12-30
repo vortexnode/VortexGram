@@ -764,7 +764,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 }?.name.orEmpty()
                 val ctor = dfCls.methods.firstOrNull { it.name == "<init>" && it.parameters.isEmpty() }
                 var seenSparse = false
-                for (insn in ctor?.implementation?.instructions.orEmpty()) {
+                for (insn in (ctor?.implementation?.instructions ?: emptyList())) {
                     val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                     if (insn.opcode == Opcode.IPUT_OBJECT && ref.definingClass == dialogFilterType) {
                         if (ref.type.contains("LongSparseIntArray")) {
