@@ -1,5 +1,6 @@
 package dev.vortexnode.vortexgram.extension;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -31,8 +32,12 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -68,7 +73,11 @@ public final class VortexLockPlayerActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout rootLayout;
     private VortexGramPlayerView.LiveAmbientBackgroundView liveAmbientBg;
+    private VortexGramPlayerView.FullBleedCoverView fullBleedCoverView;
     private VortexGramPlayerView.AmbientGlowView coverGlowView;
+    private FrameLayout coverStage;
+    private TextClock clockView;
+    private TextClock dateClockView;
     private ImageView coverView;
     private ImageView coverPlaceholder;
     private FrameLayout coverCard;
@@ -90,6 +99,12 @@ public final class VortexLockPlayerActivity extends Activity {
     private boolean playIconInitialized = false;
     private boolean activityVisible = false;
     private int lastBookmarkCount = -1;
+    private int lastTopInset = 0;
+    private boolean fullBleedEnabled = false;
+    private float fullBleedProgress = 0f;
+    private boolean hasActiveCover = false;
+    private ValueAnimator fullBleedAnimator = null;
+    private final RectF coverMorphStartRect = new RectF();
 
     private final Runnable tickRunnable = new Runnable() {
         @Override
@@ -365,8 +380,15 @@ public final class VortexLockPlayerActivity extends Activity {
         super.onResume();
         activityVisible = true;
         noTrackSinceMs = 0L;
+        fullBleedEnabled = VortexGramPrefs.isPlayerCoverFullBleed(this);
         if (seekBar != null) {
             seekBar.setAudioReactiveEnabled(VortexGramPrefs.isAudioWaveReactive(this));
+        }
+        if (rootLayout != null) {
+            rootLayout.post(() -> {
+                syncFullBleedGeometry();
+                applyFullBleedVisual((fullBleedEnabled && hasActiveCover) ? 1f : 0f);
+            });
         }
         handler.removeCallbacks(tickRunnable);
         updateUiState();
@@ -390,6 +412,10 @@ public final class VortexLockPlayerActivity extends Activity {
     protected void onDestroy() {
         activityVisible = false;
         handler.removeCallbacks(tickRunnable);
+        if (fullBleedAnimator != null) {
+            fullBleedAnimator.cancel();
+            fullBleedAnimator = null;
+        }
         cancelFsiNotification(this);
         if (liveAmbientBg != null) liveAmbientBg.setPlaying(false);
         if (seekBar != null) {
@@ -460,17 +486,29 @@ public final class VortexLockPlayerActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
+        fullBleedEnabled = VortexGramPrefs.isPlayerCoverFullBleed(this);
+        fullBleedCoverView = new VortexGramPlayerView.FullBleedCoverView(this);
+        fullBleedCoverView.setVisibility(View.GONE);
+        int initScreenH = getResources().getDisplayMetrics().heightPixels;
+        rootLayout.addView(fullBleedCoverView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Math.max(dp(340), (int) (initScreenH * 0.57f))
+        ));
+
         final LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
         int hPad = dp(24);
-        content.setPadding(hPad, dp(28), hPad, dp(24));
+        content.setPadding(hPad, dp(28), hPad, dp(28));
 
         if (Build.VERSION.SDK_INT >= 30) {
             rootLayout.setOnApplyWindowInsetsListener((v, insets) -> {
                 int top = insets.getInsets(WindowInsets.Type.statusBars()).top;
                 int bot = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
-                content.setPadding(hPad, top + dp(14), hPad, bot + dp(18));
+                lastTopInset = top;
+                fullBleedCoverView.setTopScrimHeight(top + dp(164));
+                content.setPadding(hPad, top + dp(14), hPad, bot + dp(24));
+                rootLayout.post(this::syncFullBleedGeometry);
                 return insets;
             });
         }
@@ -499,26 +537,26 @@ public final class VortexLockPlayerActivity extends Activity {
         ));
 
         // Lockscreen clock + date
-        TextClock clock = new TextClock(this);
-        clock.setFormat24Hour("HH:mm");
-        clock.setFormat12Hour("h:mm");
-        clock.setTextColor(Color.WHITE);
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
-        clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        clock.setGravity(Gravity.CENTER);
+        clockView = new TextClock(this);
+        clockView.setFormat24Hour("HH:mm");
+        clockView.setFormat12Hour("h:mm");
+        clockView.setTextColor(Color.WHITE);
+        clockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
+        clockView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        clockView.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams clockLp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         );
         clockLp.topMargin = dp(2);
-        content.addView(clock, clockLp);
+        content.addView(clockView, clockLp);
 
-        TextClock dateClock = new TextClock(this);
-        dateClock.setFormat24Hour("EEE, d MMM");
-        dateClock.setFormat12Hour("EEE, d MMM");
-        dateClock.setTextColor(0xB3FFFFFF);
-        dateClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        dateClock.setGravity(Gravity.CENTER);
-        content.addView(dateClock, new LinearLayout.LayoutParams(
+        dateClockView = new TextClock(this);
+        dateClockView.setFormat24Hour("EEE, d MMM");
+        dateClockView.setFormat12Hour("EEE, d MMM");
+        dateClockView.setTextColor(0xB3FFFFFF);
+        dateClockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        dateClockView.setGravity(Gravity.CENTER);
+        content.addView(dateClockView, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ));
 
@@ -529,7 +567,7 @@ public final class VortexLockPlayerActivity extends Activity {
         int screenW = getResources().getDisplayMetrics().widthPixels;
         int coverSize = Math.min(screenW - dp(68), dp(292));
         int glowSize = coverSize + dp(56);
-        FrameLayout coverStage = new FrameLayout(this);
+        coverStage = new FrameLayout(this);
         coverStage.setClipChildren(false);
         coverStage.setClipToPadding(false);
 
@@ -557,7 +595,7 @@ public final class VortexLockPlayerActivity extends Activity {
         coverCard.addView(coverView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ));
-        attachCoverSwipeListener(coverCard);
+        attachCoverSwipeListener(coverStage);
 
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(coverSize, coverSize, Gravity.CENTER);
         coverStage.addView(coverCard, cardLp);
@@ -574,6 +612,8 @@ public final class VortexLockPlayerActivity extends Activity {
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.MARQUEE);
         titleView.setMarqueeRepeatLimit(-1);
+        titleView.setHorizontalFadingEdgeEnabled(true);
+        titleView.setFadingEdgeLength(dp(24));
         titleView.setSelected(true);
         titleView.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
@@ -654,12 +694,12 @@ public final class VortexLockPlayerActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
         );
-        seekLp.topMargin = dp(10);
+        seekLp.topMargin = dp(8);
         content.addView(seekBar, seekLp);
 
-        // Timestamps row
+        // Timestamps row (pulled close to seekbar for clean visual pairing)
         LinearLayout timeRow = new LinearLayout(this);
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
         timeCurrentView = new TextView(this);
@@ -674,9 +714,11 @@ public final class VortexLockPlayerActivity extends Activity {
         timeRow.addView(timeTotalView, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ));
-        content.addView(timeRow, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ));
+        );
+        timeLp.topMargin = -dp(4);
+        content.addView(timeRow, timeLp);
 
         // Main transport controls (Vortex Player custom vector Prev | Play/Pause | Next)
         LinearLayout controlsRow = new LinearLayout(this);
@@ -745,7 +787,7 @@ public final class VortexLockPlayerActivity extends Activity {
 
         TextView swipeHint = new TextView(this);
         swipeHint.setText(VortexGramLocales.t(this, "lockscreen_player_swipe_hint"));
-        swipeHint.setTextColor(0x78FFFFFF);
+        swipeHint.setTextColor(0x99FFFFFF);
         swipeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         swipeHint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
@@ -758,28 +800,193 @@ public final class VortexLockPlayerActivity extends Activity {
         rootLayout.addView(content, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ));
+        rootLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (r - l != orr - ol || b - t != ob - ot) {
+                rootLayout.post(this::syncFullBleedGeometry);
+            }
+        });
         setContentView(rootLayout);
+        rootLayout.post(this::syncFullBleedGeometry);
     }
 
     private void attachCoverSwipeListener(View target) {
         final float[] downX = new float[1];
+        final float[] downY = new float[1];
+        final boolean[] draggingHoriz = new boolean[1];
         target.setOnTouchListener((v, ev) -> {
-            if (ev.getAction() == MotionEvent.ACTION_DOWN) {
-                downX[0] = ev.getX();
+            int action = ev.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                downX[0] = ev.getRawX();
+                downY[0] = ev.getRawY();
+                draggingHoriz[0] = false;
                 return true;
             }
-            if (ev.getAction() == MotionEvent.ACTION_UP) {
-                float dx = ev.getX() - downX[0];
-                if (Math.abs(dx) > dp(52)) {
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = ev.getRawX() - downX[0];
+                float dy = ev.getRawY() - downY[0];
+                if (!draggingHoriz[0] && Math.abs(dx) > dp(16) && Math.abs(dx) > Math.abs(dy) * 1.2f) {
+                    draggingHoriz[0] = true;
+                }
+                if (draggingHoriz[0]) {
+                    coverCard.setTranslationX(dx * 0.45f);
+                    if (fullBleedProgress > 0.1f) {
+                        fullBleedCoverView.setTranslationX(dx * 0.30f);
+                    }
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                float dx = ev.getRawX() - downX[0];
+                float dy = ev.getRawY() - downY[0];
+                if (draggingHoriz[0]) {
+                    coverCard.animate().translationX(0f).setDuration(180L).start();
+                    fullBleedCoverView.animate().translationX(0f).setDuration(180L).start();
+                }
+                draggingHoriz[0] = false;
+                if (action == MotionEvent.ACTION_CANCEL) return true;
+                if (Math.abs(dx) > dp(52) && Math.abs(dx) > Math.abs(dy)) {
                     boolean next = dx < 0;
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     VortexGramLogManager.i(this, TAG + "action=swipe_" + (next ? "next" : "prev"));
                     VortexGramAudioPlayer.skipTrack(this, next, !next);
                     handler.postDelayed(this::updateUiState, 180L);
+                } else if (dy < -dp(95) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
+                    sLastManualDismissMs = System.currentTimeMillis();
+                    VortexGramLogManager.i(this, TAG + "action=swipe_up_dismiss");
+                    finish();
+                    overridePendingTransition(0, 0);
+                } else if (Math.abs(dx) < dp(14) && Math.abs(dy) < dp(14)) {
+                    toggleFullBleedCover();
                 }
                 return true;
             }
             return false;
         });
+    }
+
+    private void toggleFullBleedCover() {
+        if (!hasActiveCover) return;
+        fullBleedEnabled = !fullBleedEnabled;
+        VortexGramPrefs.setPlayerCoverFullBleed(this, fullBleedEnabled);
+        if (rootLayout != null) {
+            rootLayout.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        }
+        VortexGramLogManager.i(this, TAG + "fullbleed=" + fullBleedEnabled);
+        animateFullBleedTo(fullBleedEnabled ? 1f : 0f);
+    }
+
+    private void syncFullBleedGeometry() {
+        if (rootLayout == null || fullBleedCoverView == null) return;
+        int rootH = rootLayout.getHeight();
+        int rootW = rootLayout.getWidth();
+        if (rootH <= 0 || rootW <= 0) return;
+        int targetH;
+        if (coverStage != null && coverStage.getHeight() > 0) {
+            int stageBottom = computeBottomInRoot(coverStage);
+            targetH = stageBottom + dp(32);
+            int minH = (int) (rootH * 0.52f);
+            int maxH = (int) (rootH * 0.64f);
+            targetH = Math.max(minH, Math.min(maxH, targetH));
+        } else {
+            targetH = (int) (rootH * 0.57f);
+        }
+        ViewGroup.LayoutParams lp = fullBleedCoverView.getLayoutParams();
+        if (lp != null && lp.height != targetH) {
+            lp.height = targetH;
+            fullBleedCoverView.setLayoutParams(lp);
+        }
+        fullBleedCoverView.setTopScrimHeight(lastTopInset + dp(164));
+        computeCoverCardRect(coverMorphStartRect);
+        fullBleedCoverView.setMorphGeometry(coverMorphStartRect, dp(24));
+        if (fullBleedEnabled && hasActiveCover && fullBleedProgress > 0.99f) {
+            applyFullBleedVisual(1f);
+        }
+    }
+
+    private int computeBottomInRoot(View v) {
+        int top = 0;
+        View cur = v;
+        while (cur != null && cur != rootLayout) {
+            top += cur.getTop();
+            if (cur.getParent() instanceof View) {
+                cur = (View) cur.getParent();
+            } else {
+                break;
+            }
+        }
+        return top + v.getHeight();
+    }
+
+    private void computeCoverCardRect(RectF out) {
+        if (coverCard == null || coverCard.getWidth() <= 0 || coverCard.getHeight() <= 0) {
+            int w = rootLayout != null ? Math.max(1, rootLayout.getWidth()) : dp(360);
+            int side = Math.min(w - dp(68), dp(292));
+            float l = (w - side) * 0.5f;
+            float t = lastTopInset + dp(160);
+            out.set(l, t, l + side, t + side);
+            return;
+        }
+        float left = 0f;
+        float top = 0f;
+        View cur = coverCard;
+        while (cur != null && cur != rootLayout) {
+            left += cur.getLeft();
+            top += cur.getTop();
+            if (cur.getParent() instanceof View) {
+                cur = (View) cur.getParent();
+            } else {
+                break;
+            }
+        }
+        out.set(left, top, left + coverCard.getWidth(), top + coverCard.getHeight());
+    }
+
+    private void animateFullBleedTo(final float target) {
+        syncFullBleedGeometry();
+        if (fullBleedAnimator != null) {
+            fullBleedAnimator.cancel();
+            fullBleedAnimator = null;
+        }
+        float start = fullBleedProgress;
+        if (Math.abs(start - target) < 0.001f) {
+            applyFullBleedVisual(target);
+            return;
+        }
+        fullBleedAnimator = ValueAnimator.ofFloat(start, target);
+        fullBleedAnimator.setDuration(340L);
+        if (Build.VERSION.SDK_INT >= 21) {
+            fullBleedAnimator.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+        } else {
+            fullBleedAnimator.setInterpolator(new DecelerateInterpolator(2.2f));
+        }
+        fullBleedAnimator.addUpdateListener(anim -> {
+            float val = (Float) anim.getAnimatedValue();
+            applyFullBleedVisual(val);
+        });
+        fullBleedAnimator.start();
+    }
+
+    private void applyFullBleedVisual(float p) {
+        fullBleedProgress = Math.max(0f, Math.min(1f, p));
+        if (!hasActiveCover || fullBleedProgress <= 0.001f) {
+            fullBleedCoverView.setVisibility(View.GONE);
+            fullBleedCoverView.setMorphProgress(0f);
+            coverCard.setAlpha(1f);
+            coverGlowView.setAlpha(1f);
+            if (clockView != null) clockView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+            if (dateClockView != null) dateClockView.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+            return;
+        }
+        if (fullBleedCoverView.getVisibility() != View.VISIBLE) {
+            fullBleedCoverView.setVisibility(View.VISIBLE);
+        }
+        fullBleedCoverView.setMorphProgress(fullBleedProgress);
+        coverCard.setAlpha(0f);
+        coverGlowView.setAlpha(1f - fullBleedProgress);
+        int shadowAlpha = Math.round(130f * fullBleedProgress);
+        int shadowColor = (shadowAlpha << 24);
+        if (clockView != null) clockView.setShadowLayer(dp(6), 0f, dp(2), shadowColor);
+        if (dateClockView != null) dateClockView.setShadowLayer(dp(4), 0f, dp(1), shadowColor);
     }
 
     private void attachVerticalDismissGesture(View target) {
@@ -866,6 +1073,7 @@ public final class VortexLockPlayerActivity extends Activity {
                 : createPlayVectorDrawable(0xFF0E1117));
             float scale = playing ? 1f : 0.94f;
             coverCard.animate().scaleX(scale).scaleY(scale).setDuration(220L).start();
+            if (fullBleedCoverView != null) fullBleedCoverView.setPaused(!playing);
         }
         liveAmbientBg.setPlaying(activityVisible && playing);
         seekBar.setPlaying(activityVisible && playing);
@@ -885,17 +1093,32 @@ public final class VortexLockPlayerActivity extends Activity {
         if (cover != null && !cover.isRecycled()) {
             if (cover != lastCoverBmp) {
                 lastCoverBmp = cover;
-                coverView.setImageBitmap(cover);
+                Bitmap displayCover = VortexGramPlayerView.cropLetterboxBars(cover);
+                hasActiveCover = true;
+                coverView.setImageBitmap(displayCover);
+                fullBleedCoverView.setBitmap(displayCover);
                 coverView.setVisibility(View.VISIBLE);
                 coverPlaceholder.setVisibility(View.GONE);
-                int[] palette = VortexGramPlayerView.extractLiveMeshPalette(cover);
+                int[] palette = VortexGramPlayerView.extractLiveMeshPalette(displayCover);
                 currentAccentColor = palette[4];
                 liveAmbientBg.setPalette(palette[0], palette[1], palette[2], palette[3]);
+                fullBleedCoverView.setBaseColor(palette[0]);
                 coverGlowView.setGlowColor(currentAccentColor);
                 seekBar.setAccentColor(currentAccentColor);
                 updateQualityBadge(meta);
+                if (fullBleedEnabled && (fullBleedAnimator == null || !fullBleedAnimator.isRunning())) {
+                    rootLayout.post(() -> {
+                        syncFullBleedGeometry();
+                        if (fullBleedEnabled && hasActiveCover) {
+                            applyFullBleedVisual(1f);
+                        }
+                    });
+                }
             }
         } else if (trackChanged) {
+            hasActiveCover = false;
+            fullBleedCoverView.setBitmap(null);
+            applyFullBleedVisual(0f);
             coverView.setVisibility(View.GONE);
             coverPlaceholder.setVisibility(View.VISIBLE);
             currentAccentColor = VortexGramPlayerView.DEFAULT_ACCENT_COLOR;

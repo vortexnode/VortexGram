@@ -124,6 +124,7 @@ public final class VortexGramPrefs {
     public static final String KEY_VORTEX_AUDIO_PLAYER = "vg_vortex_audio_player";
     public static final String KEY_AUDIO_WAVE_REACTIVE = "vg_audio_wave_reactive";
     public static final String KEY_LOCKSCREEN_PLAYER = "vg_lockscreen_player";
+    public static final String KEY_PLAYER_COVER_FULLBLEED = "vg_player_cover_fullbleed";
     public static final String KEY_AUDIO_SLEEP_TIMER = "vg_audio_sleep_timer";
     public static final String KEY_AUDIO_LYRICS = "vg_audio_lyrics";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
@@ -1406,5 +1407,15 @@ public final class VortexGramPrefs {
     public static void setLockscreenPlayerEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_LOCKSCREEN_PLAYER, enabled).apply();
+    }
+
+    public static boolean isPlayerCoverFullBleed(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_PLAYER_COVER_FULLBLEED, false);
+    }
+
+    public static void setPlayerCoverFullBleed(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_PLAYER_COVER_FULLBLEED, enabled).apply();
     }
 }

@@ -14,6 +14,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -38,7 +39,9 @@ import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -88,6 +91,7 @@ public final class VortexGramPlayerView extends FrameLayout {
 
     // Root & live animated ambient mesh background
     private final LiveAmbientBackgroundView liveAmbientBg;
+    private final FullBleedCoverView fullBleedCoverView;
     private final LinearLayout contentCol;
     private int currentAccentColor = DEFAULT_ACCENT_COLOR;
 
@@ -97,6 +101,7 @@ public final class VortexGramPlayerView extends FrameLayout {
     private final TextView headerQualityTv;
 
     // Center stage
+    private final FrameLayout stageHost;
     private final FrameLayout coverStage;
     private final AmbientGlowView coverGlowView;
     private final FrameLayout coverCard;
@@ -171,6 +176,13 @@ public final class VortexGramPlayerView extends FrameLayout {
     private int lastAccumSeekDir = 0;
     private int accumSeekSeconds = 0;
     private boolean attached = true;
+    private int lastTopInset = 0;
+    private boolean fullBleedEnabled = false;
+    private float fullBleedProgress = 0f;
+    private boolean hasActiveCover = false;
+    private ValueAnimator fullBleedAnimator = null;
+    private final RectF coverMorphStartRect = new RectF();
+    private final Runnable pendingSingleTapRunnable = this::toggleFullBleedCover;
 
     // Active inline lyrics state
     private String loadedLyricsTrackKey = "";
@@ -398,12 +410,23 @@ public final class VortexGramPlayerView extends FrameLayout {
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
+        fullBleedEnabled = VortexGramPrefs.isPlayerCoverFullBleed(ctx);
+        fullBleedCoverView = new FullBleedCoverView(ctx);
+        fullBleedCoverView.setVisibility(View.GONE);
+        int initScreenH = ctx.getResources().getDisplayMetrics().heightPixels;
+        addView(fullBleedCoverView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Math.max(dp(320), (int) (initScreenH * 0.56f))
+        ));
+
         setClipChildren(false);
         contentCol = new LinearLayout(ctx);
         contentCol.setOrientation(LinearLayout.VERTICAL);
         contentCol.setClipChildren(false);
         int initTopInset = getResourceBarHeight("status_bar_height");
         int initBotInset = getResourceBarHeight("navigation_bar_height");
+        lastTopInset = initTopInset;
+        fullBleedCoverView.setTopScrimHeight(initTopInset + dp(104));
         contentCol.setPadding(dp(22), dp(8) + initTopInset, dp(22), dp(12) + initBotInset);
         addView(contentCol, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -423,7 +446,10 @@ public final class VortexGramPlayerView extends FrameLayout {
                 }
                 if (topInset <= 0) topInset = getResourceBarHeight("status_bar_height");
                 if (bottomInset <= 0) bottomInset = getResourceBarHeight("navigation_bar_height");
+                lastTopInset = topInset;
+                fullBleedCoverView.setTopScrimHeight(topInset + dp(104));
                 contentCol.setPadding(dp(22), dp(8) + topInset, dp(22), dp(12) + bottomInset);
+                post(this::syncFullBleedGeometry);
                 return insets;
             });
         }
@@ -495,7 +521,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         // ---------------------------------------------------------------------
         // 2. Center Stage (weight=1f): Cover + Ambient Glow <-> Synced Lyrics
         // ---------------------------------------------------------------------
-        FrameLayout stageHost = new FrameLayout(ctx);
+        stageHost = new FrameLayout(ctx);
         LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         stageLp.topMargin = dp(4);
@@ -551,9 +577,9 @@ public final class VortexGramPlayerView extends FrameLayout {
         coverCard.addView(coverImage, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Modern YouTube / Apple style double-tap arc ripple overlay (clipped to coverCard corners)
+        // Modern YouTube / Apple style double-tap arc ripple overlay (visible in both card & full-bleed modes)
         seekOverlayView = new DoubleTapSeekOverlayView(ctx);
-        coverCard.addView(seekOverlayView, new FrameLayout.LayoutParams(
+        coverStage.addView(seekOverlayView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 2b. Inline Synced Lyrics Stage (Apple Music / Spotify Lyrics style)
@@ -984,13 +1010,25 @@ public final class VortexGramPlayerView extends FrameLayout {
         VortexGramAudioPlayer.setVortexTimerListener(sleepTimerListener);
         VortexGramAudioPlayer.setVortexAbListener(abStateListener);
 
+        addOnLayoutChangeListener((v, l, t, r, b, ol, ot, orr, ob) -> {
+            if (r - l != orr - ol || b - t != ob - ot) {
+                post(this::syncFullBleedGeometry);
+            }
+        });
+
         refreshLiveState();
+        post(this::syncFullBleedGeometry);
         VortexGramAudioPlayer.mainHandler.post(uiTicker);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         attached = false;
+        removeCallbacks(pendingSingleTapRunnable);
+        if (fullBleedAnimator != null) {
+            fullBleedAnimator.cancel();
+            fullBleedAnimator = null;
+        }
         VortexGramAudioPlayer.mainHandler.removeCallbacks(uiTicker);
         seekBar.setPlaying(false);
         liveAmbientBg.setPlaying(false);
@@ -1028,17 +1066,25 @@ public final class VortexGramPlayerView extends FrameLayout {
                         }
                     }
                     if (dragAxis == 1) {
+                        removeCallbacks(pendingSingleTapRunnable);
                         setTranslationY(Math.max(0f, dy));
                         float alpha = Math.max(0.55f, 1f - dy / (dp(420) * 1f));
                         setAlpha(alpha);
                         return true;
                     } else if (dragAxis == 2) {
+                        removeCallbacks(pendingSingleTapRunnable);
                         coverCard.setTranslationX(dx * 0.45f);
+                        if (fullBleedProgress > 0.1f) {
+                            fullBleedCoverView.setTranslationX(dx * 0.30f);
+                        }
                         return true;
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    if (ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                        removeCallbacks(pendingSingleTapRunnable);
+                    }
                     if (dragAxis == 1) {
                         float totalDy = ev.getRawY() - dragStartY;
                         dragAxis = 0;
@@ -1052,6 +1098,7 @@ public final class VortexGramPlayerView extends FrameLayout {
                         float totalDx = ev.getRawX() - dragStartX;
                         dragAxis = 0;
                         coverCard.animate().translationX(0f).setDuration(180L).start();
+                        fullBleedCoverView.animate().translationX(0f).setDuration(180L).start();
                         if (totalDx < -dp(72)) {
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                             VortexGramLogManager.i(ctx, "[VortexPlayer] swipe_skip=next");
@@ -1065,22 +1112,30 @@ public final class VortexGramPlayerView extends FrameLayout {
                         }
                         return true;
                     } else if (allowCoverGestures && ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                        // Double-tap left/right third of cover stage for -10s / +10s quick seek
+                        // Center single-tap toggles Immersive Full-Bleed Cover immediately;
+                        // Left/right third preserves double-tap -10s / +10s seek with 260ms single-tap confirmation
                         long now = SystemClock.elapsedRealtime();
                         float tapX = ev.getX();
                         float w = v.getWidth();
                         if (w > 0) {
-                            int sideDir = tapX < w * 0.40f ? -1 : (tapX > w * 0.60f ? 1 : 0);
-                            // Continue accumulating rapid taps if overlay is still active on same side
-                            if (sideDir != 0 && sideDir == lastAccumSeekDir && (now - lastAccumSeekTime) < 800L) {
+                            int sideDir = tapX < w * 0.36f ? -1 : (tapX > w * 0.64f ? 1 : 0);
+                            if (sideDir == 0) {
+                                removeCallbacks(pendingSingleTapRunnable);
+                                lastCoverTapTime = 0L;
+                                toggleFullBleedCover();
+                            } else if (sideDir == lastAccumSeekDir && (now - lastAccumSeekTime) < 800L) {
+                                removeCallbacks(pendingSingleTapRunnable);
                                 performRelativeSeek(sideDir * 10000L);
                                 lastCoverTapTime = 0L;
-                            } else if (sideDir != 0 && (now - lastCoverTapTime) < 320L && Math.abs(tapX - lastCoverTapX) < dp(78)) {
+                            } else if ((now - lastCoverTapTime) < 280L && Math.abs(tapX - lastCoverTapX) < dp(78)) {
+                                removeCallbacks(pendingSingleTapRunnable);
                                 lastCoverTapTime = 0L;
                                 performRelativeSeek(sideDir * 10000L);
                             } else {
                                 lastCoverTapTime = now;
                                 lastCoverTapX = tapX;
+                                removeCallbacks(pendingSingleTapRunnable);
+                                postDelayed(pendingSingleTapRunnable, 270L);
                             }
                         }
                         return true;
@@ -1185,10 +1240,139 @@ public final class VortexGramPlayerView extends FrameLayout {
         VortexGramLogManager.i(ctx, "[VortexPlayer] mode_switch=" + (enable ? "lyrics" : "cover"));
         coverStage.setVisibility(enable ? View.GONE : View.VISIBLE);
         lyricsStage.setVisibility(enable ? View.VISIBLE : View.GONE);
+        if (enable) {
+            removeCallbacks(pendingSingleTapRunnable);
+            if (fullBleedAnimator != null) {
+                fullBleedAnimator.cancel();
+                fullBleedAnimator = null;
+            }
+            fullBleedCoverView.setVisibility(View.GONE);
+        } else {
+            syncFullBleedGeometry();
+            applyFullBleedVisual((fullBleedEnabled && hasActiveCover) ? 1f : 0f);
+        }
         updateLyricsDockVisual();
         if (enable) {
             ensureInlineLyricsLoaded();
         }
+    }
+
+    private void toggleFullBleedCover() {
+        if (lyricsMode || !hasActiveCover) return;
+        fullBleedEnabled = !fullBleedEnabled;
+        VortexGramPrefs.setPlayerCoverFullBleed(ctx, fullBleedEnabled);
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        VortexGramLogManager.i(ctx, "[VortexPlayer] fullbleed=" + fullBleedEnabled);
+        animateFullBleedTo(fullBleedEnabled ? 1f : 0f);
+    }
+
+    private void syncFullBleedGeometry() {
+        int rootH = getHeight();
+        int rootW = getWidth();
+        if (rootH <= 0 || rootW <= 0) return;
+        int targetH;
+        if (stageHost != null && stageHost.getHeight() > 0) {
+            int stageBottom = computeBottomInRoot(stageHost);
+            targetH = stageBottom + dp(28);
+            int minH = (int) (rootH * 0.50f);
+            int maxH = (int) (rootH * 0.64f);
+            targetH = Math.max(minH, Math.min(maxH, targetH));
+        } else {
+            targetH = (int) (rootH * 0.56f);
+        }
+        ViewGroup.LayoutParams lp = fullBleedCoverView.getLayoutParams();
+        if (lp != null && lp.height != targetH) {
+            lp.height = targetH;
+            fullBleedCoverView.setLayoutParams(lp);
+        }
+        fullBleedCoverView.setTopScrimHeight(lastTopInset + dp(104));
+        computeCoverCardRect(coverMorphStartRect);
+        fullBleedCoverView.setMorphGeometry(coverMorphStartRect, dp(18));
+        if (fullBleedEnabled && hasActiveCover && !lyricsMode && fullBleedProgress > 0.99f) {
+            applyFullBleedVisual(1f);
+        }
+    }
+
+    private int computeBottomInRoot(View v) {
+        int top = 0;
+        View cur = v;
+        while (cur != null && cur != this) {
+            top += cur.getTop();
+            if (cur.getParent() instanceof View) {
+                cur = (View) cur.getParent();
+            } else {
+                break;
+            }
+        }
+        return top + v.getHeight();
+    }
+
+    private void computeCoverCardRect(RectF out) {
+        if (coverCard == null || coverCard.getWidth() <= 0 || coverCard.getHeight() <= 0) {
+            int w = Math.max(1, getWidth());
+            int side = Math.min(w - dp(44), dp(300));
+            float l = (w - side) * 0.5f;
+            float t = lastTopInset + dp(72);
+            out.set(l, t, l + side, t + side);
+            return;
+        }
+        float left = 0f;
+        float top = 0f;
+        View cur = coverCard;
+        while (cur != null && cur != this) {
+            left += cur.getLeft();
+            top += cur.getTop();
+            if (cur.getParent() instanceof View) {
+                cur = (View) cur.getParent();
+            } else {
+                break;
+            }
+        }
+        out.set(left, top, left + coverCard.getWidth(), top + coverCard.getHeight());
+    }
+
+    private void animateFullBleedTo(final float target) {
+        syncFullBleedGeometry();
+        if (fullBleedAnimator != null) {
+            fullBleedAnimator.cancel();
+            fullBleedAnimator = null;
+        }
+        float start = fullBleedProgress;
+        if (Math.abs(start - target) < 0.001f) {
+            applyFullBleedVisual(target);
+            return;
+        }
+        fullBleedAnimator = ValueAnimator.ofFloat(start, target);
+        fullBleedAnimator.setDuration(340L);
+        if (Build.VERSION.SDK_INT >= 21) {
+            fullBleedAnimator.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+        } else {
+            fullBleedAnimator.setInterpolator(new DecelerateInterpolator(2.2f));
+        }
+        fullBleedAnimator.addUpdateListener(anim -> {
+            float p = (Float) anim.getAnimatedValue();
+            applyFullBleedVisual(p);
+        });
+        fullBleedAnimator.start();
+    }
+
+    private void applyFullBleedVisual(float p) {
+        fullBleedProgress = Math.max(0f, Math.min(1f, p));
+        if (lyricsMode || !hasActiveCover || fullBleedProgress <= 0.001f) {
+            fullBleedCoverView.setVisibility(View.GONE);
+            fullBleedCoverView.setMorphProgress(0f);
+            coverCard.setAlpha(1f);
+            float baseGlow = lastPausedState ? 0.25f : 0.65f;
+            coverGlowView.setAlpha(baseGlow);
+            return;
+        }
+        if (fullBleedCoverView.getVisibility() != View.VISIBLE) {
+            fullBleedCoverView.setVisibility(View.VISIBLE);
+        }
+        fullBleedCoverView.setMorphProgress(fullBleedProgress);
+        coverCard.setAlpha(0f);
+        float baseGlow = lastPausedState ? 0.25f : 0.65f;
+        coverGlowView.setAlpha(baseGlow * (1f - fullBleedProgress));
     }
 
     private void updateLyricsDockVisual() {
@@ -1298,7 +1482,10 @@ public final class VortexGramPlayerView extends FrameLayout {
             lastCoverHash = coverHash;
             lastCoverBmp = coverBmp;
             if (coverBmp != null && !coverBmp.isRecycled()) {
-                coverImage.setImageBitmap(coverBmp);
+                Bitmap displayBmp = cropLetterboxBars(coverBmp);
+                hasActiveCover = true;
+                coverImage.setImageBitmap(displayBmp);
+                fullBleedCoverView.setBitmap(displayBmp);
                 if (coverImage.getVisibility() != View.VISIBLE) {
                     coverImage.setAlpha(0f);
                     coverImage.setVisibility(View.VISIBLE);
@@ -1306,11 +1493,20 @@ public final class VortexGramPlayerView extends FrameLayout {
                 }
                 coverPlaceholder.setVisibility(View.GONE);
 
-                int[] palette = extractLiveMeshPalette(coverBmp);
+                int[] palette = extractLiveMeshPalette(displayBmp);
                 currentAccentColor = palette[4];
                 coverGlowView.setGlowColor(currentAccentColor);
                 seekBar.setAccentColor(currentAccentColor);
                 liveAmbientBg.setPalette(palette[0], palette[1], palette[2], palette[3]);
+                fullBleedCoverView.setBaseColor(palette[0]);
+                if (fullBleedEnabled && !lyricsMode && (fullBleedAnimator == null || !fullBleedAnimator.isRunning())) {
+                    post(() -> {
+                        syncFullBleedGeometry();
+                        if (fullBleedEnabled && !lyricsMode && hasActiveCover) {
+                            applyFullBleedVisual(1f);
+                        }
+                    });
+                }
                 styleQualityBadge();
                 updateSleepDockButton();
                 updateEqDockVisual();
@@ -1334,6 +1530,9 @@ public final class VortexGramPlayerView extends FrameLayout {
                         + " accent=#" + Integer.toHexString(palette[4]));
                 }
             } else {
+                hasActiveCover = false;
+                fullBleedCoverView.setBitmap(null);
+                applyFullBleedVisual(0f);
                 coverImage.setVisibility(View.GONE);
                 coverPlaceholder.setVisibility(View.VISIBLE);
                 currentAccentColor = DEFAULT_ACCENT_COLOR;
@@ -1357,7 +1556,7 @@ public final class VortexGramPlayerView extends FrameLayout {
             seekBar.setPlaying(!paused);
             liveAmbientBg.setPlaying(!paused);
             float targetScale = paused ? 0.90f : 1.0f;
-            float glowAlpha = paused ? 0.25f : 0.65f;
+            float glowAlpha = (paused ? 0.25f : 0.65f) * (1f - fullBleedProgress);
             coverCard.animate()
                 .scaleX(targetScale)
                 .scaleY(targetScale)
@@ -1365,6 +1564,7 @@ public final class VortexGramPlayerView extends FrameLayout {
                 .setInterpolator(new OvershootInterpolator(0.35f))
                 .start();
             coverGlowView.animate().alpha(glowAlpha).setDuration(320L).start();
+            fullBleedCoverView.setPaused(paused);
         }
 
         // Live Repeat / Shuffle state
@@ -3117,6 +3317,248 @@ public final class VortexGramPlayerView extends FrameLayout {
     // -------------------------------------------------------------------------
     // Live Animated Mesh Ambient Background & 4-Zone Palette Extraction
     // -------------------------------------------------------------------------
+
+    /**
+     * Removes symmetric pure-black horizontal letterbox bars (common on YouTube 480x480 / 4:3 thumbs)
+     * while preserving genuine dark album covers.
+     */
+    static Bitmap cropLetterboxBars(Bitmap src) {
+        if (src == null || src.isRecycled()) return src;
+        int w = src.getWidth();
+        int h = src.getHeight();
+        if (w < 120 || h < 120) return src;
+        try {
+            int maxBand = (int) (h * 0.25f);
+            int topBar = 0;
+            for (int y = 0; y < maxBand; y += 2) {
+                if (isBlackLetterboxRow(src, w, y)) {
+                    topBar = y + 2;
+                } else {
+                    break;
+                }
+            }
+            if (topBar < (int) (h * 0.06f)) return src;
+
+            int botBar = 0;
+            for (int y = h - 1; y >= h - maxBand; y -= 2) {
+                if (isBlackLetterboxRow(src, w, y)) {
+                    botBar = (h - y) + 1;
+                } else {
+                    break;
+                }
+            }
+            if (botBar < (int) (h * 0.06f)) return src;
+
+            int maxDiff = Math.max(8, (int) (h * 0.05f));
+            if (Math.abs(topBar - botBar) > maxDiff) return src;
+
+            int pad = 2;
+            int cropTop = topBar + pad;
+            int cropH = h - topBar - botBar - (pad * 2);
+            if (cropTop < 0 || cropH < (int) (h * 0.48f) || cropTop + cropH > h) return src;
+
+            // Ensure interior actually has non-black content (do not crop pure-black album covers)
+            if (isBlackLetterboxRow(src, w, cropTop + 4) && isBlackLetterboxRow(src, w, cropTop + cropH / 2)) {
+                return src;
+            }
+            return Bitmap.createBitmap(src, 0, cropTop, w, cropH);
+        } catch (Throwable ignored) {
+            return src;
+        }
+    }
+
+    private static boolean isBlackLetterboxRow(Bitmap bmp, int w, int y) {
+        final int samples = 12;
+        for (int i = 1; i <= samples; i++) {
+            int x = (w * i) / (samples + 1);
+            int px = bmp.getPixel(x, y);
+            if (Color.red(px) > 18 || Color.green(px) > 18 || Color.blue(px) > 18) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Hardware-accelerated Immersive Full-Bleed Cover renderer with seamless card-to-edge morphing,
+     * adaptive top contrast scrim (status bar + header/clock), and 6-stop smoothstep bottom feather
+     * melting into the ambient mesh base color. Zero requestLayout() per animation frame.
+     */
+    static final class FullBleedCoverView extends View {
+        private Bitmap bitmap;
+        private int baseColor = DEFAULT_BOT_COLOR;
+        private float morphProgress = 0f;
+        private final RectF startRect = new RectF();
+        private float startRadiusPx = 0f;
+        private int topScrimHeightPx = 0;
+
+        private final RectF curRect = new RectF();
+        private final Path clipPath = new Path();
+        private final Matrix drawMatrix = new Matrix();
+        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint topScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bottomScrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pauseDimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private int cachedShaderW = -1;
+        private int cachedShaderH = -1;
+        private int cachedTopScrimH = -1;
+        private int cachedBaseColor = 0;
+        private float pauseZoom = 1.0f;
+        private ValueAnimator pauseAnim;
+
+        FullBleedCoverView(Context context) {
+            super(context);
+            topScrimHeightPx = Math.round(130f * context.getResources().getDisplayMetrics().density);
+            pauseDimPaint.setColor(0xFF000000);
+        }
+
+        void setBitmap(Bitmap bmp) {
+            this.bitmap = bmp;
+            invalidate();
+        }
+
+        void setBaseColor(int color) {
+            if (this.baseColor != color) {
+                this.baseColor = color;
+                cachedBaseColor = 0;
+                invalidate();
+            }
+        }
+
+        void setTopScrimHeight(int heightPx) {
+            if (heightPx > 0 && this.topScrimHeightPx != heightPx) {
+                this.topScrimHeightPx = heightPx;
+                cachedTopScrimH = -1;
+                invalidate();
+            }
+        }
+
+        void setMorphGeometry(RectF cardRect, float cardRadiusPx) {
+            if (cardRect != null) {
+                startRect.set(cardRect);
+            }
+            startRadiusPx = cardRadiusPx;
+            invalidate();
+        }
+
+        void setMorphProgress(float p) {
+            morphProgress = Math.max(0f, Math.min(1f, p));
+            invalidate();
+        }
+
+        void setPaused(boolean paused) {
+            float target = paused ? 1.035f : 1.0f;
+            if (Math.abs(pauseZoom - target) < 0.001f) return;
+            if (pauseAnim != null) pauseAnim.cancel();
+            pauseAnim = ValueAnimator.ofFloat(pauseZoom, target);
+            pauseAnim.setDuration(280L);
+            pauseAnim.addUpdateListener(a -> {
+                pauseZoom = (Float) a.getAnimatedValue();
+                invalidate();
+            });
+            pauseAnim.start();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (pauseAnim != null) {
+                pauseAnim.cancel();
+                pauseAnim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        private void ensureShaders(int w, int h) {
+            if (w <= 0 || h <= 0) return;
+            int topH = Math.min(h, Math.max(topScrimHeightPx, h / 4));
+            if (cachedShaderW != w || cachedTopScrimH != topH) {
+                cachedTopScrimH = topH;
+                topScrimPaint.setShader(new LinearGradient(
+                    0f, 0f, 0f, topH,
+                    new int[] { 0xB8000000, 0x6E000000, 0x22000000, 0x00000000 },
+                    new float[] { 0f, 0.42f, 0.78f, 1f },
+                    Shader.TileMode.CLAMP
+                ));
+            }
+            if (cachedShaderW != w || cachedShaderH != h || cachedBaseColor != baseColor) {
+                cachedShaderW = w;
+                cachedShaderH = h;
+                cachedBaseColor = baseColor;
+                int rgb = baseColor & 0x00FFFFFF;
+                float featherStart = h * 0.50f;
+                bottomScrimPaint.setShader(new LinearGradient(
+                    0f, featherStart, 0f, h,
+                    new int[] {
+                        rgb,
+                        0x1C000000 | rgb,
+                        0x5C000000 | rgb,
+                        0xB0000000 | rgb,
+                        0xE8000000 | rgb,
+                        0xFF000000 | rgb
+                    },
+                    new float[] { 0f, 0.20f, 0.44f, 0.68f, 0.88f, 1f },
+                    Shader.TileMode.CLAMP
+                ));
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (bitmap == null || bitmap.isRecycled()) return;
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float t = morphProgress;
+            boolean hasStart = startRect.width() > 1f && startRect.height() > 1f;
+            float l = hasStart ? startRect.left * (1f - t) : 0f;
+            float top = hasStart ? startRect.top * (1f - t) : 0f;
+            float r = hasStart ? startRect.right + (w - startRect.right) * t : w;
+            float b = hasStart ? startRect.bottom + (h - startRect.bottom) * t : h;
+            float radius = hasStart ? startRadiusPx * (1f - t) : 0f;
+            curRect.set(l, top, r, b);
+
+            int save = canvas.save();
+            if (t < 0.998f && hasStart) {
+                clipPath.reset();
+                clipPath.addRoundRect(curRect, radius, radius, Path.Direction.CW);
+                canvas.clipPath(clipPath);
+            }
+
+            // Draw bitmap CENTER_CROP fitted to curRect (exact match with coverCard at t=0 and edge-to-edge at t=1)
+            float bw = bitmap.getWidth();
+            float bh = bitmap.getHeight();
+            float cw = Math.max(1f, curRect.width());
+            float ch = Math.max(1f, curRect.height());
+            float scale = Math.max(cw / bw, ch / bh) * (1f + (pauseZoom - 1f) * t);
+            float dx = curRect.left + (cw - bw * scale) * 0.5f;
+            float dy = curRect.top + (ch - bh * scale) * 0.5f;
+            drawMatrix.reset();
+            drawMatrix.postScale(scale, scale);
+            drawMatrix.postTranslate(dx, dy);
+            canvas.drawBitmap(bitmap, drawMatrix, bitmapPaint);
+
+            // Subtle pause dim in full-bleed mode
+            if (pauseZoom > 1.002f && t > 0.2f) {
+                int dimAlpha = Math.round(((pauseZoom - 1f) / 0.035f) * 34f * t);
+                pauseDimPaint.setAlpha(Math.max(0, Math.min(48, dimAlpha)));
+                canvas.drawRect(curRect, pauseDimPaint);
+            }
+
+            // Top contrast scrim & bottom smoothstep feather
+            if (t > 0.05f) {
+                ensureShaders(w, h);
+                int scrimAlpha = Math.round(255f * t * t);
+                topScrimPaint.setAlpha(scrimAlpha);
+                bottomScrimPaint.setAlpha(scrimAlpha);
+                canvas.drawRect(0f, 0f, w, cachedTopScrimH, topScrimPaint);
+                canvas.drawRect(0f, h * 0.50f, w, h, bottomScrimPaint);
+            }
+
+            canvas.restoreToCount(save);
+        }
+    }
 
     static int[] extractLiveMeshPalette(Bitmap bmp) {
         try {
