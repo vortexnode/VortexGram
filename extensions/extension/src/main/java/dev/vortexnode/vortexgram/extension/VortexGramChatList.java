@@ -34,6 +34,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.WeakHashMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;

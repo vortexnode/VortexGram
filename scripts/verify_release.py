@@ -147,6 +147,27 @@ def main() -> int:
                 errors.append(f"{cl_patch.name}: forbidden broken setScrimViewBackgroundColor heuristic for dlgFabField (matches E1 instead of u0)")
             if "tabs[0].setOnLongClickListener" in java_txt:
                 errors.append("VortexGramChatList.java: do not override tabs[0] OnLongClickListener (breaks native folder list; use onChatsLongTapMenu hook)")
+            # 10. Automated Zero Dead Code gate for VortexGramChatList (private methods/fields + cl_* locale keys)
+            for cls_name, pkg_imp in [
+                ("WeakHashMap", "import java.util.WeakHashMap;"),
+                ("Drawable", "import android.graphics.drawable.Drawable;"),
+                ("ColorFilter", "import android.graphics.ColorFilter;"),
+                ("PixelFormat", "import android.graphics.PixelFormat;"),
+            ]:
+                if re.search(rf'\b{cls_name}\b', java_txt) and pkg_imp not in java_txt:
+                    errors.append(f"VortexGramChatList.java: missing {pkg_imp}")
+            for pm in re.findall(r'private static \S+ (\w+)\(', java_txt):
+                if len(re.findall(rf'\b{pm}\b', java_txt)) <= 1:
+                    errors.append(f"VortexGramChatList.java: dead private method {pm}()")
+            loc_file = ext_dir / "VortexGramLocales.java"
+            if loc_file.exists():
+                loc_txt = loc_file.read_text(encoding="utf-8")
+                other_code = kt_txt + "\n" + "\n".join(
+                    jf.read_text(encoding="utf-8") for jf in ext_dir.glob("*.java") if jf.name != "VortexGramLocales.java"
+                )
+                for ck in sorted(set(re.findall(r'"(cl_[a-z0-9_]+)"', loc_txt))):
+                    if ck not in other_code:
+                        errors.append(f"VortexGramLocales.java: dead locale key {ck}")
 
     if errors:
         for e in errors:
