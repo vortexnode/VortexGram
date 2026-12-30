@@ -1496,7 +1496,11 @@ public final class VortexGramChatList {
     }
 
     private static void openSavedMessagesFragment(Object fragment) {
-        if (fragment == null || chatActivityClass.isEmpty()) return;
+        if (fragment == null) return;
+        if (chatActivityClass.isEmpty()) {
+            VortexGramLogManager.w(getFragmentContext(fragment), TAG + "openSavedMessages: chatActivityClass is empty");
+            return;
+        }
         try {
             long myId = getMyUserId(fragment);
             if (myId <= 0) {

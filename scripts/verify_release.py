@@ -149,6 +149,8 @@ def main() -> int:
                 errors.append("VortexGramChatList.java: do not override tabs[0] OnLongClickListener (breaks native folder list; use onChatsLongTapMenu hook)")
             if '"getClientUserId"' in java_txt:
                 errors.append("VortexGramChatList.java: forbidden R8-obfuscated getClientUserId reflection (use TLRPC$User.id from UserConfig)")
+            if '"scrollToMessagePosition"' in kt_txt:
+                errors.append(f"{cl_patch.name}: scrollToMessagePosition is a method name, not a const-string (breaks chatActivityType)")
             # 10. Automated Zero Dead Code gate for VortexGramChatList (private methods/fields + cl_* locale keys)
             for cls_name, pkg_imp in [
                 ("WeakHashMap", "import java.util.WeakHashMap;"),

@@ -75,13 +75,36 @@ val chatListAndFoldersProPatch = bytecodePatch(
             }
         }
 
-        // 3. Locate ChatActivity structurally (for Saved Messages shortcut)
+        // 3. Locate ChatActivity (Lvr1;) structurally for Saved Messages shortcut:
+        //    BaseFragment subclass with Bundle keys "chat_id", "user_id", "message_id", "enc_id",
+        //    with fallback directly from DialogsActivity's own Saved Messages opener ("user_id" -> <init>(Bundle)).
         var chatActivityType: String? = null
         classDefForEach { cls ->
             if (chatActivityType != null) return@classDefForEach
             if (cls.superclass != baseFragmentType) return@classDefForEach
-            if (cls.containsAllStrings("chat_id", "user_id", "message_id", "scrollToMessagePosition")) {
+            if (cls.containsAllStrings("chat_id", "user_id", "message_id", "enc_id")) {
                 chatActivityType = cls.type
+            }
+        }
+        if (chatActivityType == null && dialogsDef != null) {
+            for (m in dialogsDef!!.methods) {
+                if (chatActivityType != null) break
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                for (i in insns.indices) {
+                    val sRef = (insns[i] as? ReferenceInstruction)?.reference as? StringReference ?: continue
+                    if (sRef.string == "user_id") {
+                        for (j in (i + 1) until minOf(insns.size, i + 8)) {
+                            val mRef = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (mRef.name == "<init>" && mRef.parameterTypes == listOf("Landroid/os/Bundle;")) {
+                                val tCls = classDefByOrNull(mRef.definingClass)
+                                if (tCls != null && tCls.superclass == baseFragmentType && mRef.definingClass != dialogsDef!!.type) {
+                                    chatActivityType = mRef.definingClass
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
