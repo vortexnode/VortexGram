@@ -3266,7 +3266,7 @@ public final class VortexGramAudioPlayer {
     }
 
     private static long lastEqLogMs = 0L;
-    private static String lastEqLogPreset = "";
+    private static int lastEqLogPreset = -1;
     private static int lastEqLogEnabled = -1;
 
     private static synchronized void applyEqEffects(Context ctx) {
@@ -3281,7 +3281,7 @@ public final class VortexGramAudioPlayer {
                 }
                 if (lastEqLogEnabled != 0) {
                     lastEqLogEnabled = 0;
-                    lastEqLogPreset = "";
+                    lastEqLogPreset = -1;
                     lastEqLogMs = SystemClock.uptimeMillis();
                     VortexGramLogManager.i(ctx, "[VortexPlayer] eq_apply enabled=false");
                 }
@@ -3311,9 +3311,9 @@ public final class VortexGramAudioPlayer {
                     activeBassBoost.setEnabled(bass > 0);
                 } catch (Throwable ignored) {}
             }
-            String preset = getEqPreset(ctx);
+            int preset = getEqPreset(ctx);
             long now = SystemClock.uptimeMillis();
-            if (lastEqLogEnabled != 1 || !preset.equals(lastEqLogPreset) || (now - lastEqLogMs) >= 600L) {
+            if (lastEqLogEnabled != 1 || preset != lastEqLogPreset || (now - lastEqLogMs) >= 600L) {
                 lastEqLogEnabled = 1;
                 lastEqLogPreset = preset;
                 lastEqLogMs = now;
