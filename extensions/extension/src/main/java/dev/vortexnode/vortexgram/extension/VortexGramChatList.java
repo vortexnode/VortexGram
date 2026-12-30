@@ -1,0 +1,1298 @@
+package dev.vortexnode.vortexgram.extension;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkRequest;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Modular runtime controller for Stage 5.1 (Chat List & Folders Pro):
+ * - Live Downloads header button (circular progress ring + active counter)
+ * - Live Proxy header button (event-only ping, tap re-check, long-tap ProxyListActivity)
+ * - Unified Bottom Bar (Standard / Compact / Hide on scroll / Hidden + overflow fallback)
+ * - Customizable Bottom Bar tabs (including simultaneous News + Contacts)
+ * - Bottom Bar long-tap quick menus (Chats & Settings)
+ * - Hide floating New Chat button (FAB)
+ */
+public final class VortexGramChatList {
+
+    private static final String TAG = "[ChatListPro] ";
+    private static final String TAG_HEADER_DL = "vg_header_downloads_btn";
+    private static final String TAG_HEADER_PROXY = "vg_header_proxy_btn";
+
+    // Bottom bar modes
+    public static final int BOTTOM_BAR_STANDARD = 0;
+    public static final int BOTTOM_BAR_COMPACT = 1;
+    public static final int BOTTOM_BAR_HIDE_ON_SCROLL = 2;
+    public static final int BOTTOM_BAR_HIDDEN = 3;
+
+    // Bottom bar tabs bitmask (default -1 = stock Telegram behavior)
+    public static final int TAB_MASK_STOCK = -1;
+    public static final int TAB_BIT_CHATS = 1 << 0;
+    public static final int TAB_BIT_NEWS = 1 << 1;
+    public static final int TAB_BIT_CONTACTS = 1 << 2;
+    public static final int TAB_BIT_SETTINGS = 1 << 3;
+    public static final int TAB_BIT_PROFILE = 1 << 4;
+
+    private static volatile boolean chatListPatched = false;
+
+    // Telemetry counters
+    private static final AtomicInteger mtHookCount = new AtomicInteger(0);
+    private static final AtomicInteger dlgHookCount = new AtomicInteger(0);
+    private static final AtomicInteger dlBtnCount = new AtomicInteger(0);
+    private static final AtomicInteger proxyBtnCount = new AtomicInteger(0);
+    private static final AtomicInteger proxyPingCount = new AtomicInteger(0);
+    private static final AtomicInteger overflowInjectCount = new AtomicInteger(0);
+    private static final AtomicInteger fabHideCount = new AtomicInteger(0);
+
+    // Parsed R8 metadata (injected at patch time)
+    private static volatile boolean metaParsed = false;
+    private static String mtWrapperField = "";
+    private static String mtLayoutField = "";
+    private static String mtTabsArrayField = "";
+    private static String mtSetVisibleMethod = "";
+    private static String mtHasNewsField = "";
+    private static String mtHasCallsField = "";
+    private static String mtNewsFragClass = "";
+    private static String mtSettingsFragClass = "";
+    private static String mtAccountSwitcherMethod = "";
+
+    private static String dlgDownloadsItemField = "";
+    private static String dlgOverflowItemField = "";
+    private static String dlgFabField = "";
+    private static String dlListField = "";
+    private static String dlSparseField = "";
+    private static String itemOptAddMethod = "";
+    private static String itemOptDividerMethod = "";
+    private static String itemOptShowMethod = "";
+    private static String chatActivityClass = "";
+
+    // Weak references to active UI objects
+    private static volatile WeakReference<Object> activeMainTabsRef = new WeakReference<>(null);
+    private static volatile WeakReference<FrameLayout> activeBottomBarRef = new WeakReference<>(null);
+    private static volatile WeakReference<Object> activeDialogsRef = new WeakReference<>(null);
+    private static volatile WeakReference<DownloadsBadgeView> activeDlViewRef = new WeakReference<>(null);
+    private static volatile WeakReference<ProxyBadgeView> activeProxyViewRef = new WeakReference<>(null);
+
+    private static final Set<View> scrollHookedViews =
+        Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
+
+    // Event-only Proxy ping state (NO periodic polling!)
+    private static final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static volatile long cachedProxyPingMs = Long.MIN_VALUE; // MIN_VALUE = not yet checked, -1 = failed, -2 = proxy off
+    private static volatile boolean proxyPingInFlight = false;
+    private static volatile boolean networkCallbackRegistered = false;
+    private static ConnectivityManager.NetworkCallback networkCallback = null;
+    private static Runnable pendingNetworkPing = null;
+    private static volatile boolean bottomBarHiddenByScroll = false;
+
+    private VortexGramChatList() {}
+
+    // --- Patch-time metadata getters (overwritten by ChatListAndFoldersProPatch.kt) ---
+
+    private static String getMainTabsMeta() {
+        String s = "";
+        return s;
+    }
+
+    private static String getDialogsMeta() {
+        String s = "";
+        return s;
+    }
+
+    private static void ensureMetaParsed() {
+        if (metaParsed) return;
+        metaParsed = true;
+        try {
+            String[] mt = getMainTabsMeta().split("\\|", -1);
+            if (mt.length >= 9) {
+                mtWrapperField = mt[0];
+                mtLayoutField = mt[1];
+                mtTabsArrayField = mt[2];
+                mtSetVisibleMethod = mt[3];
+                mtHasNewsField = mt[4];
+                mtHasCallsField = mt[5];
+                mtNewsFragClass = mt[6];
+                mtSettingsFragClass = mt[7];
+                mtAccountSwitcherMethod = mt[8];
+            }
+            String[] dlg = getDialogsMeta().split("\\|", -1);
+            if (dlg.length >= 9) {
+                dlgDownloadsItemField = dlg[0];
+                dlgOverflowItemField = dlg[1];
+                dlgFabField = dlg[2];
+                dlListField = dlg[3];
+                dlSparseField = dlg[4];
+                itemOptAddMethod = dlg[5];
+                itemOptDividerMethod = dlg[6];
+                itemOptShowMethod = dlg[7];
+                chatActivityClass = dlg[8];
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // --- Patch flag & telemetry ---
+
+    public static void markChatListPatched() {
+        chatListPatched = true;
+    }
+
+    public static boolean isChatListPatched() {
+        return chatListPatched;
+    }
+
+    public static String getBridgeStatus() {
+        return "mt=" + mtHookCount.get()
+            + ",dlg=" + dlgHookCount.get()
+            + ",dl=" + dlBtnCount.get()
+            + ",px=" + proxyBtnCount.get()
+            + ",pings=" + proxyPingCount.get()
+            + ",ovf=" + overflowInjectCount.get()
+            + ",fab=" + fabHideCount.get();
+    }
+
+    // =========================================================================
+    // 1. MainTabsActivity Hooks (Bottom Bar mode, tabs mask, long-tap menus)
+    // =========================================================================
+
+    public static void onMainTabsCreated(Object mainTabsActivity) {
+        if (mainTabsActivity == null) return;
+        ensureMetaParsed();
+        mtHookCount.incrementAndGet();
+        activeMainTabsRef = new WeakReference<>(mainTabsActivity);
+        try {
+            Context ctx = getFragmentContext(mainTabsActivity);
+            if (ctx == null) return;
+            applyBottomBarStyle(ctx, mainTabsActivity);
+            applyBottomBarTabsMask(ctx, mainTabsActivity, false);
+            installBottomBarLongTapMenus(ctx, mainTabsActivity);
+            VortexGramLogManager.d(ctx, TAG + "onMainTabsCreated mode="
+                + VortexGramPrefs.getBottomBarMode(ctx)
+                + " mask=" + VortexGramPrefs.getBottomBarTabsMask(ctx)
+                + " longTap=" + VortexGramPrefs.isBottomBarLongTapEnabled(ctx));
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "onMainTabsCreated err: " + t.getMessage());
+        }
+    }
+
+    public static void onMainTabsVisibilityUpdated(Object mainTabsActivity, boolean animated) {
+        if (mainTabsActivity == null) return;
+        ensureMetaParsed();
+        try {
+            Context ctx = getFragmentContext(mainTabsActivity);
+            if (ctx == null) return;
+            applyBottomBarTabsMask(ctx, mainTabsActivity, animated);
+        } catch (Throwable ignored) {}
+    }
+
+    /** Called immediately when user changes bottom bar settings in VortexGramSettingsActivity. */
+    public static void refreshActiveBottomBar(Context ctx) {
+        if (ctx == null) return;
+        mainHandler.post(() -> {
+            try {
+                Object mt = activeMainTabsRef.get();
+                if (mt != null) {
+                    applyBottomBarStyle(ctx, mt);
+                    applyBottomBarTabsMask(ctx, mt, true);
+                    installBottomBarLongTapMenus(ctx, mt);
+                }
+                Object dlg = activeDialogsRef.get();
+                if (dlg != null) {
+                    enforceFabVisibility(dlg);
+                    ensureHeaderButtons(ctx, dlg);
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private static void applyBottomBarStyle(Context ctx, Object mainTabsActivity) {
+        FrameLayout wrapper = getFieldAs(mainTabsActivity, mtWrapperField, FrameLayout.class);
+        if (wrapper == null) return;
+        activeBottomBarRef = new WeakReference<>(wrapper);
+
+        int mode = VortexGramPrefs.getBottomBarMode(ctx);
+        bottomBarHiddenByScroll = false;
+        wrapper.animate().cancel();
+        wrapper.setTranslationY(0f);
+
+        if (mode == BOTTOM_BAR_HIDDEN) {
+            wrapper.setVisibility(View.GONE);
+            return;
+        }
+        wrapper.setVisibility(View.VISIBLE);
+
+        // Compact mode: hide tab TextView labels and tighten wrapper height to ~48dp
+        boolean compact = (mode == BOTTOM_BAR_COMPACT);
+        Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
+        if (tabsObj instanceof View[]) {
+            View[] tabs = (View[]) tabsObj;
+            for (View tab : tabs) {
+                if (tab instanceof ViewGroup) {
+                    applyCompactTabChildren((ViewGroup) tab, compact);
+                }
+            }
+        }
+        ViewGroup.LayoutParams lp = wrapper.getLayoutParams();
+        if (lp != null) {
+            int targetH = compact ? dp(ctx, 52) : ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (lp.height != targetH) {
+                lp.height = targetH;
+                wrapper.setLayoutParams(lp);
+            }
+        }
+    }
+
+    private static void applyCompactTabChildren(ViewGroup vg, boolean compact) {
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View child = vg.getChildAt(i);
+            if (child instanceof TextView) {
+                // Keep unread badge counters small if numeric, hide tab title labels
+                CharSequence txt = ((TextView) child).getText();
+                boolean looksLikeBadge = txt != null && txt.length() > 0 && txt.length() <= 4
+                    && Character.isDigit(txt.charAt(0));
+                if (!looksLikeBadge) {
+                    child.setVisibility(compact ? View.GONE : View.VISIBLE);
+                }
+            } else if (child instanceof ViewGroup) {
+                applyCompactTabChildren((ViewGroup) child, compact);
+            }
+        }
+    }
+
+    private static void applyBottomBarTabsMask(Context ctx, Object mainTabsActivity, boolean animated) {
+        int mask = VortexGramPrefs.getBottomBarTabsMask(ctx);
+        if (mask == TAB_MASK_STOCK) return;
+
+        Object tabsLayout = getFieldRaw(mainTabsActivity, mtLayoutField);
+        Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
+        if (tabsLayout == null || !(tabsObj instanceof View[])) return;
+        View[] tabs = (View[]) tabsObj;
+        if (tabs.length < 6) return;
+
+        boolean showNews = (mask & TAB_BIT_NEWS) != 0;
+        boolean showContacts = (mask & TAB_BIT_CONTACTS) != 0;
+        boolean showSettings = (mask & TAB_BIT_SETTINGS) != 0;
+        boolean showProfile = (mask & TAB_BIT_PROFILE) != 0;
+        boolean hasNews = getBooleanField(mainTabsActivity, mtHasNewsField, false);
+        boolean hasCalls = getBooleanField(mainTabsActivity, mtHasCallsField, false);
+
+        invokeSetViewVisible(tabsLayout, tabs[1], showNews, animated);
+        invokeSetViewVisible(tabsLayout, tabs[2], showContacts, animated);
+        invokeSetViewVisible(tabsLayout, tabs[3], showSettings && !hasCalls, animated);
+        invokeSetViewVisible(tabsLayout, tabs[4], showSettings && hasCalls, animated);
+        tabs[5].setVisibility(showProfile ? View.VISIBLE : View.GONE);
+
+        // Simultaneous News + Contacts: when Telegram's ViewPager slot 1 is News (hasNews == true),
+        // tapping Contacts (tabs[2]) opens native ContactsActivity directly so there is no index collision.
+        if (showNews && showContacts && hasNews) {
+            tabs[2].setOnClickListener(v -> {
+                try {
+                    openContactsFragment(mainTabsActivity);
+                } catch (Throwable ignored) {}
+            });
+        }
+    }
+
+    private static void installBottomBarLongTapMenus(final Context ctx, final Object mainTabsActivity) {
+        if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return;
+        Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
+        if (!(tabsObj instanceof View[])) return;
+        View[] tabs = (View[]) tabsObj;
+        if (tabs.length < 4) return;
+
+        // Long-tap Chats tab (O[0]): Archive, Folders, Saved Messages, New Chat
+        if (tabs[0] != null) {
+            tabs[0].setOnLongClickListener(v -> {
+                if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return false;
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                showChatsQuickMenu(ctx, mainTabsActivity);
+                return true;
+            });
+        }
+
+        // Long-tap Settings tab (O[3]): VortexGram Settings, Logs, Switch Account
+        if (tabs[3] != null) {
+            tabs[3].setOnLongClickListener(v -> {
+                if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return false;
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                showSettingsQuickMenu(ctx, mainTabsActivity, v);
+                return true;
+            });
+        }
+    }
+
+    private static void showChatsQuickMenu(Context ctx, Object mainTabsActivity) {
+        Activity act = getFragmentActivity(mainTabsActivity);
+        if (act == null || act.isFinishing()) return;
+        String[] items = new String[] {
+            VortexGramLocales.t(ctx, "cl_quick_archive"),
+            VortexGramLocales.t(ctx, "cl_quick_folders"),
+            VortexGramLocales.t(ctx, "cl_quick_saved"),
+            VortexGramLocales.t(ctx, "cl_quick_new_chat")
+        };
+        new AlertDialog.Builder(act)
+            .setTitle(VortexGramLocales.t(ctx, "cl_tab_chats"))
+            .setItems(items, (d, which) -> {
+                switch (which) {
+                    case 0: openArchiveFragment(mainTabsActivity); break;
+                    case 1: openFoldersFragment(mainTabsActivity); break;
+                    case 2: openSavedMessagesFragment(mainTabsActivity); break;
+                    case 3: openContactsFragment(mainTabsActivity); break;
+                }
+            })
+            .show();
+    }
+
+    private static void showSettingsQuickMenu(Context ctx, Object mainTabsActivity, View anchor) {
+        Activity act = getFragmentActivity(mainTabsActivity);
+        if (act == null || act.isFinishing()) return;
+        String[] items = new String[] {
+            VortexGramLocales.t(ctx, "title_settings"),
+            VortexGramLocales.t(ctx, "sec_logs"),
+            VortexGramLocales.t(ctx, "cl_quick_accounts")
+        };
+        new AlertDialog.Builder(act)
+            .setTitle(VortexGramLocales.t(ctx, "cl_tab_settings"))
+            .setItems(items, (d, which) -> {
+                switch (which) {
+                    case 0:
+                        openVortexGramSettings(act, null);
+                        break;
+                    case 1:
+                        openVortexGramSettings(act, "logs");
+                        break;
+                    case 2:
+                        openAccountSwitcher(mainTabsActivity, anchor);
+                        break;
+                }
+            })
+            .show();
+    }
+
+    // =========================================================================
+    // 2. DialogsActivity Hooks (Header buttons, Scroll-hide, FAB, 3-dots menu)
+    // =========================================================================
+
+    public static void onDialogsCreated(Object dialogsActivity, View fragmentView) {
+        if (dialogsActivity == null) return;
+        ensureMetaParsed();
+        if (!isMainDialogsList(dialogsActivity)) return;
+
+        dlgHookCount.incrementAndGet();
+        activeDialogsRef = new WeakReference<>(dialogsActivity);
+        try {
+            Context ctx = getFragmentContext(dialogsActivity);
+            if (ctx == null) return;
+            ensureHeaderButtons(ctx, dialogsActivity);
+            enforceFabVisibility(dialogsActivity);
+            if (fragmentView != null) {
+                attachScrollHideListeners(ctx, fragmentView);
+            }
+            if (VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)) {
+                registerNetworkCallback(ctx.getApplicationContext());
+                if (cachedProxyPingMs == Long.MIN_VALUE) {
+                    triggerProxyPing(ctx, dialogsActivity, false);
+                }
+            }
+            VortexGramLogManager.d(ctx, TAG + "onDialogsCreated dlBtn="
+                + VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx)
+                + " proxyBtn=" + VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)
+                + " hideFab=" + VortexGramPrefs.isHideChatFabEnabled(ctx));
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "onDialogsCreated err: " + t.getMessage());
+        }
+    }
+
+    public static void onDialogsResume(Object dialogsActivity) {
+        if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
+        ensureMetaParsed();
+        activeDialogsRef = new WeakReference<>(dialogsActivity);
+        try {
+            Context ctx = getFragmentContext(dialogsActivity);
+            if (ctx == null) return;
+            ensureHeaderButtons(ctx, dialogsActivity);
+            updateDownloadsBadge(dialogsActivity);
+            enforceFabVisibility(dialogsActivity);
+            Object mt = activeMainTabsRef.get();
+            if (mt != null) {
+                applyBottomBarStyle(ctx, mt);
+            }
+            if (VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)) {
+                registerNetworkCallback(ctx.getApplicationContext());
+                updateProxyBadgeUi(ctx);
+                if (cachedProxyPingMs == Long.MIN_VALUE) {
+                    triggerProxyPing(ctx, dialogsActivity, false);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static void onDialogsPause(Object dialogsActivity) {
+        // Nothing heavy needed; cached proxy ping stays preserved across chats
+    }
+
+    public static void onDialogsDestroy(Object dialogsActivity) {
+        if (dialogsActivity == null) return;
+        Object current = activeDialogsRef.get();
+        if (current == dialogsActivity) {
+            activeDialogsRef = new WeakReference<>(null);
+            activeDlViewRef = new WeakReference<>(null);
+            activeProxyViewRef = new WeakReference<>(null);
+        }
+    }
+
+    public static void onDownloadsStateChanged(Object dialogsActivity) {
+        if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
+        ensureMetaParsed();
+        try {
+            Context ctx = getFragmentContext(dialogsActivity);
+            if (ctx == null || !VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx)) return;
+            // Suppress stock duplicate h0 icon while our live Downloads button is active
+            View nativeDl = getFieldAs(dialogsActivity, dlgDownloadsItemField, View.class);
+            if (nativeDl != null && nativeDl.getVisibility() == View.VISIBLE) {
+                nativeDl.setVisibility(View.GONE);
+            }
+            updateDownloadsBadge(dialogsActivity);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void enforceFabVisibility(Object dialogsActivity) {
+        if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
+        ensureMetaParsed();
+        try {
+            Context ctx = getFragmentContext(dialogsActivity);
+            if (ctx == null) return;
+            View fab = getFieldAs(dialogsActivity, dlgFabField, View.class);
+            if (fab == null) return;
+            if (VortexGramPrefs.isHideChatFabEnabled(ctx)) {
+                if (fab.getVisibility() != View.GONE) {
+                    fabHideCount.incrementAndGet();
+                }
+                fab.setVisibility(View.GONE);
+                fab.setAlpha(0f);
+                fab.setClickable(false);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Hooked inside DialogsActivity.g5()V right before ItemOptions.show().
+     * When bottom bar is completely hidden (mode == 3), automatically adds
+     * Contacts, News, Saved Messages, Archive, Settings, and Accounts so nothing is lost.
+     */
+    public static void onDialogsOverflowMenu(Object dialogsActivity, Object itemOptions) {
+        if (dialogsActivity == null || itemOptions == null) return;
+        ensureMetaParsed();
+        if (!isMainDialogsList(dialogsActivity)) return;
+        try {
+            Context ctx = getFragmentContext(dialogsActivity);
+            if (ctx == null) return;
+            if (VortexGramPrefs.getBottomBarMode(ctx) != BOTTOM_BAR_HIDDEN) return;
+            if (itemOptAddMethod.isEmpty()) return;
+
+            Method addMethod = itemOptions.getClass().getMethod(
+                itemOptAddMethod, int.class, CharSequence.class, Runnable.class, boolean.class
+            );
+            if (!itemOptDividerMethod.isEmpty()) {
+                try {
+                    Method divMethod = itemOptions.getClass().getMethod(itemOptDividerMethod);
+                    divMethod.invoke(itemOptions);
+                } catch (Throwable ignored) {}
+            }
+
+            Object mt = activeMainTabsRef.get();
+            final Object navHost = (mt != null) ? mt : dialogsActivity;
+
+            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_tab_contacts"),
+                (Runnable) () -> openContactsFragment(navHost), false);
+            if (!mtNewsFragClass.isEmpty()) {
+                addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_tab_news"),
+                    (Runnable) () -> openFragmentByClassName(navHost, mtNewsFragClass, false), false);
+            }
+            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_quick_saved"),
+                (Runnable) () -> openSavedMessagesFragment(navHost), false);
+            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_quick_archive"),
+                (Runnable) () -> openArchiveFragment(navHost), false);
+            if (!mtSettingsFragClass.isEmpty()) {
+                addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_tab_settings"),
+                    (Runnable) () -> openFragmentByClassName(navHost, mtSettingsFragClass, true), false);
+            }
+            if (mt != null && !mtAccountSwitcherMethod.isEmpty()) {
+                final View anchor = getFieldAs(dialogsActivity, dlgOverflowItemField, View.class);
+                addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_quick_accounts"),
+                    (Runnable) () -> openAccountSwitcher(mt, anchor), false);
+            }
+
+            overflowInjectCount.incrementAndGet();
+            VortexGramLogManager.d(ctx, TAG + "injected hidden-bottom-bar fallback items into overflow menu");
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "onDialogsOverflowMenu err: " + t.getMessage());
+        }
+    }
+
+    // =========================================================================
+    // 3. Header Buttons Implementation (Live Downloads + Live Proxy)
+    // =========================================================================
+
+    private static void ensureHeaderButtons(Context ctx, Object dialogsActivity) {
+        View overflowItem = getFieldAs(dialogsActivity, dlgOverflowItemField, View.class);
+        if (overflowItem == null || !(overflowItem.getParent() instanceof LinearLayout)) return;
+        LinearLayout menu = (LinearLayout) overflowItem.getParent();
+
+        boolean showDl = VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx);
+        boolean showProxy = VortexGramPrefs.isHeaderProxyButtonEnabled(ctx);
+
+        // --- Downloads button ---
+        View existingDl = menu.findViewWithTag(TAG_HEADER_DL);
+        if (showDl) {
+            View nativeDl = getFieldAs(dialogsActivity, dlgDownloadsItemField, View.class);
+            if (nativeDl != null) nativeDl.setVisibility(View.GONE);
+
+            DownloadsBadgeView dlView;
+            if (existingDl instanceof DownloadsBadgeView) {
+                dlView = (DownloadsBadgeView) existingDl;
+                dlView.setVisibility(View.VISIBLE);
+            } else {
+                dlView = new DownloadsBadgeView(ctx);
+                dlView.setTag(TAG_HEADER_DL);
+                dlView.setContentDescription(VortexGramLocales.t(ctx, "cl_header_downloads"));
+                dlView.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    openNativeDownloads(dialogsActivity);
+                });
+                int insertIdx = Math.max(0, menu.indexOfChild(overflowItem));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44));
+                lp.gravity = Gravity.CENTER_VERTICAL;
+                menu.addView(dlView, insertIdx, lp);
+                dlBtnCount.incrementAndGet();
+            }
+            activeDlViewRef = new WeakReference<>(dlView);
+            updateDownloadsBadge(dialogsActivity);
+        } else if (existingDl != null) {
+            existingDl.setVisibility(View.GONE);
+        }
+
+        // --- Proxy button ---
+        View existingProxy = menu.findViewWithTag(TAG_HEADER_PROXY);
+        if (showProxy) {
+            ProxyBadgeView pxView;
+            if (existingProxy instanceof ProxyBadgeView) {
+                pxView = (ProxyBadgeView) existingProxy;
+                pxView.setVisibility(View.VISIBLE);
+            } else {
+                pxView = new ProxyBadgeView(ctx);
+                pxView.setTag(TAG_HEADER_PROXY);
+                pxView.setContentDescription(VortexGramLocales.t(ctx, "cl_header_proxy"));
+                pxView.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    if (isProxyEnabledInMainConfig(ctx)) {
+                        triggerProxyPing(ctx, dialogsActivity, true);
+                    } else {
+                        openProxySettingsFragment(dialogsActivity);
+                    }
+                });
+                pxView.setOnLongClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                    openProxySettingsFragment(dialogsActivity);
+                    return true;
+                });
+                int insertIdx = Math.max(0, menu.indexOfChild(overflowItem));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 44));
+                lp.gravity = Gravity.CENTER_VERTICAL;
+                menu.addView(pxView, insertIdx, lp);
+                proxyBtnCount.incrementAndGet();
+            }
+            activeProxyViewRef = new WeakReference<>(pxView);
+            updateProxyBadgeUi(ctx);
+        } else if (existingProxy != null) {
+            existingProxy.setVisibility(View.GONE);
+        }
+    }
+
+    private static void updateDownloadsBadge(Object dialogsActivity) {
+        DownloadsBadgeView view = activeDlViewRef.get();
+        if (view == null) return;
+        int count = countActiveDownloads(dialogsActivity);
+        mainHandler.post(() -> {
+            DownloadsBadgeView v = activeDlViewRef.get();
+            if (v != null) v.setActiveCount(count);
+        });
+    }
+
+    private static int countActiveDownloads(Object dialogsActivity) {
+        try {
+            Method getDlCtrl = dialogsActivity.getClass().getMethod("getDownloadController");
+            Object dlCtrl = getDlCtrl.invoke(dialogsActivity);
+            if (dlCtrl == null) return 0;
+            int total = 0;
+            if (!dlListField.isEmpty()) {
+                Object list = getFieldRaw(dlCtrl, dlListField);
+                if (list instanceof ArrayList) {
+                    total += ((ArrayList<?>) list).size();
+                }
+            }
+            if (!dlSparseField.isEmpty()) {
+                Object sp = getFieldRaw(dlCtrl, dlSparseField);
+                if (sp instanceof android.util.SparseArray) {
+                    total = Math.max(total, ((android.util.SparseArray<?>) sp).size());
+                }
+            }
+            return total;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static void openNativeDownloads(Object dialogsActivity) {
+        try {
+            View nativeDl = getFieldAs(dialogsActivity, dlgDownloadsItemField, View.class);
+            if (nativeDl != null) {
+                nativeDl.performClick();
+                return;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // =========================================================================
+    // 4. Event-Only Proxy Ping Engine (Cold start, Network change, Manual tap)
+    // =========================================================================
+
+    private static boolean isProxyEnabledInMainConfig(Context ctx) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences("mainconfig", Context.MODE_PRIVATE);
+            boolean enabled = sp.getBoolean("proxy_enabled", false);
+            String ip = sp.getString("proxy_ip", "");
+            return enabled && ip != null && !ip.trim().isEmpty();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void registerNetworkCallback(final Context appCtx) {
+        if (networkCallbackRegistered || appCtx == null) return;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) appCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    scheduleDebouncedNetworkPing(appCtx);
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    scheduleDebouncedNetworkPing(appCtx);
+                }
+            };
+            cm.registerNetworkCallback(new NetworkRequest.Builder().build(), networkCallback);
+            networkCallbackRegistered = true;
+        } catch (Throwable ignored) {}
+    }
+
+    private static void scheduleDebouncedNetworkPing(final Context appCtx) {
+        if (!VortexGramPrefs.isHeaderProxyButtonEnabled(appCtx)) return;
+        if (pendingNetworkPing != null) {
+            mainHandler.removeCallbacks(pendingNetworkPing);
+        }
+        pendingNetworkPing = () -> {
+            Object dlg = activeDialogsRef.get();
+            if (dlg != null && VortexGramPrefs.isHeaderProxyButtonEnabled(appCtx)) {
+                triggerProxyPing(appCtx, dlg, false);
+            }
+        };
+        mainHandler.postDelayed(pendingNetworkPing, 1500L);
+    }
+
+    private static void triggerProxyPing(final Context ctx, final Object dialogsActivity, final boolean manual) {
+        if (!isProxyEnabledInMainConfig(ctx)) {
+            cachedProxyPingMs = -2L;
+            proxyPingInFlight = false;
+            updateProxyBadgeUi(ctx);
+            return;
+        }
+        if (proxyPingInFlight && !manual) return;
+        proxyPingInFlight = true;
+        updateProxyBadgeUi(ctx);
+        proxyPingCount.incrementAndGet();
+
+        try {
+            int account = getCurrentAccount(dialogsActivity);
+            Class<?> cmClass = Class.forName("org.telegram.tgnet.ConnectionsManager");
+            Method getInst = cmClass.getMethod("getInstance", int.class);
+            Object cm = getInst.invoke(null, account);
+            if (cm == null) {
+                finishProxyPing(ctx, -1L);
+                return;
+            }
+
+            // Structurally locate checkProxy(ProxyInfo, RequestTimeDelegate)J
+            Method checkProxyMethod = null;
+            for (Method m : cmClass.getMethods()) {
+                if ("checkProxy".equals(m.getName()) && m.getParameterTypes().length == 2
+                    && m.getParameterTypes()[1].getName().contains("RequestTimeDelegate")) {
+                    checkProxyMethod = m;
+                    break;
+                }
+            }
+            if (checkProxyMethod == null) {
+                finishProxyPing(ctx, -1L);
+                return;
+            }
+
+            Class<?> proxyInfoClass = checkProxyMethod.getParameterTypes()[0];
+            Class<?> delegateClass = checkProxyMethod.getParameterTypes()[1];
+
+            // Load current ProxyInfo from "mainconfig" via static factory(SharedPreferences)
+            SharedPreferences sp = ctx.getSharedPreferences("mainconfig", Context.MODE_PRIVATE);
+            Object proxyInfo = null;
+            for (Method m : proxyInfoClass.getDeclaredMethods()) {
+                if (java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    && m.getReturnType() == proxyInfoClass
+                    && m.getParameterTypes().length == 1
+                    && m.getParameterTypes()[0] == SharedPreferences.class) {
+                    m.setAccessible(true);
+                    proxyInfo = m.invoke(null, sp);
+                    break;
+                }
+            }
+            if (proxyInfo == null) {
+                finishProxyPing(ctx, -1L);
+                return;
+            }
+
+            Object delegate = Proxy.newProxyInstance(
+                delegateClass.getClassLoader(),
+                new Class<?>[] { delegateClass },
+                (proxy, method, args) -> {
+                    if ("run".equals(method.getName()) && args != null && args.length == 1 && args[0] instanceof Long) {
+                        long ms = ((Long) args[0]).longValue();
+                        finishProxyPing(ctx, ms);
+                    }
+                    return null;
+                }
+            );
+
+            checkProxyMethod.invoke(cm, proxyInfo, delegate);
+            VortexGramLogManager.d(ctx, TAG + "proxy ping triggered (manual=" + manual + ")");
+
+            // Safety timeout (8s) so spinner never gets stuck
+            mainHandler.postDelayed(() -> {
+                if (proxyPingInFlight) {
+                    finishProxyPing(ctx, -1L);
+                }
+            }, 8000L);
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + "triggerProxyPing err: " + t.getMessage());
+            finishProxyPing(ctx, -1L);
+        }
+    }
+
+    private static void finishProxyPing(Context ctx, long ms) {
+        cachedProxyPingMs = ms;
+        proxyPingInFlight = false;
+        updateProxyBadgeUi(ctx);
+    }
+
+    private static void updateProxyBadgeUi(Context ctx) {
+        mainHandler.post(() -> {
+            ProxyBadgeView view = activeProxyViewRef.get();
+            if (view != null) {
+                view.updateState(proxyPingInFlight, cachedProxyPingMs);
+            }
+        });
+    }
+
+    // =========================================================================
+    // 5. Scroll-to-Hide Bottom Bar
+    // =========================================================================
+
+    private static void attachScrollHideListeners(final Context ctx, View root) {
+        if (root == null) return;
+        try {
+            Class<?> rvClass = Class.forName("androidx.recyclerview.widget.RecyclerView");
+            attachScrollRecursive(ctx, root, rvClass);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void attachScrollRecursive(final Context ctx, View v, Class<?> rvClass) {
+        if (v == null) return;
+        if (rvClass.isInstance(v) && !scrollHookedViews.contains(v)) {
+            scrollHookedViews.add(v);
+            try {
+                final float slop = dpf(ctx, 14f);
+                final float[] lastY = new float[] { Float.NaN };
+                v.setOnTouchListener((view, event) -> {
+                    if (VortexGramPrefs.getBottomBarMode(ctx) != BOTTOM_BAR_HIDE_ON_SCROLL) {
+                        lastY[0] = Float.NaN;
+                        return false;
+                    }
+                    int act = event.getActionMasked();
+                    if (act == MotionEvent.ACTION_DOWN) {
+                        lastY[0] = event.getRawY();
+                    } else if (act == MotionEvent.ACTION_MOVE) {
+                        float curY = event.getRawY();
+                        if (!Float.isNaN(lastY[0])) {
+                            float delta = lastY[0] - curY; // positive = scrolling down
+                            if (delta > slop && !bottomBarHiddenByScroll) {
+                                animateBottomBarHidden(true);
+                                lastY[0] = curY;
+                            } else if (delta < -slop && bottomBarHiddenByScroll) {
+                                animateBottomBarHidden(false);
+                                lastY[0] = curY;
+                            }
+                        } else {
+                            lastY[0] = curY;
+                        }
+                    } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                        lastY[0] = Float.NaN;
+                    }
+                    return false;
+                });
+            } catch (Throwable ignored) {}
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                attachScrollRecursive(ctx, vg.getChildAt(i), rvClass);
+            }
+        }
+    }
+
+    private static void animateBottomBarHidden(boolean hide) {
+        FrameLayout bar = activeBottomBarRef.get();
+        if (bar == null || bar.getVisibility() != View.VISIBLE) return;
+        bottomBarHiddenByScroll = hide;
+        float targetY = hide ? (bar.getHeight() + dp(bar.getContext(), 28)) : 0f;
+        bar.animate()
+            .translationY(targetY)
+            .setDuration(190L)
+            .setInterpolator(new DecelerateInterpolator())
+            .start();
+    }
+
+    // =========================================================================
+    // 6. Navigation Helpers (100% Native Fragments)
+    // =========================================================================
+
+    private static void openProxySettingsFragment(Object fragment) {
+        openFragmentByClassName(fragment, "org.telegram.ui.ProxyListActivity", false);
+    }
+
+    private static void openContactsFragment(Object fragment) {
+        openFragmentByClassName(fragment, "org.telegram.ui.ContactsActivity", true);
+    }
+
+    private static void openFoldersFragment(Object fragment) {
+        openFragmentByClassName(fragment, "org.telegram.ui.FiltersSetupActivity", false);
+    }
+
+    private static void openArchiveFragment(Object fragment) {
+        try {
+            Object dlg = activeDialogsRef.get();
+            Class<?> dlgCls = (dlg != null) ? dlg.getClass() : fragment.getClass();
+            Bundle args = new Bundle();
+            args.putInt("folderId", 1);
+            Constructor<?> ctor = dlgCls.getConstructor(Bundle.class);
+            Object archiveFrag = ctor.newInstance(args);
+            presentFragment(fragment, archiveFrag);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void openSavedMessagesFragment(Object fragment) {
+        if (chatActivityClass.isEmpty()) return;
+        try {
+            long myId = getMyUserId(fragment);
+            if (myId <= 0) return;
+            Bundle args = new Bundle();
+            args.putLong("user_id", myId);
+            Class<?> cls = Class.forName(chatActivityClass);
+            Constructor<?> ctor = cls.getConstructor(Bundle.class);
+            Object chatFrag = ctor.newInstance(args);
+            presentFragment(fragment, chatFrag);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void openFragmentByClassName(Object hostFragment, String className, boolean passNullBundle) {
+        if (hostFragment == null || className == null || className.isEmpty()) return;
+        try {
+            Class<?> cls = Class.forName(className);
+            Object target;
+            if (passNullBundle) {
+                Constructor<?> ctor = cls.getConstructor(Bundle.class);
+                target = ctor.newInstance((Bundle) null);
+            } else {
+                Constructor<?> ctor = cls.getConstructor();
+                target = ctor.newInstance();
+            }
+            presentFragment(hostFragment, target);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void openAccountSwitcher(Object mainTabsActivity, View anchor) {
+        if (mainTabsActivity == null || mtAccountSwitcherMethod.isEmpty()) return;
+        try {
+            Method m = mainTabsActivity.getClass().getDeclaredMethod(mtAccountSwitcherMethod, View.class);
+            m.setAccessible(true);
+            m.invoke(mainTabsActivity, anchor);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void openVortexGramSettings(Activity act, String page) {
+        try {
+            Intent intent = new Intent(act, VortexGramSettingsActivity.class);
+            if (page != null) intent.putExtra("vg_initial_page", page);
+            act.startActivity(intent);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void presentFragment(Object hostFragment, Object targetFragment) {
+        if (hostFragment == null || targetFragment == null) return;
+        try {
+            for (Method m : hostFragment.getClass().getMethods()) {
+                if ("presentFragment".equals(m.getName()) && m.getParameterTypes().length == 1) {
+                    m.invoke(hostFragment, targetFragment);
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // =========================================================================
+    // 7. Custom One UI 8 Header Badge Views (Downloads + Proxy)
+    // =========================================================================
+
+    private static final class DownloadsBadgeView extends FrameLayout {
+        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringProgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF ringRect = new RectF();
+        private final Path arrowPath = new Path();
+        private int activeCount = 0;
+        private float sweepAngle = 0f;
+
+        DownloadsBadgeView(Context ctx) {
+            super(ctx);
+            setWillNotDraw(false);
+            setClickable(true);
+            setFocusable(true);
+            iconPaint.setStyle(Paint.Style.STROKE);
+            iconPaint.setStrokeCap(Paint.Cap.ROUND);
+            iconPaint.setStrokeJoin(Paint.Join.ROUND);
+            iconPaint.setStrokeWidth(dpf(ctx, 2.0f));
+
+            ringTrackPaint.setStyle(Paint.Style.STROKE);
+            ringTrackPaint.setStrokeWidth(dpf(ctx, 2.2f));
+            ringTrackPaint.setColor(0x3300A8E8);
+
+            ringProgPaint.setStyle(Paint.Style.STROKE);
+            ringProgPaint.setStrokeCap(Paint.Cap.ROUND);
+            ringProgPaint.setStrokeWidth(dpf(ctx, 2.2f));
+            ringProgPaint.setColor(0xFF00A8E8);
+
+            badgeBgPaint.setStyle(Paint.Style.FILL);
+            badgeBgPaint.setColor(0xFF00A8E8);
+
+            badgeTextPaint.setColor(0xFFFFFFFF);
+            badgeTextPaint.setTextAlign(Paint.Align.CENTER);
+            badgeTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            badgeTextPaint.setTextSize(dpf(ctx, 9.5f));
+        }
+
+        void setActiveCount(int count) {
+            this.activeCount = Math.max(0, count);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            Context ctx = getContext();
+            boolean dark = VortexGramOneUi.isDark(ctx);
+            iconPaint.setColor(dark ? 0xFFF2F4F8 : 0xFF22262C);
+
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            float r = dpf(ctx, 13.5f);
+
+            if (activeCount > 0) {
+                ringRect.set(cx - r, cy - r, cx + r, cy + r);
+                canvas.drawOval(ringRect, ringTrackPaint);
+                sweepAngle = (sweepAngle + 12f) % 360f;
+                canvas.drawArc(ringRect, sweepAngle - 90f, 110f, false, ringProgPaint);
+                postInvalidateDelayed(40L);
+            }
+
+            // Minimalist One UI download arrow
+            float s = dpf(ctx, 6.2f);
+            arrowPath.reset();
+            arrowPath.moveTo(cx, cy - s);
+            arrowPath.lineTo(cx, cy + s * 0.55f);
+            arrowPath.moveTo(cx - s * 0.65f, cy + s * 0.05f);
+            arrowPath.lineTo(cx, cy + s * 0.65f);
+            arrowPath.lineTo(cx + s * 0.65f, cy + s * 0.05f);
+            arrowPath.moveTo(cx - s * 0.8f, cy + s * 1.05f);
+            arrowPath.lineTo(cx + s * 0.8f, cy + s * 1.05f);
+            canvas.drawPath(arrowPath, iconPaint);
+
+            if (activeCount > 0) {
+                String label = activeCount > 9 ? "9+" : String.valueOf(activeCount);
+                float bx = cx + dpf(ctx, 10f);
+                float by = cy - dpf(ctx, 10f);
+                float br = dpf(ctx, 7.2f);
+                canvas.drawCircle(bx, by, br, badgeBgPaint);
+                Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
+                float textY = by - (fm.ascent + fm.descent) * 0.5f;
+                canvas.drawText(label, bx, textY, badgeTextPaint);
+            }
+        }
+    }
+
+    private static final class ProxyBadgeView extends FrameLayout {
+        private final Paint shieldPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgeBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint badgeTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path shieldPath = new Path();
+        private final RectF chipRect = new RectF();
+        private boolean checking = false;
+        private long pingMs = Long.MIN_VALUE;
+
+        ProxyBadgeView(Context ctx) {
+            super(ctx);
+            setWillNotDraw(false);
+            setClickable(true);
+            setLongClickable(true);
+            setFocusable(true);
+
+            shieldPaint.setStyle(Paint.Style.STROKE);
+            shieldPaint.setStrokeCap(Paint.Cap.ROUND);
+            shieldPaint.setStrokeJoin(Paint.Join.ROUND);
+            shieldPaint.setStrokeWidth(dpf(ctx, 1.9f));
+
+            badgeBgPaint.setStyle(Paint.Style.FILL);
+
+            badgeTextPaint.setColor(0xFFFFFFFF);
+            badgeTextPaint.setTextAlign(Paint.Align.CENTER);
+            badgeTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            badgeTextPaint.setTextSize(dpf(ctx, 8.2f));
+        }
+
+        void updateState(boolean checking, long pingMs) {
+            this.checking = checking;
+            this.pingMs = pingMs;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            Context ctx = getContext();
+            boolean dark = VortexGramOneUi.isDark(ctx);
+
+            int statusColor;
+            String label;
+            if (checking) {
+                statusColor = 0xFF00A8E8;
+                label = "...";
+            } else if (pingMs == -2L) {
+                statusColor = dark ? 0xFF6B7280 : 0xFF9CA3AF;
+                label = "OFF";
+            } else if (pingMs == Long.MIN_VALUE) {
+                statusColor = dark ? 0xFF6B7280 : 0xFF9CA3AF;
+                label = "--";
+            } else if (pingMs < 0L) {
+                statusColor = 0xFFEF4444;
+                label = "!";
+            } else if (pingMs < 120L) {
+                statusColor = 0xFF22C55E;
+                label = pingMs + "ms";
+            } else if (pingMs <= 350L) {
+                statusColor = 0xFFF59E0B;
+                label = pingMs + "ms";
+            } else {
+                statusColor = 0xFFEF4444;
+                label = pingMs > 999L ? "999+" : (pingMs + "ms");
+            }
+
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.38f;
+            float w = dpf(ctx, 6.2f);
+            float h = dpf(ctx, 7.2f);
+
+            shieldPaint.setColor(pingMs > 0L ? statusColor : (dark ? 0xFFF2F4F8 : 0xFF22262C));
+            shieldPath.reset();
+            shieldPath.moveTo(cx, cy - h);
+            shieldPath.lineTo(cx + w, cy - h * 0.55f);
+            shieldPath.lineTo(cx + w * 0.85f, cy + h * 0.35f);
+            shieldPath.quadTo(cx, cy + h * 1.05f, cx, cy + h * 1.05f);
+            shieldPath.quadTo(cx, cy + h * 1.05f, cx - w * 0.85f, cy + h * 0.35f);
+            shieldPath.lineTo(cx - w, cy - h * 0.55f);
+            shieldPath.close();
+            canvas.drawPath(shieldPath, shieldPaint);
+
+            // Compact ping chip under shield
+            float textW = badgeTextPaint.measureText(label);
+            float chipW = Math.max(dpf(ctx, 22f), textW + dpf(ctx, 6f));
+            float chipH = dpf(ctx, 11.5f);
+            float chipTop = getHeight() - chipH - dpf(ctx, 3f);
+            chipRect.set(cx - chipW * 0.5f, chipTop, cx + chipW * 0.5f, chipTop + chipH);
+            badgeBgPaint.setColor(statusColor);
+            canvas.drawRoundRect(chipRect, chipH * 0.5f, chipH * 0.5f, badgeBgPaint);
+
+            Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
+            float textY = chipRect.centerY() - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText(label, cx, textY, badgeTextPaint);
+        }
+    }
+
+    // =========================================================================
+    // 8. Reflection & Fragment Utilities
+    // =========================================================================
+
+    private static boolean isMainDialogsList(Object dialogsActivity) {
+        try {
+            Method getArgs = dialogsActivity.getClass().getMethod("getArguments");
+            Object argsObj = getArgs.invoke(dialogsActivity);
+            if (!(argsObj instanceof Bundle)) return true;
+            Bundle b = (Bundle) argsObj;
+            if (b.getBoolean("onlySelect", false)) return false;
+            if (b.getInt("folderId", 0) != 0) return false;
+            return true;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static Context getFragmentContext(Object fragment) {
+        try {
+            Method m = fragment.getClass().getMethod("getContext");
+            Object c = m.invoke(fragment);
+            if (c instanceof Context) return (Context) c;
+        } catch (Throwable ignored) {}
+        return getFragmentActivity(fragment);
+    }
+
+    private static Activity getFragmentActivity(Object fragment) {
+        try {
+            Method m = fragment.getClass().getMethod("getParentActivity");
+            Object a = m.invoke(fragment);
+            if (a instanceof Activity) return (Activity) a;
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static int getCurrentAccount(Object fragment) {
+        try {
+            Method m = fragment.getClass().getMethod("getCurrentAccount");
+            Object r = m.invoke(fragment);
+            if (r instanceof Integer) return ((Integer) r).intValue();
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
+    private static long getMyUserId(Object fragment) {
+        try {
+            Method getUc = fragment.getClass().getMethod("getUserConfig");
+            Object uc = getUc.invoke(fragment);
+            if (uc != null) {
+                Method getClientId = uc.getClass().getMethod("getClientUserId");
+                Object id = getClientId.invoke(uc);
+                if (id instanceof Long) return ((Long) id).longValue();
+            }
+        } catch (Throwable ignored) {}
+        return 0L;
+    }
+
+    private static void invokeSetViewVisible(Object tabsLayout, View view, boolean visible, boolean animated) {
+        if (tabsLayout == null || view == null || mtSetVisibleMethod.isEmpty()) return;
+        try {
+            Method m = findMethodInHierarchy(tabsLayout.getClass(), mtSetVisibleMethod,
+                View.class, boolean.class, boolean.class);
+            if (m != null) {
+                m.setAccessible(true);
+                m.invoke(tabsLayout, view, visible, animated);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static Method findMethodInHierarchy(Class<?> cls, String name, Class<?>... params) {
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try {
+                return cur.getDeclaredMethod(name, params);
+            } catch (NoSuchMethodException ignored) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static Object getFieldRaw(Object obj, String fieldName) {
+        if (obj == null || fieldName == null || fieldName.isEmpty()) return null;
+        Class<?> cur = obj.getClass();
+        while (cur != null && cur != Object.class) {
+            try {
+                Field f = cur.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                return f.get(obj);
+            } catch (NoSuchFieldException ignored) {
+                cur = cur.getSuperclass();
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T getFieldAs(Object obj, String fieldName, Class<T> type) {
+        Object raw = getFieldRaw(obj, fieldName);
+        return type.isInstance(raw) ? (T) raw : null;
+    }
+
+    private static boolean getBooleanField(Object obj, String fieldName, boolean def) {
+        Object raw = getFieldRaw(obj, fieldName);
+        return (raw instanceof Boolean) ? ((Boolean) raw).booleanValue() : def;
+    }
+
+    private static int dp(Context ctx, float value) {
+        return Math.round(dpf(ctx, value));
+    }
+
+    private static float dpf(Context ctx, float value) {
+        return value * ctx.getResources().getDisplayMetrics().density;
+    }
+}

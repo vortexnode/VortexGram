@@ -130,6 +130,14 @@ public final class VortexGramPrefs {
     public static final String KEY_AUDIO_LYRICS = "vg_audio_lyrics";
     public static final int MSG_MENU_TOTAL_COUNT = 7;
 
+    // Stage 5.1: Chat List & Folders Pro
+    private static final String KEY_HEADER_DOWNLOADS_BTN = "vg_header_downloads_btn";
+    private static final String KEY_HEADER_PROXY_BTN = "vg_header_proxy_btn";
+    private static final String KEY_BOTTOM_BAR_MODE = "vg_bottom_bar_mode";
+    private static final String KEY_BOTTOM_BAR_TABS_MASK = "vg_bottom_bar_tabs_mask";
+    private static final String KEY_BOTTOM_BAR_LONG_TAP = "vg_bottom_bar_long_tap";
+    private static final String KEY_HIDE_CHAT_FAB = "vg_hide_chat_fab";
+
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
     public static final String FEATURE_DISABLE_UPDATES = "feat_disable_updates_010";
@@ -178,6 +186,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_VORTEX_PLAYER_072 = "feat_vortex_player_072";
     public static final String FEATURE_LOCKSCREEN_PLAYER_086 = "feat_lockscreen_player_086";
     public static final String FEATURE_ONEUI_FOLDER_CHIP_089 = "feat_oneui_folder_chip_089";
+    public static final String FEATURE_CHAT_LIST_PRO_090 = "feat_chat_list_pro_090";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -227,7 +236,8 @@ public final class VortexGramPrefs {
         FEATURE_AUDIO_PLAYER_069,
         FEATURE_VORTEX_PLAYER_072,
         FEATURE_LOCKSCREEN_PLAYER_086,
-        FEATURE_ONEUI_FOLDER_CHIP_089
+        FEATURE_ONEUI_FOLDER_CHIP_089,
+        FEATURE_CHAT_LIST_PRO_090
     };
 
     private static volatile Context appContext;
@@ -1426,5 +1436,68 @@ public final class VortexGramPrefs {
     public static void setPlayerCoverFullBleed(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_PLAYER_COVER_FULLBLEED, enabled).apply();
+    }
+
+    // --- Stage 5.1: Chat List & Folders Pro ---
+
+    public static boolean isHeaderDownloadsButtonEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HEADER_DOWNLOADS_BTN, false);
+    }
+
+    public static void setHeaderDownloadsButtonEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HEADER_DOWNLOADS_BTN, enabled).apply();
+    }
+
+    public static boolean isHeaderProxyButtonEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HEADER_PROXY_BTN, false);
+    }
+
+    public static void setHeaderProxyButtonEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HEADER_PROXY_BTN, enabled).apply();
+    }
+
+    public static int getBottomBarMode(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = (p != null) ? p.getInt(KEY_BOTTOM_BAR_MODE, VortexGramChatList.BOTTOM_BAR_STANDARD) : VortexGramChatList.BOTTOM_BAR_STANDARD;
+        return Math.max(0, Math.min(3, v));
+    }
+
+    public static void setBottomBarMode(Context ctx, int mode) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_BOTTOM_BAR_MODE, Math.max(0, Math.min(3, mode))).apply();
+    }
+
+    public static int getBottomBarTabsMask(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getInt(KEY_BOTTOM_BAR_TABS_MASK, VortexGramChatList.TAB_MASK_STOCK) : VortexGramChatList.TAB_MASK_STOCK;
+    }
+
+    public static void setBottomBarTabsMask(Context ctx, int mask) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_BOTTOM_BAR_TABS_MASK, mask).apply();
+    }
+
+    public static boolean isBottomBarLongTapEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_BOTTOM_BAR_LONG_TAP, false);
+    }
+
+    public static void setBottomBarLongTapEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_BOTTOM_BAR_LONG_TAP, enabled).apply();
+    }
+
+    public static boolean isHideChatFabEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HIDE_CHAT_FAB, false);
+    }
+
+    public static void setHideChatFabEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_CHAT_FAB, enabled).apply();
     }
 }

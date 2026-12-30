@@ -1,0 +1,497 @@
+package dev.vortexnode.vortexgram.patches
+
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.patch.bytecodePatch
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.ClassDef
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.FieldReference
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
+import com.android.tools.smali.dexlib2.iface.reference.StringReference
+
+private const val CHAT_LIST_HELPER_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramChatList;"
+
+private fun String.toJavaClassName(): String =
+    removePrefix("L").removeSuffix(";").replace('/', '.')
+
+private fun ClassDef.containsAllStrings(vararg needles: String): Boolean {
+    val remaining = needles.toMutableSet()
+    for (m in methods) {
+        val insns = m.implementation?.instructions ?: continue
+        for (insn in insns) {
+            val str = ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string ?: continue
+            if (remaining.remove(str) && remaining.isEmpty()) return true
+        }
+    }
+    return false
+}
+
+@Suppress("unused")
+val chatListAndFoldersProPatch = bytecodePatch(
+    name = "Chat List & Folders Pro",
+    description = "Chat list header, bottom bar & folder ergonomics (toggles start OFF):\n" +
+        "• Live Downloads header button with circular progress ring & active counter\n" +
+        "• Live Proxy header button with event-only ping (tap to re-check, long-tap for Proxy settings)\n" +
+        "• Bottom bar modes: Standard, Compact, Hide on scroll, Hidden completely (with automatic overflow menu fallback)\n" +
+        "• Customizable bottom bar tabs (keep both News and Contacts visible together)\n" +
+        "• Quick long-tap menus on Chats & Settings bottom bar tabs\n" +
+        "• Option to hide the floating New Chat button (FAB)",
+    default = true,
+) {
+    compatibleWith(TELEGRAM_COMPAT)
+    dependsOn(vortexGramCorePatch)
+
+    execute {
+        val baseFragmentType = findBaseFragmentType()
+        val downloadCtrlType = findControllerType("getDownloadController")
+
+        // 1. Locate MainTabsActivity structurally via unique string anchors
+        var mainTabsDef: ClassDef? = null
+        classDefForEach { cls ->
+            if (mainTabsDef != null) return@classDefForEach
+            if (cls.containsAllStrings("hasMainTabs", "needPhonebook", "my_profile", "AccDescrUnreadCount")) {
+                mainTabsDef = cls
+            }
+        }
+
+        // 2. Locate DialogsActivity structurally via superclass + strings + getDownloadController()
+        var dialogsDef: ClassDef? = null
+        classDefForEach { cls ->
+            if (dialogsDef != null) return@classDefForEach
+            if (cls.superclass != baseFragmentType) return@classDefForEach
+            if (!cls.containsAllStrings("hasMainTabs", "folderId", "onlySelect")) return@classDefForEach
+            val usesDownloadCtrl = cls.methods.any { m ->
+                m.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ref != null && ref.name == "getDownloadController"
+                } == true
+            }
+            if (usesDownloadCtrl) {
+                dialogsDef = cls
+            }
+        }
+
+        // 3. Locate ChatActivity structurally (for Saved Messages shortcut)
+        var chatActivityType: String? = null
+        classDefForEach { cls ->
+            if (chatActivityType != null) return@classDefForEach
+            if (cls.superclass != baseFragmentType) return@classDefForEach
+            if (cls.containsAllStrings("chat_id", "user_id", "message_id", "scrollToMessagePosition")) {
+                chatActivityType = cls.type
+            }
+        }
+
+        // 4. Resolve MainTabsActivity metadata and hook createView + updateTabsVisibility(Z)V
+        var mtWrapperField = ""
+        var mtLayoutField = ""
+        var mtTabsArrayField = ""
+        var mtSetVisibleMethod = ""
+        var mtHasNewsField = ""
+        var mtHasCallsField = ""
+        var mtNewsFragClass = ""
+        var mtSettingsFragClass = ""
+        var mtAccountSwitcherMethod = ""
+
+        val mtCls = mainTabsDef
+        if (mtCls != null) {
+            mtWrapperField = mtCls.instanceFields.firstOrNull {
+                it.type == "Landroid/widget/FrameLayout;"
+            }?.name.orEmpty()
+
+            mtTabsArrayField = mtCls.instanceFields.firstOrNull {
+                it.type.startsWith("[L") && it.type != "[Landroid/view/View;" && !it.type.startsWith("[Ljava/")
+            }?.name.orEmpty()
+
+            // Find updateTabsVisibility(Z)V: params=["Z"], return="V", invokes (View;ZZ)V >= 3 times
+            val visMethod = mtCls.methods.firstOrNull { m ->
+                if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") return@firstOrNull false
+                val visCalls = m.implementation?.instructions?.count { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ref != null && ref.parameterTypes == listOf("Landroid/view/View;", "Z", "Z") && ref.returnType == "V"
+                } ?: 0
+                visCalls >= 3
+            }
+
+            if (visMethod != null) {
+                val insns = visMethod.implementation?.instructions?.toList().orEmpty()
+                val firstVisRef = insns.firstNotNullOfOrNull { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    if (ref != null && ref.parameterTypes == listOf("Landroid/view/View;", "Z", "Z") && ref.returnType == "V") ref else null
+                }
+                if (firstVisRef != null) {
+                    mtSetVisibleMethod = firstVisRef.name
+                }
+                // Layout field is read via IGET_OBJECT right before firstVisRef
+                val layoutFieldRef = insns.firstNotNullOfOrNull { insn ->
+                    if (insn.opcode != Opcode.IGET_OBJECT) return@firstNotNullOfOrNull null
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == mtCls.type && ref.name != mtTabsArrayField && ref.name != mtWrapperField) ref else null
+                }
+                if (layoutFieldRef != null) {
+                    mtLayoutField = layoutFieldRef.name
+                }
+                // Extract boolean fields w (hasNews) and x (hasCalls) read in order in updateTabsVisibility
+                val boolFields = insns.mapNotNull { insn ->
+                    if (insn.opcode != Opcode.IGET_BOOLEAN) return@mapNotNull null
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == mtCls.type) ref.name else null
+                }.distinct()
+                if (boolFields.isNotEmpty()) mtHasNewsField = boolFields[0]
+                if (boolFields.size >= 2) mtHasCallsField = boolFields[1]
+            }
+
+            // Find News and Settings fragment classes instantiated in MainTabsActivity
+            for (m in mtCls.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                for (i in insns.indices) {
+                    val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (ref.name != "<init>") continue
+                    val targetCls = classDefByOrNull(ref.definingClass) ?: continue
+                    if (targetCls.superclass != baseFragmentType) continue
+                    if (ref.definingClass == "Lorg/telegram/ui/ContactsActivity;" ||
+                        ref.definingClass == "Lorg/telegram/ui/ProfileActivity;" ||
+                        ref.definingClass == dialogsDef?.type
+                    ) continue
+                    if (ref.parameterTypes.isEmpty() && mtNewsFragClass.isEmpty()) {
+                        mtNewsFragClass = ref.definingClass.toJavaClassName()
+                    } else if (ref.parameterTypes == listOf("Landroid/os/Bundle;") && mtSettingsFragClass.isEmpty()) {
+                        mtSettingsFragClass = ref.definingClass.toJavaClassName()
+                    }
+                }
+            }
+
+            // Find Account Switcher method: (Landroid/view/View;)V invoking ItemOptions static builder
+            val accMethod = mtCls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "Landroid/view/View;" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.parameterTypes == listOf(baseFragmentType, "Landroid/view/View;")
+                    } == true
+            }
+            if (accMethod != null) {
+                mtAccountSwitcherMethod = accMethod.name
+            }
+
+            val mutMt = mutableClassDefBy(mtCls)
+            // Hook MainTabsActivity.createView(Context)View before every return-object
+            mutMt.methods.firstOrNull {
+                it.name == "createView" && it.parameters.size == 1 &&
+                    it.parameters[0].type == "Landroid/content/Context;" &&
+                    it.returnType == "Landroid/view/View;"
+            }?.let { m ->
+                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_OBJECT }.reversed()
+                for (idx in retIndices) {
+                    m.addInstructions(
+                        idx,
+                        "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onMainTabsCreated(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+
+            // Hook updateTabsVisibility(Z)V before every return-void
+            if (visMethod != null) {
+                mutMt.methods.firstOrNull {
+                    it.name == visMethod.name && it.parameters.size == 1 &&
+                        it.parameters[0].type == "Z" && it.returnType == "V"
+                }?.let { m ->
+                    val insns = m.implementation?.instructions?.toList().orEmpty()
+                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                    for (idx in retIndices) {
+                        m.addInstructions(
+                            idx,
+                            "invoke-static {p0, p1}, $CHAT_LIST_HELPER_CLASS->onMainTabsVisibilityUpdated(Ljava/lang/Object;Z)V",
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Resolve DialogsActivity metadata and hook lifecycle, Downloads, FAB, and 3-dots menu
+        var dlgDownloadsItemField = ""
+        var dlgOverflowItemField = ""
+        var dlgFabField = ""
+        var dlListField = ""
+        var dlSparseField = ""
+        var itemOptAddMethod = ""
+        var itemOptDividerMethod = ""
+        var itemOptShowMethod = ""
+
+        val dlgCls = dialogsDef
+        if (dlgCls != null) {
+            // 5a. Find x5(ZZ)V: downloads state updater
+            val dlUpdateMethod = dlgCls.methods.firstOrNull { m ->
+                if (m.parameters.size != 2 || m.parameters[0].type != "Z" || m.parameters[1].type != "Z" || m.returnType != "V") {
+                    return@firstOrNull false
+                }
+                val insns = m.implementation?.instructions ?: return@firstOrNull false
+                var hasDlCtrl = false
+                var hasFileLoader = false
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (ref.name == "getDownloadController") hasDlCtrl = true
+                    if (ref.name == "getFileLoader") hasFileLoader = true
+                }
+                hasDlCtrl && hasFileLoader
+            }
+
+            if (dlUpdateMethod != null) {
+                val insns = dlUpdateMethod.implementation?.instructions?.toList().orEmpty()
+                for (insn in insns) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (ref.definingClass == downloadCtrlType) {
+                        if (ref.type == "Ljava/util/ArrayList;" && dlListField.isEmpty()) dlListField = ref.name
+                        if (ref.type == "Landroid/util/SparseArray;" && dlSparseField.isEmpty()) dlSparseField = ref.name
+                    }
+                    if (ref.definingClass == dlgCls.type && dlgDownloadsItemField.isEmpty()) {
+                        // In x5(ZZ)V, h0 is the field checked with getAlpha() == 1.0f after SparseArray.size()
+                        val idx = insns.indexOf(insn)
+                        val nextWindow = insns.subList(idx, minOf(idx + 8, insns.size))
+                        val checksAlpha = nextWindow.any { w ->
+                            ((w as? ReferenceInstruction)?.reference as? MethodReference)?.name == "getAlpha"
+                        }
+                        if (checksAlpha) {
+                            dlgDownloadsItemField = ref.name
+                        }
+                    }
+                }
+            }
+
+            // 5b. Find FAB field (E1): field on which setScrimViewBackgroundColor(I)V is invoked
+            for (m in dlgCls.methods) {
+                if (dlgFabField.isNotEmpty()) break
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                for (i in insns.indices) {
+                    val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (ref.name == "setScrimViewBackgroundColor") {
+                        for (j in maxOf(0, i - 6) until i) {
+                            val fRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                            if (fRef != null && fRef.definingClass == dlgCls.type && insns[j].opcode == Opcode.IGET_OBJECT) {
+                                dlgFabField = fRef.name
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5c. Find 3-dots overflow ItemOptions builder method (g5()V)
+            val overflowMethod = dlgCls.methods.firstOrNull { m ->
+                if (m.parameters.isNotEmpty() || m.returnType != "V") return@firstOrNull false
+                val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                if (insns.size < 80) return@firstOrNull false
+                val firstBuilder = insns.take(15).firstNotNullOfOrNull { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    if (ref != null && ref.parameterTypes == listOf(baseFragmentType, "Landroid/view/View;")) ref else null
+                } ?: return@firstOrNull false
+                val optType = firstBuilder.returnType
+                val addCalls = insns.count { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ref != null && ref.definingClass == optType &&
+                        ref.parameterTypes == listOf("I", "Ljava/lang/CharSequence;", "Ljava/lang/Runnable;", "Z") &&
+                        ref.returnType == "V"
+                }
+                addCalls >= 3
+            }
+
+            var itemOptType = ""
+            if (overflowMethod != null) {
+                val insns = overflowMethod.implementation?.instructions?.toList().orEmpty()
+                // Overflow anchor field (l0) is read right before ItemOptions.makeOptions(this, l0)
+                for (i in 0 until minOf(15, insns.size)) {
+                    val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                    if (fRef != null && fRef.definingClass == dlgCls.type && insns[i].opcode == Opcode.IGET_OBJECT) {
+                        dlgOverflowItemField = fRef.name
+                        break
+                    }
+                }
+                val builderRef = insns.take(15).firstNotNullOfOrNull { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    if (ref != null && ref.parameterTypes == listOf(baseFragmentType, "Landroid/view/View;")) ref else null
+                }
+                itemOptType = builderRef?.returnType.orEmpty()
+                if (itemOptType.isNotEmpty()) {
+                    itemOptAddMethod = insns.firstNotNullOfOrNull { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        if (ref != null && ref.definingClass == itemOptType &&
+                            ref.parameterTypes == listOf("I", "Ljava/lang/CharSequence;", "Ljava/lang/Runnable;", "Z") &&
+                            ref.returnType == "V"
+                        ) ref.name else null
+                    }.orEmpty()
+
+                    // Find divider()V (called multiple times between add() calls) and show()V (called right before setMaxHeight/a0(F)V)
+                    val noArgCalls = insns.mapIndexedNotNull { idx, insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        if (ref != null && ref.definingClass == itemOptType &&
+                            ref.parameterTypes.isEmpty() && ref.returnType == "V"
+                        ) idx to ref.name else null
+                    }
+                    // show() is the no-arg call immediately followed within 6 insns by a (F)V call on itemOptType
+                    for ((idx, name) in noArgCalls) {
+                        val nextWindow = insns.subList(idx + 1, minOf(idx + 8, insns.size))
+                        val followedByFloat = nextWindow.any { w ->
+                            val r = (w as? ReferenceInstruction)?.reference as? MethodReference
+                            r != null && r.definingClass == itemOptType && r.parameterTypes == listOf("F") && r.returnType == "V"
+                        }
+                        if (followedByFloat) {
+                            itemOptShowMethod = name
+                        }
+                    }
+                    itemOptDividerMethod = noArgCalls.firstOrNull { it.second != itemOptShowMethod }?.second.orEmpty()
+                }
+            }
+
+            val mutDlg = mutableClassDefBy(dlgCls)
+
+            // Hook 5A: DialogsActivity.createView(Context)View
+            mutDlg.methods.firstOrNull {
+                it.name == "createView" && it.parameters.size == 1 &&
+                    it.parameters[0].type == "Landroid/content/Context;" &&
+                    it.returnType == "Landroid/view/View;"
+            }?.let { m ->
+                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_OBJECT }.reversed()
+                for (idx in retIndices) {
+                    val reg = (insns[idx] as? OneRegisterInstruction)?.registerA ?: continue
+                    m.addInstructions(
+                        idx,
+                        "invoke-static {p0, v$reg}, $CHAT_LIST_HELPER_CLASS->onDialogsCreated(Ljava/lang/Object;Landroid/view/View;)V",
+                    )
+                }
+            }
+
+            // Hook 5B: DialogsActivity.onResume()V
+            mutDlg.methods.firstOrNull {
+                it.name == "onResume" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.let { m ->
+                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                for (idx in retIndices) {
+                    m.addInstructions(
+                        idx,
+                        "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDialogsResume(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+
+            // Hook 5C: DialogsActivity.onPause()V
+            mutDlg.methods.firstOrNull {
+                it.name == "onPause" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.let { m ->
+                val insns = m.implementation?.instructions?.toList().orEmpty()
+                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                for (idx in retIndices) {
+                    m.addInstructions(
+                        idx,
+                        "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDialogsPause(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+
+            // Hook 5D: DialogsActivity.onFragmentDestroy()V
+            mutDlg.methods.firstOrNull {
+                it.name == "onFragmentDestroy" && it.parameters.isEmpty() && it.returnType == "V"
+            }?.addInstructions(
+                0,
+                "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDialogsDestroy(Ljava/lang/Object;)V",
+            )
+
+            // Hook 5E: DialogsActivity.x5(ZZ)V (downloads state updater)
+            if (dlUpdateMethod != null) {
+                mutDlg.methods.firstOrNull {
+                    it.name == dlUpdateMethod.name && it.parameters.size == 2 &&
+                        it.parameters[0].type == "Z" && it.parameters[1].type == "Z" && it.returnType == "V"
+                }?.let { m ->
+                    val insns = m.implementation?.instructions?.toList().orEmpty()
+                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                    for (idx in retIndices) {
+                        m.addInstructions(
+                            idx,
+                            "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDownloadsStateChanged(Ljava/lang/Object;)V",
+                        )
+                    }
+                }
+            }
+
+            // Hook 5F: DialogsActivity.g5()V (3-dots overflow menu — inject fallback items right before show())
+            if (overflowMethod != null && itemOptType.isNotEmpty() && itemOptShowMethod.isNotEmpty()) {
+                mutDlg.methods.firstOrNull {
+                    it.name == overflowMethod.name && it.parameters.isEmpty() && it.returnType == "V"
+                }?.let { m ->
+                    val insns = m.implementation?.instructions?.toList().orEmpty()
+                    val showIndices = insns.indices.filter { i ->
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.definingClass == itemOptType &&
+                            ref.name == itemOptShowMethod && ref.parameterTypes.isEmpty() && ref.returnType == "V"
+                    }.reversed()
+                    for (idx in showIndices) {
+                        val regOpt = (insns[idx] as? FiveRegisterInstruction)?.registerC ?: continue
+                        // Only inject in the final (main chat list) branch, or guard inside Java helper (it checks folderId == 0)
+                        m.addInstructions(
+                            idx,
+                            "invoke-static {p0, v$regOpt}, $CHAT_LIST_HELPER_CLASS->onDialogsOverflowMenu(Ljava/lang/Object;Ljava/lang/Object;)V",
+                        )
+                    }
+                }
+            }
+
+            // Hook 5G: DialogsActivity FAB visibility/counter update methods (z5()V etc.)
+            if (dlgFabField.isNotEmpty()) {
+                mutDlg.methods.filter { m ->
+                    m.parameters.isEmpty() && m.returnType == "V" && m.name != "createView" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            fRef != null && fRef.definingClass == dlgCls.type && fRef.name == dlgFabField
+                        } == true
+                }.forEach { m ->
+                    val insns = m.implementation?.instructions?.toList().orEmpty()
+                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                    for (idx in retIndices) {
+                        m.addInstructions(
+                            idx,
+                            "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->enforceFabVisibility(Ljava/lang/Object;)V",
+                        )
+                    }
+                }
+            }
+        }
+
+        // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
+        //    and embed resolved R8 metadata directly in VortexGramChatList meta getters.
+        val appLoaderDef = findApplicationLoaderDef()
+        mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+            it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+        }?.addInstructions(
+            0,
+            "invoke-static {}, $CHAT_LIST_HELPER_CLASS->markChatListPatched()V",
+        )
+
+        val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod"
+        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}"
+        classDefByOrNull(CHAT_LIST_HELPER_CLASS)?.let { helperDef ->
+            val mutHelper = mutableClassDefBy(helperDef)
+            mutHelper.methods.firstOrNull {
+                it.name == "getMainTabsMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$mtMeta"
+                return-object v0
+                """.trimIndent(),
+            )
+            mutHelper.methods.firstOrNull {
+                it.name == "getDialogsMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$dlgMeta"
+                return-object v0
+                """.trimIndent(),
+            )
+        }
+    }
+}

@@ -601,6 +601,15 @@ public final class VortexGramLogManager {
             + " | folder_emojis=" + VortexGramHooks.getSavedFolderEmojisCount(ctx)
             + " | folder_swipes=" + VortexGramHooks.getFolderSwipeDiagSummary()
             + " | oneui_folder_chip=" + VortexGramPrefs.isOneUiFolderChipEnabled(ctx)
+            + " | chatlist_patch=" + VortexGramChatList.isChatListPatched()
+            + " | chatlist_bridge=" + VortexGramChatList.getBridgeStatus()
+            + " | chatlist_51(dl/px/bar/mask/lt/fab)="
+            + VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx) + "/"
+            + VortexGramPrefs.isHeaderProxyButtonEnabled(ctx) + "/"
+            + VortexGramPrefs.getBottomBarMode(ctx) + "/"
+            + VortexGramPrefs.getBottomBarTabsMask(ctx) + "/"
+            + VortexGramPrefs.isBottomBarLongTapEnabled(ctx) + "/"
+            + VortexGramPrefs.isHideChatFabEnabled(ctx)
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()

@@ -24,9 +24,13 @@
       "description": "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Stop video prefetch on pause (cuts background video streaming traffic while paused), compact video speed & buffer HUD, configurable double-tap seek step (5/10/15/30 s)\n• Enhanced media send menu (unified long-press Send in gallery & editor: video note, uncompressed, spoiler; hides top duplicates)\n• Clear specific chat cache with size preview (in chat 3-dots menu & chat-list multi-select)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, smart faster downloads (>= 3 MB) & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist"
     },
     {
+      "name": "Chat List & Folders Pro",
+      "description": "Chat list header, bottom bar & folder ergonomics (toggles start OFF):\n• Live Downloads header button with circular progress ring & active counter\n• Live Proxy header button with event-only ping (tap to re-check, long-tap for Proxy settings)\n• Bottom bar modes: Standard, Compact, Hide on scroll, Hidden completely (with automatic overflow menu fallback)\n• Customizable bottom bar tabs (keep both News and Contacts visible together)\n• Quick long-tap menus on Chats & Settings bottom bar tabs\n• Option to hide the floating New Chat button (FAB)"
+    },
+    {
       "name": "Change package and app name",
       "description": "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, FileProvider authorities, deep links & internal content:// URIs\n• Preserves Firebase push notifications (FCM) & full isolation from stock Telegram"
     }
   ],
-  "version": "0.1.0-test68-fix1"
+  "version": "0.1.0-test90"
 }
