@@ -45,6 +45,9 @@ val chatListAndFoldersProPatch = bytecodePatch(
     execute {
         val baseFragmentType = findBaseFragmentType()
         val downloadCtrlType = findControllerType("getDownloadController")
+        val dlCancelMethod = classDefByOrNull(downloadCtrlType)?.methods?.firstOrNull { m ->
+            m.parameters.size == 1 && m.parameters[0].type == "Ljava/util/ArrayList;" && m.returnType == "V"
+        }?.name.orEmpty()
 
         // 1. Locate MainTabsActivity structurally via unique string anchors
         var mainTabsDef: ClassDef? = null
@@ -431,6 +434,43 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     )
                 }
             }
+
+            // Hook 5H: Native DialogsActivity RecyclerView.OnScrollListener.onScrolled(RV, dx, dy) at index 0
+            val createViewDlg = dlgCls.methods.firstOrNull {
+                it.name == "createView" && it.parameters.size == 1 &&
+                    it.parameters[0].type == "Landroid/content/Context;" &&
+                    it.returnType == "Landroid/view/View;"
+            }
+            val cvInsns = createViewDlg?.implementation?.instructions?.toList().orEmpty()
+            var scrollListenerType: String? = null
+            for (i in cvInsns.indices) {
+                val ref = (cvInsns[i] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                if (ref.name == "setOnScrollListener" && ref.parameterTypes.size == 1) {
+                    for (j in maxOf(0, i - 6) until i) {
+                        val newRef = (cvInsns[j] as? ReferenceInstruction)?.reference
+                        if (cvInsns[j].opcode == Opcode.NEW_INSTANCE && newRef != null) {
+                            scrollListenerType = newRef.toString()
+                            break
+                        }
+                    }
+                    if (scrollListenerType != null) break
+                }
+            }
+            if (scrollListenerType != null) {
+                classDefByOrNull(scrollListenerType)?.let { slCls ->
+                    val mutSl = mutableClassDefBy(slCls)
+                    mutSl.methods.firstOrNull { m ->
+                        m.parameters.size == 3 &&
+                            m.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                            m.parameters[1].type == "I" &&
+                            m.parameters[2].type == "I" &&
+                            m.returnType == "V"
+                    }?.addInstructions(
+                        0,
+                        "invoke-static/range {p1 .. p3}, $CHAT_LIST_HELPER_CLASS->onDialogsScrolled(Landroid/view/View;II)V",
+                    )
+                }
+            }
         }
 
         // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
@@ -444,7 +484,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         )
 
         val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod"
-        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}"
+        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod"
         classDefByOrNull(CHAT_LIST_HELPER_CLASS)?.let { helperDef ->
             val mutHelper = mutableClassDefBy(helperDef)
             mutHelper.methods.firstOrNull {

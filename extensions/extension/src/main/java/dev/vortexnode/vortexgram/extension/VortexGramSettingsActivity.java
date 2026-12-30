@@ -31,9 +31,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.RadioGroup;
-import android.widget.RadioButton;
-import android.widget.CheckBox;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -44,6 +41,7 @@ public class VortexGramSettingsActivity extends Activity {
     private static final String PAGE_HUB = "hub";
     private static final String PAGE_APPEARANCE = "appearance";
     private static final String PAGE_CHAT_LIST = "chat_list";
+    private static final String PAGE_BOTTOM_BAR = "bottom_bar";
     private static final String PAGE_CHATS = "chats";
     private static final String PAGE_MEDIA = "media";
     private static final String PAGE_AUTODL_WHITELIST = "autodl_whitelist";
@@ -99,6 +97,8 @@ public class VortexGramSettingsActivity extends Activity {
                     showPage(PAGE_HUB, true, true);
                 } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage) || PAGE_AUTOPAUSE_MEDIA.equals(currentPage)) {
                     showPage(PAGE_MEDIA, true, true);
+                } else if (PAGE_BOTTOM_BAR.equals(currentPage)) {
+                    showPage(PAGE_CHAT_LIST, true, true);
                 } else if (PAGE_CLEANUP.equals(currentPage)) {
                     showPage(PAGE_APPEARANCE, true, true);
                 } else if (PAGE_SEND_CONFIRM.equals(currentPage) || PAGE_MESSAGE_MENU.equals(currentPage)) {
@@ -365,6 +365,8 @@ public class VortexGramSettingsActivity extends Activity {
             showPage(PAGE_HUB, true, true);
         } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage) || PAGE_AUTOPAUSE_MEDIA.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
+        } else if (PAGE_BOTTOM_BAR.equals(currentPage)) {
+            showPage(PAGE_CHAT_LIST, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_APPEARANCE, true, true);
         } else if (PAGE_SEND_CONFIRM.equals(currentPage) || PAGE_MESSAGE_MENU.equals(currentPage)) {
@@ -383,6 +385,8 @@ public class VortexGramSettingsActivity extends Activity {
             showPage(PAGE_HUB, true, true);
         } else if (PAGE_AUTODL_WHITELIST.equals(currentPage) || PAGE_VIDEO_QUALITY.equals(currentPage) || PAGE_AUTOPAUSE_MEDIA.equals(currentPage)) {
             showPage(PAGE_MEDIA, true, true);
+        } else if (PAGE_BOTTOM_BAR.equals(currentPage)) {
+            showPage(PAGE_CHAT_LIST, true, true);
         } else if (PAGE_CLEANUP.equals(currentPage)) {
             showPage(PAGE_APPEARANCE, true, true);
         } else if (PAGE_SEND_CONFIRM.equals(currentPage) || PAGE_MESSAGE_MENU.equals(currentPage)) {
@@ -418,6 +422,10 @@ public class VortexGramSettingsActivity extends Activity {
             case PAGE_CHAT_LIST:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_chat_list"));
                 content = buildChatListPage();
+                break;
+            case PAGE_BOTTOM_BAR:
+                headerTitleTv.setText(VortexGramLocales.t(this, "cl_bottom_bar"));
+                content = buildBottomBarPage();
                 break;
             case PAGE_CHATS:
                 headerTitleTv.setText(VortexGramLocales.t(this, "sec_chats"));
@@ -560,6 +568,7 @@ public class VortexGramSettingsActivity extends Activity {
     private String getSearchPageLabel(String page) {
         if (PAGE_APPEARANCE.equals(page)) return VortexGramLocales.t(this, "sec_appearance");
         if (PAGE_CHAT_LIST.equals(page)) return VortexGramLocales.t(this, "sec_chat_list");
+        if (PAGE_BOTTOM_BAR.equals(page)) return VortexGramLocales.t(this, "cl_bottom_bar");
         if (PAGE_CHATS.equals(page)) return VortexGramLocales.t(this, "sec_chats");
         if (PAGE_MEDIA.equals(page)) return VortexGramLocales.t(this, "sec_media");
         if (PAGE_AUTODL_WHITELIST.equals(page)) return VortexGramLocales.t(this, "autodownload_whitelist");
@@ -1321,12 +1330,12 @@ public class VortexGramSettingsActivity extends Activity {
                 }
             ));
             hbCard.addView(VortexGramOneUi.createDivider(this));
-            hbCard.addView(VortexGramOneUi.createActionRow(
+            hbCard.addView(VortexGramOneUi.createSubNavRow(
                 this,
                 VortexGramLocales.t(this, "cl_bottom_bar"),
                 getBottomBarSummaryText(),
                 isNew51,
-                v -> showBottomBarConfigDialog()
+                v -> showPage(PAGE_BOTTOM_BAR, true, false)
             ));
             hbCard.addView(VortexGramOneUi.createDivider(this));
             hbCard.addView(VortexGramOneUi.createSwitchRow(
@@ -1434,109 +1443,159 @@ public class VortexGramSettingsActivity extends Activity {
         return modeLabel + " (" + VortexGramLocales.t(this, "cl_bar_tabs_custom") + ")";
     }
 
-    private void showBottomBarConfigDialog() {
-        ScrollView sv = new ScrollView(this);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = VortexGramOneUi.dp(this, 20);
-        box.setPadding(pad, VortexGramOneUi.dp(this, 12), pad, VortexGramOneUi.dp(this, 8));
+    private View buildBottomBarPage() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
 
-        TextView modeHeader = new TextView(this);
-        modeHeader.setText(VortexGramLocales.t(this, "cl_bar_mode_title"));
-        modeHeader.setTextSize(13f);
-        modeHeader.setTypeface(null, android.graphics.Typeface.BOLD);
-        modeHeader.setTextColor(VortexGramOneUi.getAccentColor(this));
-        box.addView(modeHeader);
+        // Card 1: Display mode (One UI 8 accent radio rows)
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "cl_bar_mode_title")));
+        LinearLayout modeCard = VortexGramOneUi.createCard(this);
+        int curMode = VortexGramPrefs.getBottomBarMode(this);
+        int accent = VortexGramOneUi.getAccentColor(this);
+        int secondary = VortexGramOneUi.textSecondary(this);
+        int primary = VortexGramOneUi.textPrimary(this);
 
-        final RadioGroup rg = new RadioGroup(this);
-        rg.setOrientation(LinearLayout.VERTICAL);
         String[] modeLabels = new String[] {
             VortexGramLocales.t(this, "cl_bar_mode_standard"),
             VortexGramLocales.t(this, "cl_bar_mode_compact"),
             VortexGramLocales.t(this, "cl_bar_mode_scroll"),
             VortexGramLocales.t(this, "cl_bar_mode_hidden")
         };
-        int curMode = VortexGramPrefs.getBottomBarMode(this);
+
         for (int i = 0; i < modeLabels.length; i++) {
-            RadioButton rb = new RadioButton(this);
-            rb.setId(1000 + i);
-            rb.setText(modeLabels[i]);
-            rb.setTextColor(VortexGramOneUi.textPrimary(this));
-            rb.setPadding(VortexGramOneUi.dp(this, 6), VortexGramOneUi.dp(this, 6), 0, VortexGramOneUi.dp(this, 6));
-            rg.addView(rb);
-            if (i == curMode) rb.setChecked(true);
+            if (i > 0) modeCard.addView(VortexGramOneUi.createDivider(this));
+            final int modeVal = i;
+            boolean selected = (curMode == modeVal);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(
+                VortexGramOneUi.dp(this, 18),
+                VortexGramOneUi.dp(this, 15),
+                VortexGramOneUi.dp(this, 18),
+                VortexGramOneUi.dp(this, 15)
+            );
+            row.setClickable(true);
+            row.setFocusable(true);
+            TypedValue outVal = new TypedValue();
+            getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outVal, true);
+            row.setBackgroundResource(outVal.resourceId);
+
+            int outerSize = VortexGramOneUi.dp(this, 20);
+            FrameLayout radio = new FrameLayout(this);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(outerSize, outerSize);
+            rlp.setMarginEnd(VortexGramOneUi.dp(this, 14));
+            radio.setLayoutParams(rlp);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setColor(Color.TRANSPARENT);
+            ring.setStroke(VortexGramOneUi.dp(this, 2), selected ? accent : secondary);
+            radio.setBackground(ring);
+            if (selected) {
+                View dot = new View(this);
+                int dotSize = VortexGramOneUi.dp(this, 10);
+                FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dotSize, dotSize, Gravity.CENTER);
+                dot.setLayoutParams(dlp);
+                GradientDrawable dotBg = new GradientDrawable();
+                dotBg.setShape(GradientDrawable.OVAL);
+                dotBg.setColor(accent);
+                dot.setBackground(dotBg);
+                radio.addView(dot);
+            }
+            row.addView(radio);
+
+            TextView tv = new TextView(this);
+            tv.setText(modeLabels[i]);
+            tv.setTextSize(15.5f);
+            tv.setTextColor(primary);
+            row.addView(tv);
+
+            row.setOnClickListener(v -> {
+                VortexGramPrefs.setBottomBarMode(this, modeVal);
+                VortexGramLogManager.i(this, "bottom_bar_mode=" + modeVal);
+                VortexGramChatList.refreshActiveBottomBar(this);
+                showPage(PAGE_BOTTOM_BAR, false, false);
+            });
+            modeCard.addView(row);
         }
-        box.addView(rg);
+        body.addView(modeCard);
 
-        TextView tabsHeader = new TextView(this);
-        tabsHeader.setText(VortexGramLocales.t(this, "cl_bar_tabs_title"));
-        tabsHeader.setTextSize(13f);
-        tabsHeader.setTypeface(null, android.graphics.Typeface.BOLD);
-        tabsHeader.setTextColor(VortexGramOneUi.getAccentColor(this));
-        tabsHeader.setPadding(0, VortexGramOneUi.dp(this, 14), 0, VortexGramOneUi.dp(this, 4));
-        box.addView(tabsHeader);
-
+        // Card 2: Visible tabs (One UI 8 switches)
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "cl_bar_tabs_title")));
+        LinearLayout tabsCard = VortexGramOneUi.createCard(this);
         int curMask = VortexGramPrefs.getBottomBarTabsMask(this);
         boolean isStock = (curMask == VortexGramChatList.TAB_MASK_STOCK);
-        final CheckBox cbChats = new CheckBox(this);
-        cbChats.setText(VortexGramLocales.t(this, "cl_tab_chats"));
-        cbChats.setChecked(true);
-        cbChats.setEnabled(false);
-        cbChats.setTextColor(VortexGramOneUi.textSecondary(this));
-        box.addView(cbChats);
+        final int effectiveMask = isStock
+            ? (VortexGramChatList.TAB_BIT_CHATS | VortexGramChatList.TAB_BIT_NEWS | VortexGramChatList.TAB_BIT_CONTACTS | VortexGramChatList.TAB_BIT_SETTINGS | VortexGramChatList.TAB_BIT_PROFILE)
+            : curMask;
 
-        final CheckBox cbNews = new CheckBox(this);
-        cbNews.setText(VortexGramLocales.t(this, "cl_tab_news"));
-        cbNews.setChecked(isStock || (curMask & VortexGramChatList.TAB_BIT_NEWS) != 0);
-        cbNews.setTextColor(VortexGramOneUi.textPrimary(this));
-        box.addView(cbNews);
+        // Chats (always ON)
+        LinearLayout chatsRow = VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "cl_tab_chats"),
+            null,
+            true,
+            false,
+            checked -> {}
+        );
+        chatsRow.setEnabled(false);
+        chatsRow.setAlpha(0.55f);
+        tabsCard.addView(chatsRow);
 
-        final CheckBox cbContacts = new CheckBox(this);
-        cbContacts.setText(VortexGramLocales.t(this, "cl_tab_contacts"));
-        cbContacts.setChecked(isStock || (curMask & VortexGramChatList.TAB_BIT_CONTACTS) != 0);
-        cbContacts.setTextColor(VortexGramOneUi.textPrimary(this));
-        box.addView(cbContacts);
+        int[] tabBits = new int[] {
+            VortexGramChatList.TAB_BIT_NEWS,
+            VortexGramChatList.TAB_BIT_CONTACTS,
+            VortexGramChatList.TAB_BIT_SETTINGS,
+            VortexGramChatList.TAB_BIT_PROFILE
+        };
+        String[] tabKeys = new String[] {
+            "cl_tab_news", "cl_tab_contacts", "cl_tab_settings", "cl_tab_profile"
+        };
+        for (int i = 0; i < tabBits.length; i++) {
+            tabsCard.addView(VortexGramOneUi.createDivider(this));
+            final int bit = tabBits[i];
+            boolean on = (effectiveMask & bit) != 0;
+            tabsCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, tabKeys[i]),
+                null,
+                on,
+                false,
+                checked -> {
+                    int m = VortexGramPrefs.getBottomBarTabsMask(this);
+                    if (m == VortexGramChatList.TAB_MASK_STOCK) m = effectiveMask;
+                    m = checked ? (m | bit) : (m & ~bit);
+                    m |= VortexGramChatList.TAB_BIT_CHATS;
+                    VortexGramPrefs.setBottomBarTabsMask(this, m);
+                    VortexGramLogManager.i(this, "bottom_bar_tabs_mask=" + m);
+                    VortexGramChatList.refreshActiveBottomBar(this);
+                }
+            ));
+        }
+        body.addView(tabsCard);
 
-        final CheckBox cbSettings = new CheckBox(this);
-        cbSettings.setText(VortexGramLocales.t(this, "cl_tab_settings"));
-        cbSettings.setChecked(isStock || (curMask & VortexGramChatList.TAB_BIT_SETTINGS) != 0);
-        cbSettings.setTextColor(VortexGramOneUi.textPrimary(this));
-        box.addView(cbSettings);
-
-        final CheckBox cbProfile = new CheckBox(this);
-        cbProfile.setText(VortexGramLocales.t(this, "cl_tab_profile"));
-        cbProfile.setChecked(isStock || (curMask & VortexGramChatList.TAB_BIT_PROFILE) != 0);
-        cbProfile.setTextColor(VortexGramOneUi.textPrimary(this));
-        box.addView(cbProfile);
-
-        sv.addView(box);
-
-        new android.app.AlertDialog.Builder(this)
-            .setTitle(VortexGramLocales.t(this, "cl_bottom_bar"))
-            .setView(sv)
-            .setPositiveButton(android.R.string.ok, (d, w) -> {
-                int selId = rg.getCheckedRadioButtonId();
-                int newMode = (selId >= 1000 && selId <= 1003) ? (selId - 1000) : 0;
-                int newMask = VortexGramChatList.TAB_BIT_CHATS;
-                if (cbNews.isChecked()) newMask |= VortexGramChatList.TAB_BIT_NEWS;
-                if (cbContacts.isChecked()) newMask |= VortexGramChatList.TAB_BIT_CONTACTS;
-                if (cbSettings.isChecked()) newMask |= VortexGramChatList.TAB_BIT_SETTINGS;
-                if (cbProfile.isChecked()) newMask |= VortexGramChatList.TAB_BIT_PROFILE;
-                VortexGramPrefs.setBottomBarMode(this, newMode);
-                VortexGramPrefs.setBottomBarTabsMask(this, newMask);
-                VortexGramLogManager.i(this, "bottom_bar mode=" + newMode + " mask=" + newMask);
-                VortexGramChatList.refreshActiveBottomBar(this);
-                showPage(PAGE_CHAT_LIST, false, false);
-            })
-            .setNeutralButton(VortexGramLocales.t(this, "cl_bar_reset"), (d, w) -> {
+        // Card 3: Reset to default
+        LinearLayout resetCard = VortexGramOneUi.createCard(this);
+        LinearLayout.LayoutParams rcp = (LinearLayout.LayoutParams) resetCard.getLayoutParams();
+        if (rcp != null) rcp.topMargin = VortexGramOneUi.dp(this, 14);
+        resetCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "cl_bar_reset"),
+            null,
+            false,
+            v -> {
                 VortexGramPrefs.setBottomBarMode(this, VortexGramChatList.BOTTOM_BAR_STANDARD);
                 VortexGramPrefs.setBottomBarTabsMask(this, VortexGramChatList.TAB_MASK_STOCK);
                 VortexGramLogManager.i(this, "bottom_bar reset to stock");
                 VortexGramChatList.refreshActiveBottomBar(this);
-                showPage(PAGE_CHAT_LIST, false, false);
-            })
-            .setNegativeButton(android.R.string.cancel, null)
-            .show();
+                showPage(PAGE_BOTTOM_BAR, false, false);
+            }
+        ));
+        body.addView(resetCard);
+
+        return wrapScroll(body);
     }
 
     private View buildChatsPage() {

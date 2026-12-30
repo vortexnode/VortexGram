@@ -75,14 +75,23 @@ def main() -> int:
     for doc in [ROOT / "README.md", ROOT / "README.ru.md"]:
         check_text_hygiene(doc, errors)
 
-    # Guardrail: catch 2-arg VortexGramLogManager.e(...) calls (requires 3 args: Context, String, Throwable)
+    # === Automated Safety Gate (catches R8 / javac / locale / pref regressions before CI) ===
     ext_dir = ROOT / "extensions/extension/src/main/java/dev/vortexnode/vortexgram/extension"
+    patches_dir = ROOT / "patches/src/main/kotlin/dev/vortexnode/vortexgram/patches"
+
     if ext_dir.exists():
+        # 1. Catch 2-arg VortexGramLogManager.e(...) calls (requires 3 args: Context, String, Throwable)
+        # 2. Catch forbidden AndroidX imports in extension module (extension only compiles against Android SDK)
+        prefs_txt = (ext_dir / "VortexGramPrefs.java").read_text(encoding="utf-8") if (ext_dir / "VortexGramPrefs.java").exists() else ""
+        loc_txt_all = (ext_dir / "VortexGramLocales.java").read_text(encoding="utf-8") if (ext_dir / "VortexGramLocales.java").exists() else ""
+
         for jfile in sorted(ext_dir.glob("*.java")):
-            for lineno, line in enumerate(jfile.read_text(encoding="utf-8").splitlines(), 1):
+            jtxt = jfile.read_text(encoding="utf-8")
+            for lineno, line in enumerate(jtxt.splitlines(), 1):
+                if re.match(r'^\s*import\s+androidx\.', line):
+                    errors.append(f"{jfile.name}:{lineno}: AndroidX import not available in extension classpath: {line.strip()}")
                 m = re.search(r'VortexGramLogManager\.e\(([^;]+)\);', line)
                 if m:
-                    # Count top-level commas outside quotes
                     arg_str = m.group(1)
                     in_q = False
                     commas = 0
@@ -93,13 +102,31 @@ def main() -> int:
                             commas += 1
                     if commas < 2:
                         errors.append(f"{jfile.name}:{lineno}: VortexGramLogManager.e() requires 3 args (Context, String, Throwable)")
+            # 3. Verify every VortexGramPrefs.<method>(...) call exists in VortexGramPrefs.java
+            if prefs_txt and jfile.name != "VortexGramPrefs.java":
+                for pm in set(re.findall(r'VortexGramPrefs\.([a-zA-Z0-9_]+)\(', jtxt)):
+                    if f" {pm}(" not in prefs_txt:
+                        errors.append(f"{jfile.name}: missing VortexGramPrefs.{pm}()")
+            # 4. Verify every VortexGramLocales.t(..., "key") in new extension files exists in all 20 locales
+            if loc_txt_all and jfile.name == "VortexGramChatList.java":
+                for lk in set(re.findall(r'VortexGramLocales\.t\([^,]+,\s*"([^"]+)"\)', jtxt)):
+                    cnt = loc_txt_all.count(f'"{lk}",')
+                    if cnt < 20:
+                        errors.append(f"{jfile.name}: locale key '{lk}' found in only {cnt}/20 locales")
 
-    # Guardrail: forbid non-range invoke-static {p0...} in ChatListAndFoldersProPatch.kt (causes ART VerifyError when registers >= 16)
-    cl_patch = ROOT / "patches/src/main/kotlin/dev/vortexnode/vortexgram/patches/ChatListAndFoldersProPatch.kt"
-    if cl_patch.exists():
-        for lineno, line in enumerate(cl_patch.read_text(encoding="utf-8").splitlines(), 1):
-            if re.search(r'invoke-static\s+\{[^}]*\bp[0-9]', line):
-                errors.append(f"{cl_patch.name}:{lineno}: use invoke-static/range instead of 4-bit invoke-static with p0+")
+    if patches_dir.exists() and ext_dir.exists():
+        # 5. Forbid 4-bit invoke-static {p0...} and verify every smali->Java helper call exists
+        cl_patch = patches_dir / "ChatListAndFoldersProPatch.kt"
+        cl_java = ext_dir / "VortexGramChatList.java"
+        if cl_patch.exists() and cl_java.exists():
+            kt_txt = cl_patch.read_text(encoding="utf-8")
+            java_txt = cl_java.read_text(encoding="utf-8")
+            for lineno, line in enumerate(kt_txt.splitlines(), 1):
+                if re.search(r'invoke-static\s+\{[^}]*\bp[0-9]', line):
+                    errors.append(f"{cl_patch.name}:{lineno}: use invoke-static/range instead of 4-bit invoke-static with p0+")
+            for mname in set(re.findall(r'\$CHAT_LIST_HELPER_CLASS->([a-zA-Z0-9_]+)\(', kt_txt)):
+                if not re.search(rf'public static \S+ {mname}\(', java_txt):
+                    errors.append(f"{cl_patch.name}: smali calls missing VortexGramChatList.{mname}()")
 
     if errors:
         for e in errors:

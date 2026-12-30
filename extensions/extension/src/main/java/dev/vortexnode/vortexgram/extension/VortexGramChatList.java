@@ -18,9 +18,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -32,9 +32,6 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -51,6 +48,7 @@ public final class VortexGramChatList {
     private static final String TAG = "[ChatListPro] ";
     private static final String TAG_HEADER_DL = "vg_header_downloads_btn";
     private static final String TAG_HEADER_PROXY = "vg_header_proxy_btn";
+    private static final String TAG_CANCEL_ALL_DL = "vg_cancel_all_dl_btn";
 
     // Bottom bar modes
     public static final int BOTTOM_BAR_STANDARD = 0;
@@ -98,6 +96,7 @@ public final class VortexGramChatList {
     private static String itemOptDividerMethod = "";
     private static String itemOptShowMethod = "";
     private static String chatActivityClass = "";
+    private static String dlCancelMethod = "";
 
     // Weak references to active UI objects
     private static volatile WeakReference<Object> activeMainTabsRef = new WeakReference<>(null);
@@ -105,9 +104,6 @@ public final class VortexGramChatList {
     private static volatile WeakReference<Object> activeDialogsRef = new WeakReference<>(null);
     private static volatile WeakReference<DownloadsBadgeView> activeDlViewRef = new WeakReference<>(null);
     private static volatile WeakReference<ProxyBadgeView> activeProxyViewRef = new WeakReference<>(null);
-
-    private static final Set<View> scrollHookedViews =
-        Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
 
     // Event-only Proxy ping state (NO periodic polling!)
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -161,6 +157,7 @@ public final class VortexGramChatList {
                 itemOptDividerMethod = dlg[6];
                 itemOptShowMethod = dlg[7];
                 chatActivityClass = dlg[8];
+                if (dlg.length >= 10) dlCancelMethod = dlg[9];
             }
         } catch (Throwable ignored) {}
     }
@@ -255,6 +252,7 @@ public final class VortexGramChatList {
         bottomBarHiddenByScroll = false;
         wrapper.animate().cancel();
         wrapper.setTranslationY(0f);
+        wrapper.setAlpha(1f);
 
         if (mode == BOTTOM_BAR_HIDDEN) {
             wrapper.setVisibility(View.GONE);
@@ -426,12 +424,7 @@ public final class VortexGramChatList {
             if (ctx == null) return;
             ensureHeaderButtons(ctx, dialogsActivity);
             enforceFabVisibility(dialogsActivity);
-            if (VortexGramPrefs.getBottomBarMode(ctx) == BOTTOM_BAR_HIDE_ON_SCROLL) {
-                View fv = getFragmentView(dialogsActivity);
-                if (fv != null) {
-                    attachScrollHideListeners(ctx, fv);
-                }
-            }
+
             if (VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)) {
                 registerNetworkCallback(ctx.getApplicationContext());
                 if (cachedProxyPingMs == Long.MIN_VALUE) {
@@ -461,12 +454,7 @@ public final class VortexGramChatList {
             if (mt != null) {
                 applyBottomBarStyle(ctx, mt);
             }
-            if (VortexGramPrefs.getBottomBarMode(ctx) == BOTTOM_BAR_HIDE_ON_SCROLL) {
-                View fv = getFragmentView(dialogsActivity);
-                if (fv != null) {
-                    attachScrollHideListeners(ctx, fv);
-                }
-            }
+
             if (VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)) {
                 registerNetworkCallback(ctx.getApplicationContext());
                 updateProxyBadgeUi(ctx);
@@ -656,7 +644,7 @@ public final class VortexGramChatList {
                     return true;
                 });
                 int insertIdx = Math.max(0, menu.indexOfChild(overflowItem));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 44));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 54), dp(ctx, 44));
                 lp.gravity = Gravity.CENTER_VERTICAL;
                 menu.addView(pxView, insertIdx, lp);
                 proxyBtnCount.incrementAndGet();
@@ -665,6 +653,150 @@ public final class VortexGramChatList {
             updateProxyBadgeUi(ctx);
         } else if (existingProxy != null) {
             existingProxy.setVisibility(View.GONE);
+        }
+
+        // Sync visibility of our custom header buttons with Telegram's search/action mode
+        // so no edge ever peeks behind the "Search chats" bar.
+        syncHeaderButtonsVisibility(ctx, dialogsActivity, overflowItem);
+        installSearchVisibilityObserver(ctx, dialogsActivity, overflowItem);
+    }
+
+    private static void installSearchVisibilityObserver(final Context ctx, final Object dialogsActivity, final View overflowItem) {
+        if (overflowItem == null) return;
+        if (Boolean.TRUE.equals(overflowItem.getTag(0x56475356))) return; // already attached
+        overflowItem.setTag(0x56475356, Boolean.TRUE);
+        try {
+            overflowItem.getViewTreeObserver().addOnPreDrawListener(() -> {
+                try {
+                    syncHeaderButtonsVisibility(ctx, dialogsActivity, overflowItem);
+                } catch (Throwable ignored) {}
+                return true;
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    private static void syncHeaderButtonsVisibility(Context ctx, Object dialogsActivity, View overflowItem) {
+        boolean searchOpen = isSearchOpen(dialogsActivity, overflowItem);
+        DownloadsBadgeView dl = activeDlViewRef.get();
+        if (dl != null) {
+            int want = (!searchOpen && VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx)) ? View.VISIBLE : View.GONE;
+            if (dl.getVisibility() != want) dl.setVisibility(want);
+        }
+        ProxyBadgeView px = activeProxyViewRef.get();
+        if (px != null) {
+            int want = (!searchOpen && VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)) ? View.VISIBLE : View.GONE;
+            if (px.getVisibility() != want) px.setVisibility(want);
+        }
+        if (searchOpen) {
+            maybeInjectCancelAllDownloadsButton(ctx, dialogsActivity);
+        }
+    }
+
+    private static boolean isSearchOpen(Object dialogsActivity, View overflowItem) {
+        if (overflowItem != null && (overflowItem.getVisibility() != View.VISIBLE || overflowItem.getAlpha() < 0.5f)) {
+            return true;
+        }
+        try {
+            Method getAb = dialogsActivity.getClass().getMethod("getActionBar");
+            Object ab = getAb.invoke(dialogsActivity);
+            if (ab != null) {
+                Method isSearch = ab.getClass().getMethod("isSearchFieldVisible");
+                Object res = isSearch.invoke(ab);
+                if (res instanceof Boolean && ((Boolean) res).booleanValue()) return true;
+                Method isActionMode = ab.getClass().getMethod("isActionModeShowed");
+                Object am = isActionMode.invoke(ab);
+                if (am instanceof Boolean && ((Boolean) am).booleanValue()) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    // --- Native "Cancel all" button next to "Resume all" / "Pause all" on Downloads tab ---
+
+    private static void maybeInjectCancelAllDownloadsButton(final Context ctx, final Object dialogsActivity) {
+        try {
+            View root = getFragmentView(dialogsActivity);
+            if (!(root instanceof ViewGroup)) return;
+            if (countActiveDownloads(dialogsActivity) <= 0) return;
+            scanAndInjectCancelAll(ctx, dialogsActivity, (ViewGroup) root);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void scanAndInjectCancelAll(final Context ctx, final Object dialogsActivity, ViewGroup vg) {
+        int childCount = vg.getChildCount();
+        for (int i = 0; i < childCount; i++) {
+            View child = vg.getChildAt(i);
+            if (child instanceof TextView) {
+                CharSequence cs = ((TextView) child).getText();
+                if (cs != null && isResumeOrPauseAllLabel(cs.toString())) {
+                    if (vg.findViewWithTag(TAG_CANCEL_ALL_DL) == null) {
+                        TextView cancelBtn = new TextView(ctx);
+                        cancelBtn.setTag(TAG_CANCEL_ALL_DL);
+                        cancelBtn.setText(VortexGramLocales.t(ctx, "cl_cancel_all_dl"));
+                        cancelBtn.setTextSize(14f);
+                        cancelBtn.setTextColor(0xFFEF5350);
+                        cancelBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                        cancelBtn.setGravity(Gravity.CENTER_VERTICAL);
+                        cancelBtn.setClickable(true);
+                        cancelBtn.setFocusable(true);
+                        cancelBtn.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
+                        cancelBtn.setOnClickListener(v -> {
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            cancelAllActiveDownloads(ctx, dialogsActivity);
+                            v.setVisibility(View.GONE);
+                        });
+                        if (vg instanceof FrameLayout) {
+                            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                                Gravity.END | Gravity.CENTER_VERTICAL
+                            );
+                            int rightWidth = child.getWidth() > 0 ? child.getWidth() : dp(ctx, 118);
+                            lp.rightMargin = rightWidth + dp(ctx, 18);
+                            vg.addView(cancelBtn, lp);
+                        } else if (vg instanceof LinearLayout) {
+                            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                            );
+                            lp.gravity = Gravity.CENTER_VERTICAL;
+                            lp.setMarginEnd(dp(ctx, 8));
+                            vg.addView(cancelBtn, Math.max(0, vg.indexOfChild(child)), lp);
+                        }
+                    }
+                    return;
+                }
+            } else if (child instanceof ViewGroup) {
+                scanAndInjectCancelAll(ctx, dialogsActivity, (ViewGroup) child);
+            }
+        }
+    }
+
+    private static boolean isResumeOrPauseAllLabel(String s) {
+        String low = s.trim().toLowerCase(java.util.Locale.ROOT);
+        return low.equals("запустить все")
+            || low.equals("приостановить все")
+            || low.equals("resume all")
+            || low.equals("pause all")
+            || low.equals("продовжити все")
+            || low.equals("призупинити все");
+    }
+
+    private static void cancelAllActiveDownloads(Context ctx, Object dialogsActivity) {
+        try {
+            Method getDlCtrl = dialogsActivity.getClass().getMethod("getDownloadController");
+            Object dlCtrl = getDlCtrl.invoke(dialogsActivity);
+            if (dlCtrl == null || dlListField.isEmpty()) return;
+            Object rawList = getFieldRaw(dlCtrl, dlListField);
+            if (!(rawList instanceof ArrayList)) return;
+            ArrayList<?> activeCopy = new ArrayList<>((ArrayList<?>) rawList);
+            if (activeCopy.isEmpty()) return;
+            if (!dlCancelMethod.isEmpty()) {
+                Method cancelM = dlCtrl.getClass().getMethod(dlCancelMethod, ArrayList.class);
+                cancelM.invoke(dlCtrl, activeCopy);
+                VortexGramLogManager.i(ctx, TAG + "cancelled all active downloads: count=" + activeCopy.size());
+                updateDownloadsBadge(dialogsActivity);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + "cancelAllActiveDownloads err", t);
         }
     }
 
@@ -862,69 +994,37 @@ public final class VortexGramChatList {
     }
 
     // =========================================================================
-    // 5. Scroll-to-Hide Bottom Bar
+    // 5. Native Scroll-to-Hide Bottom Bar (hooked on DialogsActivity OnScrollListener)
     // =========================================================================
 
-    private static void attachScrollHideListeners(final Context ctx, View root) {
-        if (root == null) return;
+    public static void onDialogsScrolled(View recyclerView, int dx, int dy) {
+        if (recyclerView == null) return;
         try {
-            Class<?> rvClass = Class.forName("androidx.recyclerview.widget.RecyclerView");
-            attachScrollRecursive(ctx, root, rvClass);
-        } catch (Throwable ignored) {}
-    }
-
-    private static void attachScrollRecursive(final Context ctx, View v, Class<?> rvClass) {
-        if (v == null) return;
-        if (rvClass.isInstance(v) && !scrollHookedViews.contains(v)) {
-            scrollHookedViews.add(v);
-            try {
-                final float slop = dpf(ctx, 14f);
-                final float[] lastY = new float[] { Float.NaN };
-                v.setOnTouchListener((view, event) -> {
-                    if (VortexGramPrefs.getBottomBarMode(ctx) != BOTTOM_BAR_HIDE_ON_SCROLL) {
-                        lastY[0] = Float.NaN;
-                        return false;
-                    }
-                    int act = event.getActionMasked();
-                    if (act == MotionEvent.ACTION_DOWN) {
-                        lastY[0] = event.getRawY();
-                    } else if (act == MotionEvent.ACTION_MOVE) {
-                        float curY = event.getRawY();
-                        if (!Float.isNaN(lastY[0])) {
-                            float delta = lastY[0] - curY; // positive = scrolling down
-                            if (delta > slop && !bottomBarHiddenByScroll) {
-                                animateBottomBarHidden(true);
-                                lastY[0] = curY;
-                            } else if (delta < -slop && bottomBarHiddenByScroll) {
-                                animateBottomBarHidden(false);
-                                lastY[0] = curY;
-                            }
-                        } else {
-                            lastY[0] = curY;
-                        }
-                    } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                        lastY[0] = Float.NaN;
-                    }
-                    return false;
-                });
-            } catch (Throwable ignored) {}
-        }
-        if (v instanceof ViewGroup) {
-            ViewGroup vg = (ViewGroup) v;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                attachScrollRecursive(ctx, vg.getChildAt(i), rvClass);
+            Context ctx = recyclerView.getContext();
+            if (ctx == null || VortexGramPrefs.getBottomBarMode(ctx) != BOTTOM_BAR_HIDE_ON_SCROLL) return;
+            // Always restore at top of list so user can never get stuck without the bar
+            if (!recyclerView.canScrollVertically(-1)) {
+                if (bottomBarHiddenByScroll) animateBottomBarHidden(false);
+                return;
             }
-        }
+            if (dy > 6 && !bottomBarHiddenByScroll) {
+                animateBottomBarHidden(true);
+            } else if (dy < -6 && bottomBarHiddenByScroll) {
+                animateBottomBarHidden(false);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static void animateBottomBarHidden(boolean hide) {
         FrameLayout bar = activeBottomBarRef.get();
         if (bar == null || bar.getVisibility() != View.VISIBLE) return;
         bottomBarHiddenByScroll = hide;
-        float targetY = hide ? (bar.getHeight() + dp(bar.getContext(), 28)) : 0f;
+        int h = bar.getHeight() > 0 ? bar.getHeight() : dp(bar.getContext(), 72);
+        float targetY = hide ? (h + dp(bar.getContext(), 44)) : 0f;
         bar.animate()
             .translationY(targetY)
-            .setDuration(190L)
+            .alpha(hide ? 0f : 1f)
+            .setDuration(180L)
             .setInterpolator(new DecelerateInterpolator())
             .start();
     }
@@ -1127,14 +1227,14 @@ public final class VortexGramChatList {
             shieldPaint.setStyle(Paint.Style.STROKE);
             shieldPaint.setStrokeCap(Paint.Cap.ROUND);
             shieldPaint.setStrokeJoin(Paint.Join.ROUND);
-            shieldPaint.setStrokeWidth(dpf(ctx, 1.9f));
+            shieldPaint.setStrokeWidth(dpf(ctx, 2.15f));
 
             badgeBgPaint.setStyle(Paint.Style.FILL);
 
             badgeTextPaint.setColor(0xFFFFFFFF);
             badgeTextPaint.setTextAlign(Paint.Align.CENTER);
             badgeTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-            badgeTextPaint.setTextSize(dpf(ctx, 8.2f));
+            badgeTextPaint.setTextSize(dpf(ctx, 10.2f));
         }
 
         void updateState(boolean checking, long pingMs) {
@@ -1175,9 +1275,9 @@ public final class VortexGramChatList {
             }
 
             float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.38f;
-            float w = dpf(ctx, 6.2f);
-            float h = dpf(ctx, 7.2f);
+            float cy = getHeight() * 0.34f;
+            float w = dpf(ctx, 7.4f);
+            float h = dpf(ctx, 8.4f);
 
             shieldPaint.setColor(pingMs > 0L ? statusColor : (dark ? 0xFFF2F4F8 : 0xFF22262C));
             shieldPath.reset();
@@ -1192,9 +1292,9 @@ public final class VortexGramChatList {
 
             // Compact ping chip under shield
             float textW = badgeTextPaint.measureText(label);
-            float chipW = Math.max(dpf(ctx, 22f), textW + dpf(ctx, 6f));
-            float chipH = dpf(ctx, 11.5f);
-            float chipTop = getHeight() - chipH - dpf(ctx, 3f);
+            float chipW = Math.max(dpf(ctx, 26f), textW + dpf(ctx, 8f));
+            float chipH = dpf(ctx, 14.0f);
+            float chipTop = getHeight() - chipH - dpf(ctx, 1.5f);
             chipRect.set(cx - chipW * 0.5f, chipTop, cx + chipW * 0.5f, chipTop + chipH);
             badgeBgPaint.setColor(statusColor);
             canvas.drawRoundRect(chipRect, chipH * 0.5f, chipH * 0.5f, badgeBgPaint);
