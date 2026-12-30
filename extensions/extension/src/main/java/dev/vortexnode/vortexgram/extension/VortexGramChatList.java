@@ -113,6 +113,8 @@ public final class VortexGramChatList {
     private static ConnectivityManager.NetworkCallback networkCallback = null;
     private static Runnable pendingNetworkPing = null;
     private static volatile boolean bottomBarHiddenByScroll = false;
+    private static volatile boolean userDraggingDialogs = false;
+    private static volatile int scrollDownAccumPx = 0;
     private static volatile int origBottomBarHeight = Integer.MIN_VALUE;
     private static volatile WeakReference<Object> stashedOverflowDialogsRef = new WeakReference<>(null);
 
@@ -534,7 +536,8 @@ public final class VortexGramChatList {
         try {
             Context ctx = getFragmentContext(dialogsActivity);
             if (ctx == null) return;
-            if (VortexGramPrefs.getBottomBarMode(ctx) != BOTTOM_BAR_HIDDEN) return;
+            int mode = VortexGramPrefs.getBottomBarMode(ctx);
+            if (mode != BOTTOM_BAR_HIDDEN && mode != BOTTOM_BAR_HIDE_ON_SCROLL) return;
             if (itemOptAddMethod.isEmpty()) return;
 
             Method addMethod = itemOptions.getClass().getMethod(
@@ -569,6 +572,11 @@ public final class VortexGramChatList {
                 addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_quick_accounts"),
                     (Runnable) () -> openAccountSwitcher(mt, anchor), false);
             }
+            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "title_settings"),
+                (Runnable) () -> {
+                    Activity act = getFragmentActivity(navHost);
+                    if (act != null) openVortexGramSettings(act, null);
+                }, false);
 
             overflowInjectCount.incrementAndGet();
             VortexGramLogManager.d(ctx, TAG + "injected hidden-bottom-bar fallback items into overflow menu");
@@ -997,20 +1005,36 @@ public final class VortexGramChatList {
     // 5. Native Scroll-to-Hide Bottom Bar (hooked on DialogsActivity OnScrollListener)
     // =========================================================================
 
+    public static void onDialogsScrollStateChanged(int newState) {
+        // 1 = RecyclerView.SCROLL_STATE_DRAGGING
+        userDraggingDialogs = (newState == 1);
+        if (newState == 0) {
+            scrollDownAccumPx = 0;
+        }
+    }
+
     public static void onDialogsScrolled(View recyclerView, int dx, int dy) {
         if (recyclerView == null) return;
         try {
             Context ctx = recyclerView.getContext();
             if (ctx == null || VortexGramPrefs.getBottomBarMode(ctx) != BOTTOM_BAR_HIDE_ON_SCROLL) return;
-            // Always restore at top of list so user can never get stuck without the bar
+            // Always restore when near top of list
             if (!recyclerView.canScrollVertically(-1)) {
+                scrollDownAccumPx = 0;
                 if (bottomBarHiddenByScroll) animateBottomBarHidden(false);
                 return;
             }
-            if (dy > 6 && !bottomBarHiddenByScroll) {
-                animateBottomBarHidden(true);
-            } else if (dy < -6 && bottomBarHiddenByScroll) {
-                animateBottomBarHidden(false);
+            if (dy < -4) {
+                scrollDownAccumPx = 0;
+                if (bottomBarHiddenByScroll) animateBottomBarHidden(false);
+                return;
+            }
+            // Only hide when user is actively dragging down (ignore programmatic startup scroll!)
+            if (userDraggingDialogs && dy > 0) {
+                scrollDownAccumPx += dy;
+                if (scrollDownAccumPx > dp(ctx, 24) && !bottomBarHiddenByScroll) {
+                    animateBottomBarHidden(true);
+                }
             }
         } catch (Throwable ignored) {}
     }
@@ -1075,16 +1099,30 @@ public final class VortexGramChatList {
         if (hostFragment == null || className == null || className.isEmpty()) return;
         try {
             Class<?> cls = Class.forName(className);
-            Object target;
+            Object target = null;
             if (passNullBundle) {
-                Constructor<?> ctor = cls.getConstructor(Bundle.class);
+                try {
+                    Constructor<?> ctor = cls.getDeclaredConstructor(Bundle.class);
+                    ctor.setAccessible(true);
+                    target = ctor.newInstance((Bundle) null);
+                } catch (Throwable ignored) {}
+            }
+            if (target == null) {
+                try {
+                    Constructor<?> ctor = cls.getDeclaredConstructor();
+                    ctor.setAccessible(true);
+                    target = ctor.newInstance();
+                } catch (Throwable ignored) {}
+            }
+            if (target == null) {
+                Constructor<?> ctor = cls.getDeclaredConstructor(Bundle.class);
+                ctor.setAccessible(true);
                 target = ctor.newInstance((Bundle) null);
-            } else {
-                Constructor<?> ctor = cls.getConstructor();
-                target = ctor.newInstance();
             }
             presentFragment(hostFragment, target);
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            VortexGramLogManager.e(getFragmentContext(hostFragment), TAG + "openFragment err: " + className, t);
+        }
     }
 
     private static void openAccountSwitcher(Object mainTabsActivity, View anchor) {
@@ -1106,14 +1144,34 @@ public final class VortexGramChatList {
 
     private static void presentFragment(Object hostFragment, Object targetFragment) {
         if (hostFragment == null || targetFragment == null) return;
+        // 1. Try MainTabsActivity first if active (DialogsActivity inside MainTabsActivity delegates to parent)
+        Object mt = activeMainTabsRef.get();
+        if (mt != null && tryInvokePresent(mt, targetFragment)) return;
+        // 2. Try hostFragment directly
+        if (tryInvokePresent(hostFragment, targetFragment)) return;
+        // 3. Fallback to LaunchActivity.presentFragment(BaseFragment)
+        Activity act = getFragmentActivity(hostFragment);
+        if (act == null && mt != null) act = getFragmentActivity(mt);
+        if (act != null && tryInvokePresent(act, targetFragment)) return;
+        VortexGramLogManager.i(getFragmentContext(hostFragment), TAG + "presentFragment fallback failed for " + targetFragment.getClass().getName());
+    }
+
+    private static boolean tryInvokePresent(Object host, Object target) {
+        if (host == null || target == null) return false;
         try {
-            for (Method m : hostFragment.getClass().getMethods()) {
-                if ("presentFragment".equals(m.getName()) && m.getParameterTypes().length == 1) {
-                    m.invoke(hostFragment, targetFragment);
-                    return;
+            for (Method m : host.getClass().getMethods()) {
+                if ("presentFragment".equals(m.getName()) && m.getParameterTypes().length == 1
+                    && m.getParameterTypes()[0].isInstance(target)) {
+                    Object res = m.invoke(host, target);
+                    if (res instanceof Boolean) {
+                        if (((Boolean) res).booleanValue()) return true;
+                    } else {
+                        return true;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
+        return false;
     }
 
     // =========================================================================
@@ -1172,8 +1230,8 @@ public final class VortexGramChatList {
             iconPaint.setColor(dark ? 0xFFF2F4F8 : 0xFF22262C);
 
             float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.5f;
-            float r = dpf(ctx, 13.5f);
+            float cy = getHeight() * 0.53f;
+            float r = dpf(ctx, 15.0f);
 
             if (activeCount > 0) {
                 ringRect.set(cx - r, cy - r, cx + r, cy + r);
@@ -1197,9 +1255,9 @@ public final class VortexGramChatList {
 
             if (activeCount > 0) {
                 String label = activeCount > 9 ? "9+" : String.valueOf(activeCount);
-                float bx = cx + dpf(ctx, 10f);
-                float by = cy - dpf(ctx, 10f);
-                float br = dpf(ctx, 7.2f);
+                float bx = cx + dpf(ctx, 10.5f);
+                float by = cy - dpf(ctx, 11.2f);
+                float br = dpf(ctx, 7.4f);
                 canvas.drawCircle(bx, by, br, badgeBgPaint);
                 Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
                 float textY = by - (fm.ascent + fm.descent) * 0.5f;
@@ -1294,7 +1352,7 @@ public final class VortexGramChatList {
             float textW = badgeTextPaint.measureText(label);
             float chipW = Math.max(dpf(ctx, 26f), textW + dpf(ctx, 8f));
             float chipH = dpf(ctx, 14.0f);
-            float chipTop = getHeight() - chipH - dpf(ctx, 1.5f);
+            float chipTop = getHeight() - chipH - dpf(ctx, 3.0f);
             chipRect.set(cx - chipW * 0.5f, chipTop, cx + chipW * 0.5f, chipTop + chipH);
             badgeBgPaint.setColor(statusColor);
             canvas.drawRoundRect(chipRect, chipH * 0.5f, chipH * 0.5f, badgeBgPaint);

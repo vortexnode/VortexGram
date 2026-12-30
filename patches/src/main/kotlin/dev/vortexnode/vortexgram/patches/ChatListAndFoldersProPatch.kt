@@ -460,6 +460,15 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 classDefByOrNull(scrollListenerType)?.let { slCls ->
                     val mutSl = mutableClassDefBy(slCls)
                     mutSl.methods.firstOrNull { m ->
+                        m.parameters.size == 2 &&
+                            m.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                            m.parameters[1].type == "I" &&
+                            m.returnType == "V"
+                    }?.addInstructions(
+                        0,
+                        "invoke-static/range {p2 .. p2}, $CHAT_LIST_HELPER_CLASS->onDialogsScrollStateChanged(I)V",
+                    )
+                    mutSl.methods.firstOrNull { m ->
                         m.parameters.size == 3 &&
                             m.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
                             m.parameters[1].type == "I" &&
