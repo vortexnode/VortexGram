@@ -524,6 +524,8 @@ public final class VortexGramPlayerView extends FrameLayout {
         // 2. Center Stage (weight=1f): Cover + Ambient Glow <-> Synced Lyrics
         // ---------------------------------------------------------------------
         stageHost = new FrameLayout(ctx);
+        stageHost.setClipChildren(false);
+        stageHost.setClipToPadding(false);
         LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         stageLp.topMargin = dp(4);
@@ -532,6 +534,8 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         // 2a. Cover Stage
         coverStage = new FrameLayout(ctx);
+        coverStage.setClipChildren(false);
+        coverStage.setClipToPadding(false);
         attachSwipeGestures(coverStage, true);
         stageHost.addView(coverStage, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -549,7 +553,11 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         coverCard = new FrameLayout(ctx);
         if (Build.VERSION.SDK_INT >= 21) {
-            coverCard.setElevation(dp(18));
+            coverCard.setElevation(dp(6));
+            if (Build.VERSION.SDK_INT >= 28) {
+                coverCard.setOutlineAmbientShadowColor(0x33000000);
+                coverCard.setOutlineSpotShadowColor(0x4D000000);
+            }
             coverCard.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View view, Outline outline) {

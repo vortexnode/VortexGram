@@ -495,9 +495,12 @@ public final class VortexLockPlayerActivity extends Activity {
             Math.max(dp(340), (int) (initScreenH * 0.57f))
         ));
 
+        rootLayout.setClipChildren(false);
         final LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
         int hPad = dp(24);
         content.setPadding(hPad, dp(28), hPad, dp(28));
 
@@ -579,7 +582,11 @@ public final class VortexLockPlayerActivity extends Activity {
         coverCard.setBackground(makeRoundedBg(0xFF141926, dp(24)));
         coverCard.setClipToOutline(true);
         if (Build.VERSION.SDK_INT >= 21) {
-            coverCard.setElevation(dp(18));
+            coverCard.setElevation(dp(6));
+            if (Build.VERSION.SDK_INT >= 28) {
+                coverCard.setOutlineAmbientShadowColor(0x33000000);
+                coverCard.setOutlineSpotShadowColor(0x4D000000);
+            }
         }
 
         coverPlaceholder = new ImageView(this);
