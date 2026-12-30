@@ -3450,6 +3450,71 @@ public final class VortexGramHooks {
     private static volatile Field sSendMediaField;
     private static volatile Method sSendMessageMethod;
 
+    private static final class PendingSendItem {
+        final Object helper;
+        final Object params;
+        final Method invokeSend;
+        final String kind;
+
+        PendingSendItem(Object helper, Object params, Method invokeSend, String kind) {
+            this.helper = helper;
+            this.params = params;
+            this.invokeSend = invokeSend;
+            this.kind = kind;
+        }
+    }
+
+    private static final Object sSendConfirmLock = new Object();
+    private static final long SEND_BATCH_TTL_MS = 60_000L;
+    private static int sBatchTotal = 0;
+    private static int sBatchRemaining = 0;
+    private static boolean sBatchHasPhoto = false;
+    private static long sBatchCreatedMs = 0L;
+    private static int sBatchDecision = 0; // 0 = none, 1 = approved, -1 = cancelled
+    private static long sBatchDecisionUntilMs = 0L;
+    private static boolean sSendConfirmDialogOpen = false;
+    private static final ArrayList<PendingSendItem> sPendingSendQueue = new ArrayList<PendingSendItem>();
+    private static AlertDialog sActiveConfirmDialog = null;
+
+    public static void onPrepareSendingMediaBatch(int totalCount, boolean hasPhoto) {
+        synchronized (sSendConfirmLock) {
+            long now = android.os.SystemClock.uptimeMillis();
+            sBatchTotal = Math.max(0, totalCount);
+            sBatchRemaining = Math.max(0, totalCount);
+            sBatchHasPhoto = hasPhoto;
+            sBatchCreatedMs = now;
+            sBatchDecision = 0;
+            sBatchDecisionUntilMs = 0L;
+        }
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx != null && totalCount > 1) {
+            VortexGramLogManager.d(ctx, "SendConfirm: batch prepared count=" + totalCount + " hasPhoto=" + hasPhoto);
+        }
+    }
+
+    private static void resetBatchLocked() {
+        sBatchTotal = 0;
+        sBatchRemaining = 0;
+        sBatchHasPhoto = false;
+        sBatchCreatedMs = 0L;
+        sBatchDecision = 0;
+        sBatchDecisionUntilMs = 0L;
+    }
+
+    private static void dispatchQueuedItemsFifo(Context ctx, ArrayList<PendingSendItem> items) {
+        if (items == null || items.isEmpty()) return;
+        for (int i = 0; i < items.size(); i++) {
+            PendingSendItem item = items.get(i);
+            sApprovedSendParams.add(item.params);
+            try {
+                item.invokeSend.invoke(item.helper, item.params);
+            } catch (Throwable t) {
+                sApprovedSendParams.remove(item.params);
+                VortexGramLogManager.e(ctx, "SendConfirm: re-invoke failed (" + item.kind + ")", t);
+            }
+        }
+    }
+
     private static void registerActivityTracker(Context ctx) {
         if (ctx == null || !sActivityTrackerRegistered.compareAndSet(false, true)) return;
         Context app = ctx.getApplicationContext();
@@ -3503,7 +3568,8 @@ public final class VortexGramHooks {
             if (sApprovedSendParams.remove(params)) {
                 return false;
             }
-            if (sQuickSaveBypassUntilMs > android.os.SystemClock.uptimeMillis()
+            long now = android.os.SystemClock.uptimeMillis();
+            if (sQuickSaveBypassUntilMs > now
                     && hasMatchingLongField(params, sQuickSaveBypassPeer)) {
                 return false;
             }
@@ -3512,6 +3578,12 @@ public final class VortexGramHooks {
 
             long selfUid = resolveClientUserIdFromSendHelper(helper);
             if (selfUid > 0L && hasMatchingLongField(params, selfUid)) {
+                synchronized (sSendConfirmLock) {
+                    if (sBatchRemaining > 0) {
+                        sBatchRemaining--;
+                        if (sBatchRemaining <= 0) resetBatchLocked();
+                    }
+                }
                 VortexGramLogManager.d(ctx, "SendConfirm: skip(savedMessages)");
                 return false;
             }
@@ -3531,68 +3603,50 @@ public final class VortexGramHooks {
             boolean isGif = false;
             boolean isVoice = false;
             boolean isVideoNote = false;
+            boolean isVideo = false;
+            boolean isMediaDoc = (doc != null);
 
             if (doc == null) {
                 Object photo = readPhotoField(params);
                 if (photo == null) return false;
                 isPhoto = true;
             } else {
-            Object attrsObj = null;
-            try {
-                attrsObj = doc.getClass().getField("attributes").get(doc);
-            } catch (Throwable ignored) {}
-            if (!(attrsObj instanceof java.util.List)) return false;
-            java.util.List<?> attrs = (java.util.List<?>) attrsObj;
-            if (attrs.isEmpty()) return false;
-
-            for (int i = 0; i < attrs.size(); i++) {
-                Object attr = attrs.get(i);
-                if (attr == null) continue;
-                String clsName = attr.getClass().getName();
-                if (clsName.contains("TL_documentAttributeSticker")) {
-                    isSticker = true;
-                } else if (clsName.contains("TL_documentAttributeAnimated")) {
-                    isGif = true;
-                } else if (clsName.contains("TL_documentAttributeAudio")) {
-                    try {
-                        if (attr.getClass().getField("voice").getBoolean(attr)) {
-                            isVoice = true;
+                Object attrsObj = null;
+                try {
+                    attrsObj = doc.getClass().getField("attributes").get(doc);
+                } catch (Throwable ignored) {}
+                if (attrsObj instanceof java.util.List) {
+                    java.util.List<?> attrs = (java.util.List<?>) attrsObj;
+                    for (int i = 0; i < attrs.size(); i++) {
+                        Object attr = attrs.get(i);
+                        if (attr == null) continue;
+                        String clsName = attr.getClass().getName();
+                        if (clsName.contains("TL_documentAttributeSticker")) {
+                            isSticker = true;
+                        } else if (clsName.contains("TL_documentAttributeAnimated")) {
+                            isGif = true;
+                        } else if (clsName.contains("TL_documentAttributeAudio")) {
+                            try {
+                                if (attr.getClass().getField("voice").getBoolean(attr)) {
+                                    isVoice = true;
+                                }
+                            } catch (Throwable ignored) {}
+                        } else if (clsName.contains("TL_documentAttributeVideo")) {
+                            try {
+                                if (attr.getClass().getField("round_message").getBoolean(attr)) {
+                                    isVideoNote = true;
+                                } else {
+                                    isVideo = true;
+                                }
+                            } catch (Throwable ignored) {
+                                isVideo = true;
+                            }
                         }
-                    } catch (Throwable ignored) {}
-                } else if (clsName.contains("TL_documentAttributeVideo")) {
-                    try {
-                        if (attr.getClass().getField("round_message").getBoolean(attr)) {
-                            isVideoNote = true;
-                        }
-                    } catch (Throwable ignored) {}
+                    }
                 }
             }
 
-            }
-
-            final String kind;
-            final String msgKey;
-            if (isPhoto && VortexGramPrefs.isConfirmSendPhoto(ctx)) {
-                kind = "photo";
-                msgKey = "confirm_send_photo_msg";
-            } else if (isSticker && VortexGramPrefs.isConfirmSendSticker(ctx)) {
-                kind = "sticker";
-                msgKey = "confirm_send_sticker_msg";
-            } else if (isVideoNote && VortexGramPrefs.isConfirmSendVideoNote(ctx)) {
-                kind = "video_note";
-                msgKey = "confirm_send_video_note_msg";
-            } else if (isVoice && VortexGramPrefs.isConfirmSendVoice(ctx)) {
-                kind = "voice";
-                msgKey = "confirm_send_voice_msg";
-            } else if (isGif && VortexGramPrefs.isConfirmSendGif(ctx)) {
-                kind = "gif";
-                msgKey = "confirm_send_gif_msg";
-            } else {
-                return false;
-            }
-
-            final Activity act = getCurrentActivity();
-            if (act == null) return false;
+            final boolean isGalleryMedia = isPhoto || isVideo || (isMediaDoc && !isSticker && !isGif && !isVoice && !isVideoNote);
 
             Method targetMethod = sSendMessageMethod;
             if (targetMethod == null || targetMethod.getDeclaringClass() != helper.getClass()) {
@@ -3602,52 +3656,247 @@ public final class VortexGramHooks {
             }
             final Method invokeSend = targetMethod;
 
+            final boolean confirmPhoto = VortexGramPrefs.isConfirmSendPhoto(ctx);
+            String matchedKind = null;
+            String matchedMsgKey = null;
+            if (isPhoto && confirmPhoto) {
+                matchedKind = "photo";
+                matchedMsgKey = "confirm_send_photo_msg";
+            } else if (isSticker && VortexGramPrefs.isConfirmSendSticker(ctx)) {
+                matchedKind = "sticker";
+                matchedMsgKey = "confirm_send_sticker_msg";
+            } else if (isVideoNote && VortexGramPrefs.isConfirmSendVideoNote(ctx)) {
+                matchedKind = "video_note";
+                matchedMsgKey = "confirm_send_video_note_msg";
+            } else if (isVoice && VortexGramPrefs.isConfirmSendVoice(ctx)) {
+                matchedKind = "voice";
+                matchedMsgKey = "confirm_send_voice_msg";
+            } else if (isGif && VortexGramPrefs.isConfirmSendGif(ctx)) {
+                matchedKind = "gif";
+                matchedMsgKey = "confirm_send_gif_msg";
+            }
+
+            final Activity act = getCurrentActivity();
+            int initialDisplayCount = 1;
+            int updatedQueuedCount = 0;
+            boolean queuedToExistingDialog = false;
+
+            synchronized (sSendConfirmLock) {
+                // Expire stale batch state when no dialog is currently open
+                if (!sSendConfirmDialogOpen && sBatchCreatedMs > 0L && (now - sBatchCreatedMs) > SEND_BATCH_TTL_MS) {
+                    resetBatchLocked();
+                }
+
+                // 1. Active batch already approved or cancelled: apply same decision in strict native order
+                if (isGalleryMedia && sBatchRemaining > 0 && sBatchDecision != 0 && now <= sBatchDecisionUntilMs) {
+                    int decision = sBatchDecision;
+                    sBatchRemaining--;
+                    if (sBatchRemaining <= 0) {
+                        resetBatchLocked();
+                    }
+                    return (decision < 0); // approved -> false (send immediately), cancelled -> true (drop)
+                }
+
+                // 2. Confirmation dialog already open: coalesce subsequent items in strict FIFO order
+                //    (also holds videos/media from the same album so final=true never overtakes photos!)
+                if (sSendConfirmDialogOpen && (matchedKind != null || (isGalleryMedia && (confirmPhoto || sBatchRemaining > 0)))) {
+                    String qKind = matchedKind != null ? matchedKind : (isVideo ? "video" : "media");
+                    sPendingSendQueue.add(new PendingSendItem(helper, params, invokeSend, qKind));
+                    if (isGalleryMedia && sBatchRemaining > 0) {
+                        sBatchRemaining--;
+                    }
+                    if (sBatchTotal <= 1 && sPendingSendQueue.size() > 1) {
+                        updatedQueuedCount = sPendingSendQueue.size();
+                    }
+                    queuedToExistingDialog = true;
+                } else {
+                    // 3. No dialog open yet: check if this item starts a confirmation
+                    if (matchedKind == null) {
+                        // Mixed photo+video batch where a video finishes compression before the first photo:
+                        // hold it behind the same single batch dialog so album ordering stays intact.
+                        if (isGalleryMedia && confirmPhoto && sBatchHasPhoto && sBatchRemaining > 1) {
+                            matchedKind = "media_batch";
+                            matchedMsgKey = "confirm_send_photo_msg";
+                        } else {
+                            if (isGalleryMedia && sBatchRemaining > 0) {
+                                sBatchRemaining--;
+                                if (sBatchRemaining <= 0) resetBatchLocked();
+                            }
+                            return false;
+                        }
+                    }
+
+                    if (act == null) {
+                        if (isGalleryMedia && sBatchRemaining > 0) {
+                            sBatchRemaining--;
+                            if (sBatchRemaining <= 0) resetBatchLocked();
+                        }
+                        return false;
+                    }
+
+                    sSendConfirmDialogOpen = true;
+                    sPendingSendQueue.clear();
+                    sPendingSendQueue.add(new PendingSendItem(helper, params, invokeSend, matchedKind));
+                    if (isGalleryMedia && sBatchRemaining > 0) {
+                        sBatchRemaining--;
+                    }
+                    if (isGalleryMedia && sBatchTotal > 1) {
+                        initialDisplayCount = sBatchTotal;
+                    }
+                }
+            }
+
+            if (queuedToExistingDialog) {
+                if (updatedQueuedCount > 0 && act != null) {
+                    final int countForUi = updatedQueuedCount;
+                    act.runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                AlertDialog dlg;
+                                synchronized (sSendConfirmLock) {
+                                    dlg = sActiveConfirmDialog;
+                                }
+                                if (dlg != null && dlg.isShowing()) {
+                                    dlg.setMessage(VortexGramLocales.t(act, "confirm_send_media_batch_msg")
+                                        .replace("%d", String.valueOf(countForUi)));
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    });
+                }
+                return true;
+            }
+
+            final String kind = initialDisplayCount > 1 ? "media_batch" : matchedKind;
             final String title = VortexGramLocales.t(act, "confirm_send_title");
-            final String message = VortexGramLocales.t(act, msgKey);
+            final String message = initialDisplayCount > 1
+                ? VortexGramLocales.t(act, "confirm_send_media_batch_msg").replace("%d", String.valueOf(initialDisplayCount))
+                : VortexGramLocales.t(act, matchedMsgKey);
             final String btnSend = VortexGramLocales.t(act, "btn_send");
             final String btnCancel = VortexGramLocales.t(act, "btn_cancel");
+            final AtomicBoolean decisionHandled = new AtomicBoolean(false);
+
+            final Runnable cancelAction = new Runnable() {
+                @Override
+                public void run() {
+                    if (!decisionHandled.compareAndSet(false, true)) return;
+                    int dropped;
+                    int remaining;
+                    synchronized (sSendConfirmLock) {
+                        dropped = sPendingSendQueue.size();
+                        sPendingSendQueue.clear();
+                        sSendConfirmDialogOpen = false;
+                        sActiveConfirmDialog = null;
+                        remaining = sBatchRemaining;
+                        if (sBatchRemaining > 0) {
+                            sBatchDecision = -1;
+                            sBatchDecisionUntilMs = android.os.SystemClock.uptimeMillis() + SEND_BATCH_TTL_MS;
+                        } else {
+                            resetBatchLocked();
+                        }
+                    }
+                    VortexGramLogManager.d(act, "SendConfirm: cancelled " + kind
+                        + " (dropped=" + dropped + ", remaining=" + remaining + ")");
+                }
+            };
 
             act.runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (act.isFinishing() || (Build.VERSION.SDK_INT >= 17 && act.isDestroyed())) return;
+                    if (act.isFinishing() || (Build.VERSION.SDK_INT >= 17 && act.isDestroyed())) {
+                        ArrayList<PendingSendItem> fallbackItems;
+                        synchronized (sSendConfirmLock) {
+                            fallbackItems = new ArrayList<PendingSendItem>(sPendingSendQueue);
+                            sPendingSendQueue.clear();
+                            sSendConfirmDialogOpen = false;
+                            sActiveConfirmDialog = null;
+                            if (sBatchRemaining > 0) {
+                                sBatchDecision = 1;
+                                sBatchDecisionUntilMs = android.os.SystemClock.uptimeMillis() + SEND_BATCH_TTL_MS;
+                            } else {
+                                resetBatchLocked();
+                            }
+                        }
+                        dispatchQueuedItemsFifo(act, fallbackItems);
+                        return;
+                    }
                     try {
                         boolean dark = isTelegramThemeDark(act);
                         int themeRes = dark
                             ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                             : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
-                        new AlertDialog.Builder(act, themeRes)
+                        AlertDialog dlg = new AlertDialog.Builder(act, themeRes)
                             .setTitle(title)
                             .setMessage(message)
                             .setPositiveButton(btnSend, new android.content.DialogInterface.OnClickListener() {
                                 @Override
                                 public void onClick(android.content.DialogInterface dialog, int which) {
-                                    sApprovedSendParams.add(params);
-                                    VortexGramLogManager.d(act, "SendConfirm: confirmed " + kind);
-                                    try {
-                                        invokeSend.invoke(helper, params);
-                                    } catch (Throwable t) {
-                                        sApprovedSendParams.remove(params);
-                                        VortexGramLogManager.e(act, "SendConfirm: re-invoke failed", t);
+                                    if (!decisionHandled.compareAndSet(false, true)) return;
+                                    ArrayList<PendingSendItem> toSend;
+                                    int remaining;
+                                    synchronized (sSendConfirmLock) {
+                                        toSend = new ArrayList<PendingSendItem>(sPendingSendQueue);
+                                        sPendingSendQueue.clear();
+                                        sSendConfirmDialogOpen = false;
+                                        sActiveConfirmDialog = null;
+                                        remaining = sBatchRemaining;
+                                        if (sBatchRemaining > 0) {
+                                            sBatchDecision = 1;
+                                            sBatchDecisionUntilMs = android.os.SystemClock.uptimeMillis() + SEND_BATCH_TTL_MS;
+                                        } else {
+                                            resetBatchLocked();
+                                        }
                                     }
+                                    VortexGramLogManager.d(act, "SendConfirm: confirmed " + kind
+                                        + " (queued=" + toSend.size() + ", remaining=" + remaining + ")");
+                                    dispatchQueuedItemsFifo(act, toSend);
                                 }
                             })
                             .setNegativeButton(btnCancel, new android.content.DialogInterface.OnClickListener() {
                                 @Override
                                 public void onClick(android.content.DialogInterface dialog, int which) {
-                                    VortexGramLogManager.d(act, "SendConfirm: cancelled " + kind);
+                                    cancelAction.run();
+                                }
+                            })
+                            .setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+                                @Override
+                                public void onCancel(android.content.DialogInterface dialog) {
+                                    cancelAction.run();
+                                }
+                            })
+                            .setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                                @Override
+                                public void onDismiss(android.content.DialogInterface dialog) {
+                                    cancelAction.run();
                                 }
                             })
                             .setCancelable(true)
-                            .show();
+                            .create();
+                        synchronized (sSendConfirmLock) {
+                            sActiveConfirmDialog = dlg;
+                            if (sBatchTotal <= 1 && sPendingSendQueue.size() > 1) {
+                                dlg.setMessage(VortexGramLocales.t(act, "confirm_send_media_batch_msg")
+                                    .replace("%d", String.valueOf(sPendingSendQueue.size())));
+                            }
+                        }
+                        dlg.show();
                     } catch (Throwable t) {
                         VortexGramLogManager.e(act, "SendConfirm: dialog failed, sending directly", t);
-                        sApprovedSendParams.add(params);
-                        try {
-                            invokeSend.invoke(helper, params);
-                        } catch (Throwable ignored) {
-                            sApprovedSendParams.remove(params);
+                        ArrayList<PendingSendItem> fallbackItems;
+                        synchronized (sSendConfirmLock) {
+                            fallbackItems = new ArrayList<PendingSendItem>(sPendingSendQueue);
+                            sPendingSendQueue.clear();
+                            sSendConfirmDialogOpen = false;
+                            sActiveConfirmDialog = null;
+                            if (sBatchRemaining > 0) {
+                                sBatchDecision = 1;
+                                sBatchDecisionUntilMs = android.os.SystemClock.uptimeMillis() + SEND_BATCH_TTL_MS;
+                            } else {
+                                resetBatchLocked();
+                            }
                         }
+                        dispatchQueuedItemsFifo(act, fallbackItems);
                     }
                 }
             });

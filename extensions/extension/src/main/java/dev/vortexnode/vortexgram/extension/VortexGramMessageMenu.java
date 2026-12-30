@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -35,11 +36,13 @@ import android.util.Size;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -543,8 +546,177 @@ public final class VortexGramMessageMenu {
                 + " dialog=" + dialogId + " album=" + albumSize + " photos=" + albumPhotos.size()
                 + " hasText=" + hasText + " isPhoto=" + hasCopyablePhoto + " isVideo=" + isVideo
                 + " injected=" + injectedCount + " [" + diag.toString().trim() + "]");
+            if (injectedCount > 0) {
+                schedulePopupScrollFix(chatActivity, ctx, options.size());
+            }
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "MessageMenu: onCreateMenu failed", t);
+        }
+    }
+
+    private static volatile java.util.List<Field> sChatPopupWindowFields;
+    private static volatile Class<?> sChatPopupFieldsOwner;
+
+    private static java.util.List<Field> getPopupWindowFields(Class<?> cls) {
+        if (sChatPopupWindowFields != null && sChatPopupFieldsOwner == cls) {
+            return sChatPopupWindowFields;
+        }
+        ArrayList<Field> list = new ArrayList<Field>();
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try {
+                for (Field f : cur.getDeclaredFields()) {
+                    if (PopupWindow.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        list.add(f);
+                    }
+                }
+            } catch (Throwable ignored) {}
+            cur = cur.getSuperclass();
+        }
+        sChatPopupFieldsOwner = cls;
+        sChatPopupWindowFields = list;
+        return list;
+    }
+
+    private static ScrollView findTallestScrollView(View root, int depth) {
+        if (root == null || depth > 8) return null;
+        if (root instanceof ScrollView) {
+            ScrollView sv = (ScrollView) root;
+            if (sv.getChildCount() > 0) return sv;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            ScrollView best = null;
+            int bestH = -1;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                ScrollView cand = findTallestScrollView(vg.getChildAt(i), depth + 1);
+                if (cand != null) {
+                    int h = Math.max(cand.getHeight(), cand.getMeasuredHeight());
+                    if (best == null || h > bestH) {
+                        best = cand;
+                        bestH = h;
+                    }
+                }
+            }
+            return best;
+        }
+        return null;
+    }
+
+    private static void schedulePopupScrollFix(final Object chatActivity, final Context ctx, final int itemCount) {
+        try {
+            final Handler h = new Handler(Looper.getMainLooper());
+            final int[] delays = new int[] { 16, 80, 180 };
+            final boolean[] done = new boolean[] { false };
+            for (int d : delays) {
+                h.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (done[0]) return;
+                        if (tryFixActivePopupScroll(chatActivity, ctx, itemCount)) {
+                            done[0] = true;
+                        }
+                    }
+                }, d);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean tryFixActivePopupScroll(Object chatActivity, Context ctx, int itemCount) {
+        try {
+            if (chatActivity == null) return true;
+            Activity act = resolveActivity(chatActivity);
+            if (act == null || act.isFinishing() || (Build.VERSION.SDK_INT >= 17 && act.isDestroyed())) {
+                return true;
+            }
+            java.util.List<Field> pwFields = getPopupWindowFields(chatActivity.getClass());
+            PopupWindow activePw = null;
+            for (int i = 0; i < pwFields.size(); i++) {
+                try {
+                    Object val = pwFields.get(i).get(chatActivity);
+                    if (val instanceof PopupWindow) {
+                        PopupWindow pw = (PopupWindow) val;
+                        if (pw.isShowing() && pw.getContentView() != null) {
+                            activePw = pw;
+                            break;
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (activePw == null) return false;
+
+            View content = activePw.getContentView();
+            ScrollView sv = findTallestScrollView(content, 0);
+            if (sv == null) {
+                VortexGramLogManager.d(ctx, "MessageMenu: scrollFix noScrollView root="
+                    + content.getClass().getSimpleName() + " h=" + content.getHeight() + " items=" + itemCount);
+                return true;
+            }
+
+            int svH = sv.getHeight();
+            if (svH <= 0) return false; // Wait for next layout pass
+
+            View decor = act.getWindow() != null ? act.getWindow().getDecorView() : null;
+            if (decor == null) return true;
+            Rect vis = new Rect();
+            decor.getWindowVisibleDisplayFrame(vis);
+            int decorH = decor.getHeight();
+            int bottomLimit = vis.bottom > 0 ? vis.bottom : decorH;
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    WindowInsets insets = decor.getRootWindowInsets();
+                    if (insets != null) {
+                        int navBottom = insets.getInsets(
+                            WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout()).bottom;
+                        if (decorH > 0 && navBottom > 0) {
+                            bottomLimit = Math.min(bottomLimit, decorH - navBottom);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+
+            float density = ctx.getResources().getDisplayMetrics().density;
+            int padBottom = Math.round(12f * density);
+            int minSvH = Math.round(140f * density);
+            int[] loc = new int[2];
+            sv.getLocationOnScreen(loc);
+            int svTop = loc[1];
+            View child = sv.getChildAt(0);
+            int childH = child != null ? Math.max(child.getHeight(), child.getMeasuredHeight()) : 0;
+            int maxAllowedBottom = bottomLimit - padBottom;
+            int maxSvH = maxAllowedBottom - svTop;
+
+            if (maxSvH >= minSvH && (svH > maxSvH || (svTop + childH) > maxAllowedBottom)) {
+                ViewGroup.LayoutParams lp = sv.getLayoutParams();
+                if (lp != null && lp.height != maxSvH) {
+                    lp.height = maxSvH;
+                    sv.setLayoutParams(lp);
+                }
+                sv.setVerticalScrollBarEnabled(true);
+                sv.setNestedScrollingEnabled(true);
+                sv.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+                sv.setOnTouchListener(new View.OnTouchListener() {
+                    @Override
+                    public boolean onTouch(View v, MotionEvent ev) {
+                        int a = ev.getActionMasked();
+                        if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                            if (v.getParent() != null) {
+                                v.getParent().requestDisallowInterceptTouchEvent(true);
+                            }
+                        }
+                        return false;
+                    }
+                });
+                sv.requestLayout();
+                content.requestLayout();
+                VortexGramLogManager.d(ctx, "MessageMenu: scrollFix applied svH=" + svH + "->" + maxSvH
+                    + " childH=" + childH + " top=" + svTop + " bottomLimit=" + bottomLimit + " items=" + itemCount);
+            }
+            return true;
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "MessageMenu: scrollFix error: " + t.getMessage());
+            return true;
         }
     }
 

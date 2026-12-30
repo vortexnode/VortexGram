@@ -1150,6 +1150,9 @@ public final class VortexGramMediaTools {
     public static void onPrepareSendingMedia(ArrayList<?> mediaList) {
         if (mediaList == null || mediaList.isEmpty()) return;
 
+        Context ctx = VortexGramPrefs.getAppContext();
+        Object first = mediaList.get(0);
+
         boolean wantRound = false;
         if (forceNextVideoAsRound) {
             long age = SystemClock.uptimeMillis() - forceNextVideoAsRoundTs;
@@ -1164,19 +1167,43 @@ public final class VortexGramMediaTools {
             wantSpoiler = age <= 15000L;
         }
 
-        if (!wantRound && !wantSpoiler) return;
+        boolean trackConfirmBatch = (ctx != null && VortexGramPrefs.isConfirmSendPhoto(ctx));
 
-        Context ctx = VortexGramPrefs.getAppContext();
-        Object first = mediaList.get(0);
+        if (!wantRound && !wantSpoiler && !trackConfirmBatch) return;
         if (first == null) return;
-        ClassLoader cl = first.getClass().getClassLoader();
-        ensureStage2Reflection(cl);
+
+        if (wantRound || wantSpoiler) {
+            ClassLoader cl = first.getClass().getClassLoader();
+            ensureStage2Reflection(cl);
+        }
 
         try {
             if (fSmiPath == null && !smiPathFieldName.isEmpty()) fSmiPath = findFieldInHierarchy(first.getClass(), smiPathFieldName);
             if (fSmiVei == null && !smiVeiFieldName.isEmpty()) fSmiVei = findFieldInHierarchy(first.getClass(), smiVeiFieldName);
             if (fSmiIsVideo == null && !smiIsVideoFieldName.isEmpty()) fSmiIsVideo = findFieldInHierarchy(first.getClass(), smiIsVideoFieldName);
             if (fSmiSpoiler == null && !smiSpoilerFieldName.isEmpty()) fSmiSpoiler = findFieldInHierarchy(first.getClass(), smiSpoilerFieldName);
+
+            if (trackConfirmBatch) {
+                boolean hasPhoto = false;
+                for (Object item : mediaList) {
+                    if (item == null) continue;
+                    boolean isVid = false;
+                    try {
+                        Object vei = fSmiVei != null ? fSmiVei.get(item) : null;
+                        String path = fSmiPath != null ? (String) fSmiPath.get(item) : null;
+                        isVid = (fSmiIsVideo != null && fSmiIsVideo.getBoolean(item))
+                            || vei != null
+                            || isVideoPath(path);
+                    } catch (Throwable ignored) {}
+                    if (!isVid) {
+                        hasPhoto = true;
+                        break;
+                    }
+                }
+                VortexGramHooks.onPrepareSendingMediaBatch(mediaList.size(), hasPhoto);
+            }
+
+            if (!wantRound && !wantSpoiler) return;
 
             for (Object item : mediaList) {
                 if (item == null) continue;

@@ -3265,6 +3265,10 @@ public final class VortexGramAudioPlayer {
         }
     }
 
+    private static long lastEqLogMs = 0L;
+    private static String lastEqLogPreset = "";
+    private static int lastEqLogEnabled = -1;
+
     private static synchronized void applyEqEffects(Context ctx) {
         boolean enabled = isEqEnabled(ctx);
         try {
@@ -3275,7 +3279,12 @@ public final class VortexGramAudioPlayer {
                 if (activeBassBoost != null) {
                     try { activeBassBoost.setEnabled(false); } catch (Throwable ignored) {}
                 }
-                VortexGramLogManager.i(ctx, "[VortexPlayer] eq_apply enabled=false");
+                if (lastEqLogEnabled != 0) {
+                    lastEqLogEnabled = 0;
+                    lastEqLogPreset = "";
+                    lastEqLogMs = SystemClock.uptimeMillis();
+                    VortexGramLogManager.i(ctx, "[VortexPlayer] eq_apply enabled=false");
+                }
                 return;
             }
             if (activeEqualizer == null) {
@@ -3302,8 +3311,15 @@ public final class VortexGramAudioPlayer {
                     activeBassBoost.setEnabled(bass > 0);
                 } catch (Throwable ignored) {}
             }
-            VortexGramLogManager.i(ctx, "[VortexPlayer] eq_apply enabled=true preset=" + getEqPreset(ctx)
-                + " bands=" + numBands + " bass=" + bass);
+            String preset = getEqPreset(ctx);
+            long now = SystemClock.uptimeMillis();
+            if (lastEqLogEnabled != 1 || !preset.equals(lastEqLogPreset) || (now - lastEqLogMs) >= 600L) {
+                lastEqLogEnabled = 1;
+                lastEqLogPreset = preset;
+                lastEqLogMs = now;
+                VortexGramLogManager.i(ctx, "[VortexPlayer] eq_apply enabled=true preset=" + preset
+                    + " bands=" + numBands + " bass=" + bass);
+            }
         } catch (Throwable t) {
             VortexGramLogManager.w(ctx, "[VortexPlayer] eq_apply unavailable: " + t.getMessage());
         }

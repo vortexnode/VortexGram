@@ -170,6 +170,14 @@ public final class VortexGramIcons {
 
     public static Drawable loadAppIconPreview(Context ctx, AppIconSpec spec) {
         if (ctx == null || spec == null) return null;
+        // Load directly from APK resources first so system Icon Packs (e.g. Samsung Theme Park)
+        // never override our in-app icon previews via PackageManager.loadIcon().
+        try {
+            if (spec.fallbackResId != 0) {
+                Drawable d = ctx.getResources().getDrawable(spec.fallbackResId, ctx.getTheme());
+                if (d != null) return d;
+            }
+        } catch (Throwable ignored) {}
         try {
             PackageManager pm = ctx.getPackageManager();
             ComponentName cn = new ComponentName(ctx.getPackageName(), spec.aliasClass);
@@ -177,11 +185,6 @@ public final class VortexGramIcons {
             if (info != null) {
                 Drawable d = info.loadIcon(pm);
                 if (d != null) return d;
-            }
-        } catch (Throwable ignored) {}
-        try {
-            if (spec.fallbackResId != 0) {
-                return ctx.getDrawable(spec.fallbackResId);
             }
         } catch (Throwable ignored) {}
         return null;
