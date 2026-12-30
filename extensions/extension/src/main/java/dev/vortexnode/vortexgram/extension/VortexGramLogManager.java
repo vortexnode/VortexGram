@@ -598,6 +598,8 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx) + "/"
             + VortexGramPrefs.isMsgMenuHideForMeEnabled(ctx)
             + " | hidden_msgs=" + VortexGramMessageMenu.getHiddenMessagesCount(ctx)
+            + " | folder_emojis=" + VortexGramHooks.getSavedFolderEmojisCount(ctx)
+            + " | folder_swipes=" + VortexGramHooks.getFolderSwipeDiagSummary()
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()

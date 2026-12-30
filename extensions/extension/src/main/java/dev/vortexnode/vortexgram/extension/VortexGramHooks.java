@@ -1818,21 +1818,27 @@ public final class VortexGramHooks {
 
     public static int resolveNextFolderTabPos(android.util.SparseIntArray positionToId, int nextPos) {
         if (positionToId == null) return nextPos;
+        int result = nextPos;
+        boolean cyclic = false;
+        int count = 0;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx == null || !VortexGramPrefs.isCyclicFoldersEnabled(ctx)) return nextPos;
-            int count = positionToId.size();
-            if (count <= 1) return nextPos;
-            if (nextPos < 0) {
-                VortexGramLogManager.recordCyclicFoldersActive(ctx);
-                return count - 1;
+            count = positionToId.size();
+            cyclic = (ctx != null && VortexGramPrefs.isCyclicFoldersEnabled(ctx));
+            if (cyclic && count > 1) {
+                if (nextPos < 0) {
+                    VortexGramLogManager.recordCyclicFoldersActive(ctx);
+                    result = count - 1;
+                } else if (nextPos >= count) {
+                    VortexGramLogManager.recordCyclicFoldersActive(ctx);
+                    result = 0;
+                }
             }
-            if (nextPos >= count) {
-                VortexGramLogManager.recordCyclicFoldersActive(ctx);
-                return 0;
+            if (ctx != null && count > 1) {
+                startFolderSwipeFrameMonitor(ctx, result, count, cyclic);
             }
         } catch (Throwable ignored) {}
-        return nextPos;
+        return result;
     }
 
     public static boolean isCyclicFoldersEnabled() {
@@ -3504,15 +3510,20 @@ public final class VortexGramHooks {
 
     private static void dispatchQueuedItemsFifo(Context ctx, ArrayList<PendingSendItem> items) {
         if (items == null || items.isEmpty()) return;
+        int ok = 0;
         for (int i = 0; i < items.size(); i++) {
             PendingSendItem item = items.get(i);
             sApprovedSendParams.add(item.params);
             try {
                 item.invokeSend.invoke(item.helper, item.params);
+                ok++;
             } catch (Throwable t) {
                 sApprovedSendParams.remove(item.params);
                 VortexGramLogManager.e(ctx, "SendConfirm: re-invoke failed (" + item.kind + ")", t);
             }
+        }
+        if (ctx != null && items.size() > 1) {
+            VortexGramLogManager.d(ctx, "SendConfirm: dispatch_done ok=" + ok + "/" + items.size());
         }
     }
 
@@ -4867,6 +4878,398 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    // =========================================================================
+    // Folder Custom Emoji Persistence (Local Premium) + Folder Swipe Diagnostics
+    // =========================================================================
+
+    public static final String FOLDER_EMOJIS_FILE_NAME = "vortexgram_folder_emojis.json";
+
+    private static final Object sFolderEmojiLock = new Object();
+    private static volatile boolean sFolderEmojiLoaded = false;
+    private static volatile int sFolderEmojiCount = 0;
+    private static org.json.JSONObject sFolderEmojiStore = new org.json.JSONObject();
+    private static final java.util.HashMap<Integer, Long> sFolderEmojiRestoreLogAt = new java.util.HashMap<>();
+
+    private static volatile Field sDfReqIdField;
+    private static volatile Field sDfReqFlagsField;
+    private static volatile Field sDfReqFilterField;
+    private static volatile Field sDfIdField;
+    private static volatile Field sDfFlagsField;
+    private static volatile Field sDfTitleField;
+    private static volatile Field sDfNoAnimateField;
+    private static volatile Field sTweTextField;
+    private static volatile Field sTweEntitiesField;
+    private static volatile Class<?> sCustomEmojiEntityClass;
+    private static volatile Field sCeOffsetField;
+    private static volatile Field sCeLengthField;
+    private static volatile Field sCeDocIdField;
+
+    private static final Object sFolderSwipeLock = new Object();
+    private static android.view.Choreographer.FrameCallback sActiveFolderSwipeCb;
+    private static int sFolderSwipeTotal = 0;
+    private static int sFolderSwipeJankSwipes = 0;
+    private static long sFolderSwipeWorstMs = 0L;
+    private static long sLastFolderSwipeLogMs = 0L;
+
+    public static void invalidateFolderEmojisCache() {
+        synchronized (sFolderEmojiLock) {
+            sFolderEmojiLoaded = false;
+            sFolderEmojiCount = 0;
+            sFolderEmojiStore = new org.json.JSONObject();
+            sFolderEmojiRestoreLogAt.clear();
+        }
+    }
+
+    public static int getSavedFolderEmojisCount(Context ctx) {
+        if (ctx == null) return sFolderEmojiCount;
+        ensureFolderEmojisLoaded(ctx);
+        return sFolderEmojiCount;
+    }
+
+    public static String getFolderSwipeDiagSummary() {
+        synchronized (sFolderSwipeLock) {
+            return sFolderSwipeTotal + "/" + sFolderSwipeJankSwipes + "/" + sFolderSwipeWorstMs + "ms";
+        }
+    }
+
+    private static void ensureFolderEmojisLoaded(Context ctx) {
+        if (sFolderEmojiLoaded || ctx == null) return;
+        synchronized (sFolderEmojiLock) {
+            if (sFolderEmojiLoaded) return;
+            org.json.JSONObject loaded = new org.json.JSONObject();
+            try {
+                java.io.File f = new java.io.File(ctx.getApplicationContext().getFilesDir(), FOLDER_EMOJIS_FILE_NAME);
+                if (f.exists() && f.length() > 0L && f.length() <= 512L * 1024L) {
+                    byte[] buf = new byte[(int) f.length()];
+                    int off = 0;
+                    try (java.io.FileInputStream fis = new java.io.FileInputStream(f)) {
+                        while (off < buf.length) {
+                            int r = fis.read(buf, off, buf.length - off);
+                            if (r <= 0) break;
+                            off += r;
+                        }
+                    }
+                    String raw = new String(buf, 0, off, java.nio.charset.StandardCharsets.UTF_8);
+                    loaded = new org.json.JSONObject(raw);
+                }
+            } catch (Throwable ignored) {
+                loaded = new org.json.JSONObject();
+            }
+            sFolderEmojiStore = loaded;
+            sFolderEmojiCount = loaded.length();
+            sFolderEmojiLoaded = true;
+        }
+    }
+
+    private static void persistFolderEmojisLocked(Context ctx) {
+        if (ctx == null) return;
+        try {
+            java.io.File f = new java.io.File(ctx.getApplicationContext().getFilesDir(), FOLDER_EMOJIS_FILE_NAME);
+            if (sFolderEmojiStore.length() == 0) {
+                if (f.exists()) f.delete();
+                sFolderEmojiCount = 0;
+                return;
+            }
+            byte[] data = sFolderEmojiStore.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(f)) {
+                fos.write(data);
+                fos.flush();
+            }
+            sFolderEmojiCount = sFolderEmojiStore.length();
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[FolderEmoji] persist error: " + t.getMessage());
+        }
+    }
+
+    private static void ensureDialogFilterFields(Object filter) throws Exception {
+        if (sDfIdField == null) {
+            Class<?> cls = filter.getClass();
+            sDfIdField = cls.getField("id");
+            sDfFlagsField = cls.getField("flags");
+            sDfTitleField = cls.getField("title");
+            sDfNoAnimateField = cls.getField("title_noanimate");
+        }
+    }
+
+    private static void ensureTextWithEntitiesFields(Object twe) throws Exception {
+        if (sTweTextField == null) {
+            Class<?> cls = twe.getClass();
+            sTweTextField = cls.getField("text");
+            sTweEntitiesField = cls.getField("entities");
+        }
+    }
+
+    private static void ensureCustomEmojiEntityClass(ClassLoader cl) throws Exception {
+        if (sCustomEmojiEntityClass == null) {
+            Class<?> ceCls = Class.forName("org.telegram.tgnet.TLRPC$TL_messageEntityCustomEmoji", false, cl);
+            sCeOffsetField = ceCls.getField("offset");
+            sCeLengthField = ceCls.getField("length");
+            sCeDocIdField = ceCls.getField("document_id");
+            sCustomEmojiEntityClass = ceCls;
+        }
+    }
+
+    private static void saveOrRemoveFolderEmojiFromFilter(Context ctx, int filterId, Object filter, boolean allowRemove) {
+        if (ctx == null || filterId <= 0) return;
+        try {
+            ensureFolderEmojisLoaded(ctx);
+            String key = String.valueOf(filterId);
+            if (filter == null) {
+                if (!allowRemove) return;
+                boolean removed;
+                synchronized (sFolderEmojiLock) {
+                    removed = (sFolderEmojiStore.remove(key) != null);
+                    if (removed) persistFolderEmojisLocked(ctx);
+                }
+                if (removed) {
+                    VortexGramLogManager.d(ctx, "[FolderEmoji] removed id=" + filterId + " (folder deleted)");
+                }
+                return;
+            }
+            ensureDialogFilterFields(filter);
+            Object titleObj = sDfTitleField.get(filter);
+            if (titleObj == null) return;
+            ensureTextWithEntitiesFields(titleObj);
+            String text = (String) sTweTextField.get(titleObj);
+            Object entsObj = sTweEntitiesField.get(titleObj);
+            boolean noAnimate = sDfNoAnimateField.getBoolean(filter);
+
+            org.json.JSONArray customArr = new org.json.JSONArray();
+            if (entsObj instanceof java.util.List<?>) {
+                java.util.List<?> list = (java.util.List<?>) entsObj;
+                ensureCustomEmojiEntityClass(filter.getClass().getClassLoader());
+                for (int i = 0; i < list.size(); i++) {
+                    Object e = list.get(i);
+                    if (e != null && sCustomEmojiEntityClass.isInstance(e)) {
+                        int offset = sCeOffsetField.getInt(e);
+                        int length = sCeLengthField.getInt(e);
+                        long docId = sCeDocIdField.getLong(e);
+                        if (docId != 0L && offset >= 0 && length > 0) {
+                            org.json.JSONObject item = new org.json.JSONObject();
+                            item.put("o", offset);
+                            item.put("l", length);
+                            item.put("d", docId);
+                            customArr.put(item);
+                        }
+                    }
+                }
+            }
+
+            if (customArr.length() > 0 && text != null && !text.isEmpty()) {
+                org.json.JSONObject entry = new org.json.JSONObject();
+                entry.put("text", text);
+                entry.put("noanimate", noAnimate);
+                entry.put("entities", customArr);
+                synchronized (sFolderEmojiLock) {
+                    sFolderEmojiStore.put(key, entry);
+                    persistFolderEmojisLocked(ctx);
+                }
+                VortexGramLogManager.d(ctx, "[FolderEmoji] saved id=" + filterId
+                    + " emojis=" + customArr.length() + " totalFolders=" + sFolderEmojiCount);
+            } else if (allowRemove) {
+                boolean removed;
+                synchronized (sFolderEmojiLock) {
+                    removed = (sFolderEmojiStore.remove(key) != null);
+                    if (removed) persistFolderEmojisLocked(ctx);
+                }
+                if (removed) {
+                    VortexGramLogManager.d(ctx, "[FolderEmoji] removed id=" + filterId + " (plain title)");
+                }
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[FolderEmoji] save error: " + t.getMessage());
+        }
+    }
+
+    public static void onUpdateDialogFilterSend(Object req) {
+        if (req == null) return;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return;
+            if (sDfReqIdField == null) {
+                Class<?> cls = req.getClass();
+                sDfReqIdField = cls.getField("id");
+                sDfReqFlagsField = cls.getField("flags");
+                sDfReqFilterField = cls.getField("filter");
+            }
+            int id = sDfReqIdField.getInt(req);
+            int flags = sDfReqFlagsField.getInt(req);
+            Object filter = ((flags & 1) != 0) ? sDfReqFilterField.get(req) : null;
+            saveOrRemoveFolderEmojiFromFilter(ctx, id, filter, true);
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) VortexGramLogManager.w(ctx, "[FolderEmoji] onUpdateSend error: " + t.getMessage());
+        }
+    }
+
+    public static void onDialogFilterChatlistSend(Object filter) {
+        if (filter == null) return;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return;
+            ensureDialogFilterFields(filter);
+            int id = sDfIdField.getInt(filter);
+            saveOrRemoveFolderEmojiFromFilter(ctx, id, filter, false);
+        } catch (Throwable ignored) {}
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void onDialogFilterDeserialized(Object filter) {
+        if (filter == null) return;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return;
+            ensureFolderEmojisLoaded(ctx);
+            if (sFolderEmojiCount <= 0) return;
+
+            ensureDialogFilterFields(filter);
+            int id = sDfIdField.getInt(filter);
+            if (id <= 0) return;
+
+            org.json.JSONObject saved;
+            synchronized (sFolderEmojiLock) {
+                saved = sFolderEmojiStore.optJSONObject(String.valueOf(id));
+            }
+            if (saved == null) return;
+
+            Object titleObj = sDfTitleField.get(filter);
+            if (titleObj == null) return;
+            ensureTextWithEntitiesFields(titleObj);
+            String text = (String) sTweTextField.get(titleObj);
+            String savedText = saved.optString("text", null);
+            if (text == null || savedText == null || !savedText.equals(text)) return;
+
+            ensureCustomEmojiEntityClass(filter.getClass().getClassLoader());
+            Object entsObj = sTweEntitiesField.get(titleObj);
+            java.util.ArrayList<Object> entities;
+            if (entsObj instanceof java.util.ArrayList<?>) {
+                entities = (java.util.ArrayList<Object>) entsObj;
+            } else {
+                entities = new java.util.ArrayList<>();
+                sTweEntitiesField.set(titleObj, entities);
+            }
+
+            // If server already returned custom emoji entities (real Premium), keep them untouched
+            for (int i = 0; i < entities.size(); i++) {
+                Object e = entities.get(i);
+                if (e != null && sCustomEmojiEntityClass.isInstance(e)) {
+                    return;
+                }
+            }
+
+            org.json.JSONArray arr = saved.optJSONArray("entities");
+            if (arr == null || arr.length() == 0) return;
+
+            int restored = 0;
+            int textLen = text.length();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                int offset = item.optInt("o", -1);
+                int length = item.optInt("l", 0);
+                long docId = item.optLong("d", 0L);
+                if (docId == 0L || offset < 0 || length <= 0 || offset + length > textLen) continue;
+                Object ce = sCustomEmojiEntityClass.getDeclaredConstructor().newInstance();
+                sCeOffsetField.setInt(ce, offset);
+                sCeLengthField.setInt(ce, length);
+                sCeDocIdField.setLong(ce, docId);
+                entities.add(ce);
+                restored++;
+            }
+
+            if (restored > 0) {
+                boolean noAnimate = saved.optBoolean("noanimate", false);
+                if (noAnimate) {
+                    sDfNoAnimateField.setBoolean(filter, true);
+                    int curFlags = sDfFlagsField.getInt(filter);
+                    sDfFlagsField.setInt(filter, curFlags | 0x10000000);
+                }
+                long now = android.os.SystemClock.uptimeMillis();
+                boolean shouldLog;
+                synchronized (sFolderEmojiLock) {
+                    Long last = sFolderEmojiRestoreLogAt.get(id);
+                    shouldLog = (last == null || (now - last) > 15_000L);
+                    if (shouldLog) sFolderEmojiRestoreLogAt.put(id, now);
+                }
+                if (shouldLog) {
+                    VortexGramLogManager.d(ctx, "[FolderEmoji] restored id=" + id + " emojis=" + restored);
+                }
+            }
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) VortexGramLogManager.w(ctx, "[FolderEmoji] restore error: " + t.getMessage());
+        }
+    }
+
+    private static void startFolderSwipeFrameMonitor(
+            final Context ctx, final int targetPos, final int tabCount, final boolean cyclic) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return;
+        try {
+            final android.view.Choreographer ch = android.view.Choreographer.getInstance();
+            final long startMs = android.os.SystemClock.uptimeMillis();
+            final long[] prevFrameNs = new long[] { 0L };
+            final int[] frames = new int[] { 0 };
+            final int[] jankFrames = new int[] { 0 };
+            final long[] maxFrameMs = new long[] { 0L };
+
+            final android.view.Choreographer.FrameCallback cb = new android.view.Choreographer.FrameCallback() {
+                @Override
+                public void doFrame(long frameTimeNanos) {
+                    synchronized (sFolderSwipeLock) {
+                        if (sActiveFolderSwipeCb != this) return;
+                    }
+                    if (prevFrameNs[0] > 0L) {
+                        long dtMs = (frameTimeNanos - prevFrameNs[0]) / 1_000_000L;
+                        if (dtMs > maxFrameMs[0]) maxFrameMs[0] = dtMs;
+                        if (dtMs >= 28L) jankFrames[0]++;
+                    }
+                    prevFrameNs[0] = frameTimeNanos;
+                    frames[0]++;
+
+                    long elapsed = android.os.SystemClock.uptimeMillis() - startMs;
+                    if (elapsed < 600L) {
+                        ch.postFrameCallback(this);
+                    } else {
+                        boolean logNow = false;
+                        long worst;
+                        synchronized (sFolderSwipeLock) {
+                            if (sActiveFolderSwipeCb == this) sActiveFolderSwipeCb = null;
+                            sFolderSwipeTotal++;
+                            if (maxFrameMs[0] >= 36L) sFolderSwipeJankSwipes++;
+                            if (maxFrameMs[0] > sFolderSwipeWorstMs) sFolderSwipeWorstMs = maxFrameMs[0];
+                            worst = sFolderSwipeWorstMs;
+                            long now = android.os.SystemClock.uptimeMillis();
+                            if ((maxFrameMs[0] >= 36L || VortexGramPrefs.isVerboseLogging(ctx))
+                                    && (now - sLastFolderSwipeLogMs) >= 1000L) {
+                                sLastFolderSwipeLogMs = now;
+                                logNow = true;
+                            }
+                        }
+                        if (logNow) {
+                            String msg = "[FolderSwipeDiag] tab=" + targetPos + "/" + tabCount
+                                + " maxFrame=" + maxFrameMs[0] + "ms jank=" + jankFrames[0] + "/" + frames[0]
+                                + " cyclic=" + cyclic + " folderEmojis=" + getSavedFolderEmojisCount(ctx)
+                                + " worst=" + worst + "ms";
+                            if (maxFrameMs[0] >= 60L) {
+                                VortexGramLogManager.w(ctx, msg);
+                            } else {
+                                VortexGramLogManager.d(ctx, msg);
+                            }
+                        }
+                    }
+                }
+            };
+
+            synchronized (sFolderSwipeLock) {
+                if (sActiveFolderSwipeCb != null) {
+                    ch.removeFrameCallback(sActiveFolderSwipeCb);
+                }
+                sActiveFolderSwipeCb = cb;
+            }
+            ch.postFrameCallback(cb);
+        } catch (Throwable ignored) {}
     }
 
 }

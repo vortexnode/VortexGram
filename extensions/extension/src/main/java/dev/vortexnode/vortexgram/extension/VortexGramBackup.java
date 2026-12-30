@@ -36,6 +36,7 @@ public final class VortexGramBackup {
     private static final String BOOKMARKS_FILE_NAME = "vortexgram_bookmarks.json";
     private static final String HIDDEN_MESSAGES_FILE_NAME = "vortexgram_hidden_messages.json";
     private static final String AUDIO_BOOKMARKS_FILE_NAME = VortexGramAudioPlayer.AUDIO_BOOKMARKS_FILE_NAME;
+    private static final String FOLDER_EMOJIS_FILE_NAME = VortexGramHooks.FOLDER_EMOJIS_FILE_NAME;
     private static final int MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
     private VortexGramBackup() {}
@@ -64,16 +65,21 @@ public final class VortexGramBackup {
         final JSONObject hiddenObj;
         final JSONObject audioBookmarksObj;
         final boolean hasAudioBookmarksKey;
+        final JSONObject folderEmojisObj;
+        final boolean hasFolderEmojisKey;
 
         ParsedBackup(BackupSummary summary, Map<String, Object> prefsMap,
                      JSONArray bookmarksArr, JSONObject hiddenObj,
-                     JSONObject audioBookmarksObj, boolean hasAudioBookmarksKey) {
+                     JSONObject audioBookmarksObj, boolean hasAudioBookmarksKey,
+                     JSONObject folderEmojisObj, boolean hasFolderEmojisKey) {
             this.summary = summary;
             this.prefsMap = prefsMap;
             this.bookmarksArr = bookmarksArr;
             this.hiddenObj = hiddenObj;
             this.audioBookmarksObj = audioBookmarksObj;
             this.hasAudioBookmarksKey = hasAudioBookmarksKey;
+            this.folderEmojisObj = folderEmojisObj;
+            this.hasFolderEmojisKey = hasFolderEmojisKey;
         }
     }
 
@@ -139,6 +145,7 @@ public final class VortexGramBackup {
         JSONObject hiddenObj = readHiddenJson(app);
         int hiddenCount = countHiddenMessages(hiddenObj);
         JSONObject audioBookmarksObj = readAudioBookmarksJson(app);
+        JSONObject folderEmojisObj = readFolderEmojisJson(app);
 
         JSONObject root = new JSONObject();
         root.put("format", FORMAT_ID);
@@ -149,6 +156,7 @@ public final class VortexGramBackup {
         root.put("bookmarks", bookmarksArr);
         root.put("hidden_messages", hiddenObj);
         root.put("audio_bookmarks", audioBookmarksObj);
+        root.put("folder_emojis", folderEmojisObj);
 
         byte[] outBytes = root.toString(2).getBytes(StandardCharsets.UTF_8);
         OutputStream os = null;
@@ -244,6 +252,9 @@ public final class VortexGramBackup {
         boolean hasAudioBm = root.has("audio_bookmarks");
         JSONObject audioBookmarksObj = root.optJSONObject("audio_bookmarks");
         if (audioBookmarksObj == null) audioBookmarksObj = new JSONObject();
+        boolean hasFolderEmojis = root.has("folder_emojis");
+        JSONObject folderEmojisObj = root.optJSONObject("folder_emojis");
+        if (folderEmojisObj == null) folderEmojisObj = new JSONObject();
 
         BackupSummary summary = new BackupSummary(
             prefsMap.size(),
@@ -252,7 +263,7 @@ public final class VortexGramBackup {
             appVersion,
             exportedAt
         );
-        return new ParsedBackup(summary, prefsMap, bookmarksArr, hiddenObj, audioBookmarksObj, hasAudioBm);
+        return new ParsedBackup(summary, prefsMap, bookmarksArr, hiddenObj, audioBookmarksObj, hasAudioBm, folderEmojisObj, hasFolderEmojis);
     }
 
     public static BackupSummary applyBackup(Context ctx, ParsedBackup backup) throws Exception {
@@ -284,6 +295,16 @@ public final class VortexGramBackup {
             VortexGramAudioPlayer.invalidateAudioBookmarksCache();
         }
 
+        if (backup.hasFolderEmojisKey) {
+            File folderEmojiFile = new File(app.getFilesDir(), FOLDER_EMOJIS_FILE_NAME);
+            if (backup.folderEmojisObj != null && backup.folderEmojisObj.length() > 0) {
+                writeUtf8File(folderEmojiFile, backup.folderEmojisObj.toString());
+            } else if (folderEmojiFile.exists()) {
+                folderEmojiFile.delete();
+            }
+            VortexGramHooks.invalidateFolderEmojisCache();
+        }
+
         VortexGramLogManager.i(app, "Backup restored: settings=" + backup.summary.settingsCount
             + ", bookmarks=" + backup.summary.bookmarksCount
             + ", hidden=" + backup.summary.hiddenCount
@@ -303,6 +324,16 @@ public final class VortexGramBackup {
 
     private static JSONObject readAudioBookmarksJson(Context app) {
         File f = new File(app.getFilesDir(), AUDIO_BOOKMARKS_FILE_NAME);
+        if (!f.exists() || f.length() <= 0) return new JSONObject();
+        try {
+            return new JSONObject(readUtf8File(f));
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
+    }
+
+    private static JSONObject readFolderEmojisJson(Context app) {
+        File f = new File(app.getFilesDir(), FOLDER_EMOJIS_FILE_NAME);
         if (!f.exists() || f.length() <= 0) return new JSONObject();
         try {
             return new JSONObject(readUtf8File(f));

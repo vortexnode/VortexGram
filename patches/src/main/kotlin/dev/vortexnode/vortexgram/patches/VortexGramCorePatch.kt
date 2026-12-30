@@ -1619,6 +1619,58 @@ val vortexGramCorePatch = bytecodePatch(
             )
         }
 
+        // 45. Chats: Persist Custom Emoji in Folder Titles across server sync / cold starts
+        run {
+            val updateFilterDef = classDefByOrNull("Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_updateDialogFilter;")
+            if (updateFilterDef != null) {
+                mutableClassDefBy(updateFilterDef).methods.firstOrNull {
+                    it.name == "serializeToStream" &&
+                        it.parameters.size == 1 &&
+                        it.parameters[0].type == "Lorg/telegram/tgnet/OutputSerializedData;" &&
+                        it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    "invoke-static {p0}, $HOOKS_CLASS->onUpdateDialogFilterSend(Ljava/lang/Object;)V",
+                )
+            }
+
+            val chatlistFilterDef = classDefByOrNull("Lorg/telegram/tgnet/TLRPC${'$'}TL_dialogFilterChatlist;")
+            if (chatlistFilterDef != null) {
+                mutableClassDefBy(chatlistFilterDef).methods.firstOrNull {
+                    it.name == "serializeToStream" &&
+                        it.parameters.size == 1 &&
+                        it.parameters[0].type == "Lorg/telegram/tgnet/OutputSerializedData;" &&
+                        it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    "invoke-static {p0}, $HOOKS_CLASS->onDialogFilterChatlistSend(Ljava/lang/Object;)V",
+                )
+            }
+
+            val filterTypes = listOf(
+                "Lorg/telegram/tgnet/TLRPC${'$'}TL_dialogFilter;",
+                "Lorg/telegram/tgnet/TLRPC${'$'}TL_dialogFilterChatlist;",
+            )
+            for (ft in filterTypes) {
+                val fDef = classDefByOrNull(ft) ?: continue
+                val readM = mutableClassDefBy(fDef).methods.firstOrNull {
+                    it.name == "readParams" &&
+                        it.parameters.size == 2 &&
+                        it.parameters[0].type == "Lorg/telegram/tgnet/InputSerializedData;" &&
+                        it.parameters[1].type == "Z" &&
+                        it.returnType == "V"
+                } ?: continue
+                val insns = readM.implementation?.instructions?.toList() ?: continue
+                val retIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+                if (retIdx >= 0) {
+                    readM.addInstructions(
+                        retIdx,
+                        "invoke-static {p0}, $HOOKS_CLASS->onDialogFilterDeserialized(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+        }
+
         // 22. Chats: Disable double-tap reactions (ChatActivity delegate canPerformDoubleTap & didPressDoubleTap)
         var mediaDataCtrlType: String? = null
         var getDoubleTapMethodName: String? = null
