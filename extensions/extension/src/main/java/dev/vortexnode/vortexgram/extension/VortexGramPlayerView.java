@@ -26,6 +26,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.SystemClock;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -38,6 +39,8 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.animation.OvershootInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -48,6 +51,7 @@ import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -117,9 +121,11 @@ public final class VortexGramPlayerView extends FrameLayout {
     private final TextView titleTv;
     private final TextView artistTv;
     private final ImageView profileBtn;
+    private final ImageView bookmarkBtn;
     private final OneUi9CometSeekBar seekBar;
     private final LinearLayout timeRow;
     private final TextView curTimeTv;
+    private final TextView abStatusChip;
     private final TextView durTimeTv;
 
     // Transport & 4-slot vertical bottom dock
@@ -148,6 +154,8 @@ public final class VortexGramPlayerView extends FrameLayout {
     private int lastRepeatVisualState = -1;
     private boolean lastHighQualityTier = false;
     private final Runnable sleepTimerListener = this::updateSleepDockButton;
+    private final Runnable abStateListener = this::syncAbAndBookmarksUi;
+    private int lastBookmarkCount = -1;
     private String lastTrackKey = "";
     private int lastTrackDurSec = 0;
     private int lastCoverHash = 0;
@@ -700,6 +708,20 @@ public final class VortexGramPlayerView extends FrameLayout {
         profLp.leftMargin = dp(10);
         artistRow.addView(profileBtn, profLp);
 
+        bookmarkBtn = buildCleanIconBtn(createBookmarkIcon(0xB8FFFFFF, false), 6);
+        bookmarkBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            showTrackBookmarksSheet();
+        });
+        bookmarkBtn.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            quickAddBookmark();
+            return true;
+        });
+        LinearLayout.LayoutParams bmLp = new LinearLayout.LayoutParams(dp(32), dp(32));
+        bmLp.leftMargin = dp(4);
+        artistRow.addView(bookmarkBtn, bmLp);
+
         // ---------------------------------------------------------------------
         // 4. One UI 9 Comet SeekBar (Glowing Expanding Comet Wedge + Glass Thumb)
         // ---------------------------------------------------------------------
@@ -743,6 +765,7 @@ public final class VortexGramPlayerView extends FrameLayout {
 
         timeRow = new LinearLayout(ctx);
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         timeLp.topMargin = dp(1);
@@ -754,6 +777,30 @@ public final class VortexGramPlayerView extends FrameLayout {
         curTimeTv.setTextColor(0x99FFFFFF);
         curTimeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         timeRow.addView(curTimeTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        abStatusChip = new TextView(ctx);
+        abStatusChip.setTextColor(0xFFFFFFFF);
+        abStatusChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        abStatusChip.setTypeface(Typeface.DEFAULT_BOLD);
+        abStatusChip.setSingleLine(true);
+        abStatusChip.setGravity(Gravity.CENTER);
+        abStatusChip.setPadding(dp(9), dp(2), dp(9), dp(2));
+        abStatusChip.setVisibility(View.GONE);
+        abStatusChip.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            showAbRepeatSheet();
+        });
+        abStatusChip.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            VortexGramAudioPlayer.clearAbRepeat(ctx, "chip_long_press", true);
+            syncAbAndBookmarksUi();
+            return true;
+        });
+        LinearLayout.LayoutParams abChipLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        abChipLp.leftMargin = dp(6);
+        abChipLp.rightMargin = dp(6);
+        timeRow.addView(abStatusChip, abChipLp);
 
         durTimeTv = new TextView(ctx);
         durTimeTv.setText("0:00");
@@ -779,6 +826,12 @@ public final class VortexGramPlayerView extends FrameLayout {
             VortexGramLogManager.i(ctx, "[VortexPlayer] transport=repeat_shuffle");
             triggerNativeButton(0);
             VortexGramAudioPlayer.mainHandler.postDelayed(this::syncRepeatButtonVisual, 110L);
+        });
+        repeatBtn.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            VortexGramAudioPlayer.cycleAbRepeat(ctx);
+            syncAbAndBookmarksUi();
+            return true;
         });
         transportRow.addView(repeatBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
@@ -929,6 +982,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         updateEqDockVisual();
         syncRepeatButtonVisual();
         VortexGramAudioPlayer.setVortexTimerListener(sleepTimerListener);
+        VortexGramAudioPlayer.setVortexAbListener(abStateListener);
 
         refreshLiveState();
         VortexGramAudioPlayer.mainHandler.post(uiTicker);
@@ -941,6 +995,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         seekBar.setPlaying(false);
         liveAmbientBg.setPlaying(false);
         VortexGramAudioPlayer.setVortexTimerListener(null);
+        VortexGramAudioPlayer.setVortexAbListener(null);
         restoreSystemBars();
         VortexGramLogManager.i(ctx, "[VortexPlayer] detached");
         super.onDetachedFromWindow();
@@ -1228,6 +1283,8 @@ public final class VortexGramPlayerView extends FrameLayout {
             durTimeTv.setText(formatTrackTime(meta.durationSec * 1000L));
             updateHeaderInfo(msgObj, meta);
             syncProfileButtonTint();
+            lastBookmarkCount = -1;
+            syncAbAndBookmarksUi();
 
             if (lyricsMode) {
                 ensureInlineLyricsLoaded();
@@ -1258,6 +1315,8 @@ public final class VortexGramPlayerView extends FrameLayout {
                 updateSleepDockButton();
                 updateEqDockVisual();
                 syncProfileButtonTint();
+                lastBookmarkCount = -1;
+                syncAbAndBookmarksUi();
                 lastRepeatVisualState = -1;
                 syncRepeatButtonVisual();
 
@@ -1945,6 +2004,710 @@ public final class VortexGramPlayerView extends FrameLayout {
         dlg.show();
     }
 
+
+    private void syncAbAndBookmarksUi() {
+        String key = lastTrackKey;
+        int durSec = lastTrackDurSec;
+
+        // 1. A-B repeat status chip & seekbar overlay
+        int abState = VortexGramAudioPlayer.getAbStateForTrack(key);
+        if (abState > 0) {
+            abStatusChip.setText(VortexGramAudioPlayer.formatAbShortLabel(key));
+            abStatusChip.setTextColor(abState == 2 ? currentAccentColor : 0xF2FFFFFF);
+            abStatusChip.setBackground(VortexGramAudioPlayer.createRippleDrawable(
+                ctx,
+                VortexGramAudioPlayer.withAlpha(currentAccentColor, abState == 2 ? 48 : 30),
+                0x3CFFFFFF,
+                10
+            ));
+            abStatusChip.setVisibility(View.VISIBLE);
+        } else {
+            abStatusChip.setVisibility(View.GONE);
+        }
+        seekBar.setAbRange(
+            VortexGramAudioPlayer.getAbStartFraction(key, durSec),
+            VortexGramAudioPlayer.getAbEndFraction(key, durSec)
+        );
+
+        // 2. Track timestamp bookmarks icon & seekbar ticks
+        float[] bmFracs = VortexGramAudioPlayer.getTrackBookmarkFractions(ctx, key, durSec);
+        int bmCount = bmFracs != null ? bmFracs.length : 0;
+        seekBar.setBookmarkFractions(bmFracs);
+        if (bmCount != lastBookmarkCount) {
+            lastBookmarkCount = bmCount;
+            bookmarkBtn.setImageDrawable(createBookmarkIcon(
+                bmCount > 0 ? currentAccentColor : 0xB8FFFFFF,
+                bmCount > 0
+            ));
+        }
+    }
+
+    private void quickAddBookmark() {
+        Object mc = VortexGramAudioPlayer.getMediaController();
+        Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null) return;
+        VortexGramAudioPlayer.TrackMeta meta = VortexGramAudioPlayer.extractTrackMeta(msgObj);
+        if (meta.trackKey.isEmpty()) return;
+        long posMs = Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(mc, msgObj));
+        VortexGramAudioPlayer.AudioBookmark bm = VortexGramAudioPlayer.addTrackBookmark(ctx, meta, posMs, "");
+        if (bm != null) {
+            lastBookmarkCount = -1;
+            syncAbAndBookmarksUi();
+            Toast.makeText(ctx,
+                String.format(VortexGramLocales.t(ctx, "audio_bookmarks_added_toast"), formatTrackTime(bm.timeMs)),
+                Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showAbRepeatSheet() {
+        final VortexGramAudioPlayer.SheetPalette pal = currentDarkPalette();
+        LinearLayout root = VortexGramAudioPlayer.createSheetRoot(ctx, pal, 20, 20);
+
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.bottomMargin = dp(12);
+        root.addView(hdr, hdrLp);
+
+        TextView titleTvSheet = new TextView(ctx);
+        titleTvSheet.setText(VortexGramLocales.t(ctx, "audio_ab_repeat"));
+        titleTvSheet.setTextColor(pal.text);
+        titleTvSheet.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+        titleTvSheet.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.addView(titleTvSheet, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView livePosTv = new TextView(ctx);
+        livePosTv.setTextColor(pal.accent);
+        livePosTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        livePosTv.setTypeface(Typeface.DEFAULT_BOLD);
+        livePosTv.setPadding(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable liveBg = new GradientDrawable();
+        liveBg.setColor(VortexGramAudioPlayer.withAlpha(pal.accent, 34));
+        liveBg.setCornerRadius(dp(10));
+        livePosTv.setBackground(liveBg);
+        hdr.addView(livePosTv);
+
+        final TextView aValTv = new TextView(ctx);
+        final TextView bValTv = new TextView(ctx);
+        final TextView jumpABtn = new TextView(ctx);
+        final TextView clearAbBtn = new TextView(ctx);
+
+        final Runnable[] refreshSheetRef = new Runnable[1];
+        Runnable refreshSheet = () -> {
+            Object mc = VortexGramAudioPlayer.getMediaController();
+            Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+            long posMs = (mc != null && msgObj != null)
+                ? Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(mc, msgObj)) : 0L;
+            livePosTv.setText(formatTrackTime(posMs));
+
+            int st = VortexGramAudioPlayer.getAbStateForTrack(lastTrackKey);
+            if (st >= 1) {
+                aValTv.setText(formatTrackTime(VortexGramAudioPlayer.getAbStartMs()));
+                aValTv.setTextColor(pal.accent);
+            } else {
+                aValTv.setText("--:--");
+                aValTv.setTextColor(pal.sub);
+            }
+            if (st >= 2) {
+                bValTv.setText(formatTrackTime(VortexGramAudioPlayer.getAbEndMs()));
+                bValTv.setTextColor(pal.accent);
+            } else {
+                bValTv.setText("--:--");
+                bValTv.setTextColor(pal.sub);
+            }
+            jumpABtn.setEnabled(st >= 1);
+            jumpABtn.setAlpha(st >= 1 ? 1f : 0.42f);
+            clearAbBtn.setEnabled(st >= 1);
+            clearAbBtn.setAlpha(st >= 1 ? 1f : 0.42f);
+            syncAbAndBookmarksUi();
+        };
+        refreshSheetRef[0] = refreshSheet;
+
+        root.addView(buildAbPointRow(pal, VortexGramLocales.t(ctx, "audio_ab_point_a"), aValTv, true, refreshSheet));
+        root.addView(buildAbPointRow(pal, VortexGramLocales.t(ctx, "audio_ab_point_b"), bValTv, false, refreshSheet));
+
+        LinearLayout actionsRow = new LinearLayout(ctx);
+        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actLp.topMargin = dp(10);
+        root.addView(actionsRow, actLp);
+
+        jumpABtn.setText(VortexGramLocales.t(ctx, "audio_ab_jump_a"));
+        jumpABtn.setTextColor(pal.text);
+        jumpABtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        jumpABtn.setTypeface(Typeface.DEFAULT_BOLD);
+        jumpABtn.setGravity(Gravity.CENTER);
+        jumpABtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        jumpABtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(ctx, pal.surface, pal.ripple, 14));
+        jumpABtn.setOnClickListener(v -> {
+            if (VortexGramAudioPlayer.getAbStateForTrack(lastTrackKey) >= 1) {
+                v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                VortexGramAudioPlayer.seekToTimestampMs(ctx, VortexGramAudioPlayer.getAbStartMs(), lastTrackDurSec);
+            }
+        });
+        LinearLayout.LayoutParams jLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        jLp.rightMargin = dp(8);
+        actionsRow.addView(jumpABtn, jLp);
+
+        clearAbBtn.setText(VortexGramLocales.t(ctx, "audio_ab_clear"));
+        clearAbBtn.setTextColor(0xFFFF8A80);
+        clearAbBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        clearAbBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        clearAbBtn.setGravity(Gravity.CENTER);
+        clearAbBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        clearAbBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(ctx, 0x26FF5252, pal.ripple, 14));
+        clearAbBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            VortexGramAudioPlayer.clearAbRepeat(ctx, "sheet_clear", true);
+            refreshSheet.run();
+        });
+        actionsRow.addView(clearAbBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView hintTv = new TextView(ctx);
+        hintTv.setText(VortexGramLocales.t(ctx, "audio_ab_hint"));
+        hintTv.setTextColor(pal.sub);
+        hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        hintTv.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.topMargin = dp(12);
+        root.addView(hintTv, hLp);
+
+        final Dialog dlg = VortexGramAudioPlayer.createBottomSheetDialog(ctx, root, false, true);
+        final Runnable ticker = new Runnable() {
+            @Override
+            public void run() {
+                if (!dlg.isShowing()) return;
+                refreshSheetRef[0].run();
+                VortexGramAudioPlayer.mainHandler.postDelayed(this, 250L);
+            }
+        };
+        dlg.setOnDismissListener(d -> VortexGramAudioPlayer.mainHandler.removeCallbacks(ticker));
+        refreshSheet.run();
+        dlg.show();
+        VortexGramAudioPlayer.mainHandler.postDelayed(ticker, 250L);
+    }
+
+    private LinearLayout buildAbPointRow(
+        final VortexGramAudioPlayer.SheetPalette pal,
+        String label,
+        TextView valTv,
+        final boolean isPointA,
+        final Runnable onChanged
+    ) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(14), dp(10), dp(10), dp(10));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(pal.surface);
+        bg.setCornerRadius(dp(14));
+        card.setBackground(bg);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.bottomMargin = dp(8);
+        card.setLayoutParams(cLp);
+
+        LinearLayout left = new LinearLayout(ctx);
+        left.setOrientation(LinearLayout.VERTICAL);
+        card.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView lblTv = new TextView(ctx);
+        lblTv.setText(label);
+        lblTv.setTextColor(pal.sub);
+        lblTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        left.addView(lblTv);
+
+        valTv.setText("--:--");
+        valTv.setTextColor(pal.text);
+        valTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        valTv.setTypeface(Typeface.DEFAULT_BOLD);
+        left.addView(valTv);
+
+        TextView minusBtn = buildAbStepBtn(pal, "-1s", () -> {
+            int st = VortexGramAudioPlayer.getAbStateForTrack(lastTrackKey);
+            long base = (isPointA && st >= 1) ? VortexGramAudioPlayer.getAbStartMs()
+                : (!isPointA && st >= 2) ? VortexGramAudioPlayer.getAbEndMs() : -1L;
+            if (base < 0L) {
+                Object mc = VortexGramAudioPlayer.getMediaController();
+                Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+                base = (mc != null && msgObj != null) ? Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(mc, msgObj)) : 0L;
+            }
+            if (isPointA) {
+                VortexGramAudioPlayer.setAbPointA(ctx, Math.max(0L, base - 1000L));
+            } else {
+                VortexGramAudioPlayer.setAbPointB(ctx, Math.max(0L, base - 1000L));
+            }
+            onChanged.run();
+        });
+        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(dp(42), dp(34));
+        mLp.rightMargin = dp(6);
+        card.addView(minusBtn, mLp);
+
+        TextView nowBtn = new TextView(ctx);
+        nowBtn.setText(VortexGramLocales.t(ctx, "audio_ab_set_now"));
+        nowBtn.setTextColor(0xFFFFFFFF);
+        nowBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        nowBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        nowBtn.setGravity(Gravity.CENTER);
+        nowBtn.setPadding(dp(12), 0, dp(12), 0);
+        nowBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(
+            ctx, VortexGramAudioPlayer.withAlpha(pal.accent, 60), pal.ripple, 10));
+        nowBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            Object mc = VortexGramAudioPlayer.getMediaController();
+            Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+            if (mc == null || msgObj == null) return;
+            long posMs = Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(mc, msgObj));
+            if (isPointA) {
+                VortexGramAudioPlayer.setAbPointA(ctx, posMs);
+            } else {
+                VortexGramAudioPlayer.setAbPointB(ctx, posMs);
+            }
+            onChanged.run();
+        });
+        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34));
+        nLp.rightMargin = dp(6);
+        card.addView(nowBtn, nLp);
+
+        TextView plusBtn = buildAbStepBtn(pal, "+1s", () -> {
+            int st = VortexGramAudioPlayer.getAbStateForTrack(lastTrackKey);
+            long base = (isPointA && st >= 1) ? VortexGramAudioPlayer.getAbStartMs()
+                : (!isPointA && st >= 2) ? VortexGramAudioPlayer.getAbEndMs() : -1L;
+            if (base < 0L) {
+                Object mc = VortexGramAudioPlayer.getMediaController();
+                Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+                base = (mc != null && msgObj != null) ? Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(mc, msgObj)) : 0L;
+            }
+            if (isPointA) {
+                VortexGramAudioPlayer.setAbPointA(ctx, base + 1000L);
+            } else {
+                VortexGramAudioPlayer.setAbPointB(ctx, base + 1000L);
+            }
+            onChanged.run();
+        });
+        card.addView(plusBtn, new LinearLayout.LayoutParams(dp(42), dp(34)));
+
+        return card;
+    }
+
+    private TextView buildAbStepBtn(VortexGramAudioPlayer.SheetPalette pal, String text, Runnable onClick) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(pal.text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackground(VortexGramAudioPlayer.createRippleDrawable(ctx, 0x22FFFFFF, pal.ripple, 10));
+        tv.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            onClick.run();
+        });
+        return tv;
+    }
+
+    private void showTrackBookmarksSheet() {
+        final VortexGramAudioPlayer.SheetPalette pal = currentDarkPalette();
+        LinearLayout root = VortexGramAudioPlayer.createSheetRoot(ctx, pal, 18, 18);
+
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.bottomMargin = dp(10);
+        root.addView(hdr, hdrLp);
+
+        LinearLayout hdrLeft = new LinearLayout(ctx);
+        hdrLeft.setOrientation(LinearLayout.VERTICAL);
+        hdr.addView(hdrLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView sheetTitle = new TextView(ctx);
+        sheetTitle.setText(VortexGramLocales.t(ctx, "audio_bookmarks_title"));
+        sheetTitle.setTextColor(pal.text);
+        sheetTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+        sheetTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        hdrLeft.addView(sheetTitle);
+
+        TextView sheetSub = new TextView(ctx);
+        sheetSub.setText(titleTv.getText());
+        sheetSub.setTextColor(pal.sub);
+        sheetSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        sheetSub.setSingleLine(true);
+        sheetSub.setEllipsize(TextUtils.TruncateAt.END);
+        hdrLeft.addView(sheetSub);
+
+        final TextView addNowBtn = new TextView(ctx);
+        addNowBtn.setTextColor(0xFFFFFFFF);
+        addNowBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        addNowBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        addNowBtn.setGravity(Gravity.CENTER);
+        addNowBtn.setSingleLine(true);
+        addNowBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        addNowBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(
+            ctx, VortexGramAudioPlayer.withAlpha(pal.accent, 64), pal.ripple, 14));
+
+        TextView addNoteBtn = new TextView(ctx);
+        addNoteBtn.setText(VortexGramLocales.t(ctx, "audio_bookmarks_add_note"));
+        addNoteBtn.setTextColor(pal.text);
+        addNoteBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        addNoteBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        addNoteBtn.setGravity(Gravity.CENTER);
+        addNoteBtn.setSingleLine(true);
+        addNoteBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        addNoteBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(ctx, pal.surface, pal.ripple, 14));
+
+        LinearLayout addRow = new LinearLayout(ctx);
+        addRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arLp.bottomMargin = dp(12);
+        root.addView(addRow, arLp);
+
+        LinearLayout.LayoutParams anLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
+        anLp.rightMargin = dp(8);
+        addRow.addView(addNowBtn, anLp);
+        addRow.addView(addNoteBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(false);
+        final LinearLayout listBox = new LinearLayout(ctx);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listBox, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        int maxH = Math.min(dp(340), (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.45f));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
+
+        final TextView clearAllBtn = new TextView(ctx);
+        clearAllBtn.setText(VortexGramLocales.t(ctx, "audio_bookmarks_clear_all"));
+        clearAllBtn.setTextColor(0xFFFF8A80);
+        clearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        clearAllBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        clearAllBtn.setGravity(Gravity.CENTER);
+        clearAllBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        clearAllBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(ctx, 0x22FF5252, pal.ripple, 12));
+        LinearLayout.LayoutParams clrLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clrLp.topMargin = dp(10);
+        clearAllBtn.setVisibility(View.GONE);
+        root.addView(clearAllBtn, clrLp);
+
+        final Dialog dlg = VortexGramAudioPlayer.createBottomSheetDialog(ctx, root, false, true);
+
+        final Runnable[] renderListRef = new Runnable[1];
+        Runnable renderList = () -> {
+            listBox.removeAllViews();
+            List<VortexGramAudioPlayer.AudioBookmark> items =
+                VortexGramAudioPlayer.getTrackBookmarks(ctx, lastTrackKey);
+            if (items.isEmpty()) {
+                TextView emptyTv = new TextView(ctx);
+                emptyTv.setText(VortexGramLocales.t(ctx, "audio_bookmarks_empty"));
+                emptyTv.setTextColor(pal.text);
+                emptyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+                emptyTv.setGravity(Gravity.CENTER);
+                emptyTv.setPadding(dp(12), dp(26), dp(12), dp(6));
+                listBox.addView(emptyTv);
+
+                TextView hintTv = new TextView(ctx);
+                hintTv.setText(VortexGramLocales.t(ctx, "audio_bookmarks_hint"));
+                hintTv.setTextColor(pal.sub);
+                hintTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                hintTv.setGravity(Gravity.CENTER);
+                hintTv.setPadding(dp(16), 0, dp(16), dp(18));
+                listBox.addView(hintTv);
+                clearAllBtn.setVisibility(View.GONE);
+            } else {
+                for (int i = 0; i < items.size(); i++) {
+                    final VortexGramAudioPlayer.AudioBookmark bm = items.get(i);
+                    final int idx = i + 1;
+                    LinearLayout row = new LinearLayout(ctx);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(12), dp(10), dp(8), dp(10));
+                    row.setBackground(VortexGramAudioPlayer.createRippleDrawable(ctx, pal.surface, pal.ripple, 14));
+                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rLp.bottomMargin = dp(8);
+
+                    TextView tsBadge = new TextView(ctx);
+                    tsBadge.setText(formatTrackTime(bm.timeMs));
+                    tsBadge.setTextColor(pal.accent);
+                    tsBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+                    tsBadge.setTypeface(Typeface.DEFAULT_BOLD);
+                    tsBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
+                    GradientDrawable tsBg = new GradientDrawable();
+                    tsBg.setColor(VortexGramAudioPlayer.withAlpha(pal.accent, 34));
+                    tsBg.setCornerRadius(dp(9));
+                    tsBadge.setBackground(tsBg);
+                    LinearLayout.LayoutParams tsLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    tsLp.rightMargin = dp(10);
+                    row.addView(tsBadge, tsLp);
+
+                    TextView noteTv = new TextView(ctx);
+                    String label = !bm.note.isEmpty()
+                        ? bm.note
+                        : String.format(VortexGramLocales.t(ctx, "audio_bookmarks_default_label"), idx);
+                    noteTv.setText(label);
+                    noteTv.setTextColor(bm.note.isEmpty() ? pal.sub : pal.text);
+                    noteTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+                    noteTv.setSingleLine(true);
+                    noteTv.setEllipsize(TextUtils.TruncateAt.END);
+                    row.addView(noteTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    ImageView editBtn = buildCleanIconBtn(createEditNoteIcon(pal.sub), 7);
+                    editBtn.setOnClickListener(v -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        showBookmarkNoteDialog(bm.timeMs, bm.id, bm.note, () -> {
+                            lastBookmarkCount = -1;
+                            syncAbAndBookmarksUi();
+                            renderListRef[0].run();
+                        });
+                    });
+                    row.addView(editBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+                    ImageView delBtn = buildCleanIconBtn(createDeleteTrashIcon(0xCCFF8A80), 7);
+                    delBtn.setOnClickListener(v -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        if (VortexGramAudioPlayer.deleteTrackBookmark(ctx, lastTrackKey, bm.id)) {
+                            lastBookmarkCount = -1;
+                            syncAbAndBookmarksUi();
+                            renderListRef[0].run();
+                            Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_bookmarks_deleted_toast"), Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    row.addView(delBtn, new LinearLayout.LayoutParams(dp(34), dp(34)));
+
+                    row.setOnClickListener(v -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        VortexGramAudioPlayer.seekToTimestampMs(ctx, bm.timeMs, lastTrackDurSec);
+                        VortexGramLogManager.i(ctx, "[VortexPlayer] bookmark_jump ms=" + bm.timeMs);
+                        dlg.dismiss();
+                    });
+                    listBox.addView(row, rLp);
+                }
+                clearAllBtn.setVisibility(items.size() >= 2 ? View.VISIBLE : View.GONE);
+            }
+        };
+        renderListRef[0] = renderList;
+
+        addNowBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            quickAddBookmark();
+            renderList.run();
+        });
+
+        addNoteBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            Object mc = VortexGramAudioPlayer.getMediaController();
+            Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+            long posMs = (mc != null && msgObj != null)
+                ? Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(mc, msgObj)) : 0L;
+            showBookmarkNoteDialog(posMs, -1L, "", () -> {
+                lastBookmarkCount = -1;
+                syncAbAndBookmarksUi();
+                renderList.run();
+            });
+        });
+
+        clearAllBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            if (VortexGramAudioPlayer.clearTrackBookmarks(ctx, lastTrackKey) > 0) {
+                lastBookmarkCount = -1;
+                syncAbAndBookmarksUi();
+                renderList.run();
+                Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_bookmarks_cleared_toast"), Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        final Runnable updateAddLabel = new Runnable() {
+            @Override
+            public void run() {
+                if (!dlg.isShowing()) return;
+                Object mc = VortexGramAudioPlayer.getMediaController();
+                Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+                long posMs = (mc != null && msgObj != null)
+                    ? Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(mc, msgObj)) : 0L;
+                addNowBtn.setText(String.format(
+                    VortexGramLocales.t(ctx, "audio_bookmarks_add_now"), formatTrackTime(posMs)));
+                VortexGramAudioPlayer.mainHandler.postDelayed(this, 400L);
+            }
+        };
+        dlg.setOnDismissListener(d -> VortexGramAudioPlayer.mainHandler.removeCallbacks(updateAddLabel));
+
+        Object initMc = VortexGramAudioPlayer.getMediaController();
+        Object initMsg = VortexGramAudioPlayer.getPlayingMessageObject(initMc);
+        long initPos = (initMc != null && initMsg != null)
+            ? Math.max(0L, VortexGramAudioPlayer.getCurrentPositionMs(initMc, initMsg)) : 0L;
+        addNowBtn.setText(String.format(
+            VortexGramLocales.t(ctx, "audio_bookmarks_add_now"), formatTrackTime(initPos)));
+        renderList.run();
+        dlg.show();
+        VortexGramAudioPlayer.mainHandler.postDelayed(updateAddLabel, 400L);
+    }
+
+    private void showBookmarkNoteDialog(final long timeMs, final long editBookmarkId, String initialNote, final Runnable onDone) {
+        final VortexGramAudioPlayer.SheetPalette pal = currentDarkPalette();
+        LinearLayout root = VortexGramAudioPlayer.createSheetRoot(ctx, pal, 20, 20);
+
+        TextView title = new TextView(ctx);
+        title.setText(VortexGramLocales.t(ctx, "audio_bookmarks_title") + " · " + formatTrackTime(timeMs));
+        title.setTextColor(pal.text);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.bottomMargin = dp(12);
+        root.addView(title, tLp);
+
+        final EditText input = new EditText(ctx);
+        input.setHint(VortexGramLocales.t(ctx, "audio_bookmarks_note_hint"));
+        input.setHintTextColor(pal.sub);
+        input.setTextColor(pal.text);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        GradientDrawable inBg = new GradientDrawable();
+        inBg.setColor(pal.surface);
+        inBg.setCornerRadius(dp(12));
+        input.setBackground(inBg);
+        if (initialNote != null && !initialNote.isEmpty()) {
+            input.setText(initialNote);
+            input.setSelection(initialNote.length());
+        }
+        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inLp.bottomMargin = dp(12);
+        root.addView(input, inLp);
+
+        final Dialog dlg = VortexGramAudioPlayer.createBottomSheetDialog(ctx, root, true, true);
+
+        // Quick A/B integration directly from an existing bookmark timestamp
+        LinearLayout abRow = new LinearLayout(ctx);
+        abRow.setVisibility(editBookmarkId >= 0L ? View.VISIBLE : View.GONE);
+        abRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        abLp.bottomMargin = dp(12);
+        root.addView(abRow, abLp);
+
+        TextView setABtn = new TextView(ctx);
+        setABtn.setText(VortexGramLocales.t(ctx, "audio_bookmarks_set_a"));
+        setABtn.setTextColor(pal.accent);
+        setABtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        setABtn.setTypeface(Typeface.DEFAULT_BOLD);
+        setABtn.setGravity(Gravity.CENTER);
+        setABtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        setABtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(
+            ctx, VortexGramAudioPlayer.withAlpha(pal.accent, 30), pal.ripple, 10));
+        setABtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            if (VortexGramAudioPlayer.setAbPointA(ctx, timeMs)) {
+                Toast.makeText(ctx,
+                    String.format(VortexGramLocales.t(ctx, "audio_ab_set_a_toast"), formatTrackTime(timeMs)),
+                    Toast.LENGTH_SHORT).show();
+                syncAbAndBookmarksUi();
+                dlg.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams saLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        saLp.rightMargin = dp(8);
+        abRow.addView(setABtn, saLp);
+
+        TextView setBBtn = new TextView(ctx);
+        setBBtn.setText(VortexGramLocales.t(ctx, "audio_bookmarks_set_b"));
+        setBBtn.setTextColor(pal.accent);
+        setBBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        setBBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        setBBtn.setGravity(Gravity.CENTER);
+        setBBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        setBBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(
+            ctx, VortexGramAudioPlayer.withAlpha(pal.accent, 30), pal.ripple, 10));
+        setBBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            if (VortexGramAudioPlayer.setAbPointB(ctx, timeMs)) {
+                Toast.makeText(ctx,
+                    String.format(VortexGramLocales.t(ctx, "audio_ab_active_toast"),
+                        formatTrackTime(VortexGramAudioPlayer.getAbStartMs()),
+                        formatTrackTime(VortexGramAudioPlayer.getAbEndMs())),
+                    Toast.LENGTH_SHORT).show();
+                syncAbAndBookmarksUi();
+                dlg.dismiss();
+            }
+        });
+        abRow.addView(setBBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout btnRow = new LinearLayout(ctx);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(btnRow, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView cancelBtn = new TextView(ctx);
+        cancelBtn.setText(VortexGramLocales.t(ctx, "audio_bookmarks_cancel"));
+        cancelBtn.setTextColor(pal.sub);
+        cancelBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        cancelBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        cancelBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(ctx, pal.surface, pal.ripple, 12));
+        cancelBtn.setOnClickListener(v -> dlg.dismiss());
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.rightMargin = dp(8);
+        btnRow.addView(cancelBtn, cLp);
+
+        Runnable commitAction = () -> {
+            String txt = input.getText() != null ? input.getText().toString().trim() : "";
+            if (editBookmarkId >= 0L) {
+                VortexGramAudioPlayer.updateTrackBookmarkNote(ctx, lastTrackKey, editBookmarkId, txt);
+            } else {
+                Object mc = VortexGramAudioPlayer.getMediaController();
+                Object msgObj = VortexGramAudioPlayer.getPlayingMessageObject(mc);
+                if (msgObj != null) {
+                    VortexGramAudioPlayer.TrackMeta meta = VortexGramAudioPlayer.extractTrackMeta(msgObj);
+                    VortexGramAudioPlayer.AudioBookmark bm = VortexGramAudioPlayer.addTrackBookmark(ctx, meta, timeMs, txt);
+                    if (bm != null) {
+                        Toast.makeText(ctx,
+                            String.format(VortexGramLocales.t(ctx, "audio_bookmarks_added_toast"), formatTrackTime(bm.timeMs)),
+                            Toast.LENGTH_SHORT).show();
+                    }
+                }
+            }
+            if (onDone != null) onDone.run();
+            dlg.dismiss();
+        };
+
+        TextView saveBtn = new TextView(ctx);
+        saveBtn.setText(VortexGramLocales.t(ctx, "audio_bookmarks_save"));
+        saveBtn.setTextColor(0xFFFFFFFF);
+        saveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        saveBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        saveBtn.setGravity(Gravity.CENTER);
+        saveBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        saveBtn.setBackground(VortexGramAudioPlayer.createRippleDrawable(
+            ctx, VortexGramAudioPlayer.withAlpha(pal.accent, 74), pal.ripple, 12));
+        saveBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            commitAction.run();
+        });
+        btnRow.addView(saveBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                commitAction.run();
+                return true;
+            }
+            return false;
+        });
+
+        dlg.show();
+        input.requestFocus();
+    }
+
     private void showVortexMenuSheet() {
         VortexGramAudioPlayer.SheetPalette pal = currentDarkPalette();
         LinearLayout root = VortexGramAudioPlayer.createSheetRoot(ctx, pal, 18, 18);
@@ -2056,6 +2819,24 @@ public final class VortexGramPlayerView extends FrameLayout {
             VortexGramLocales.t(ctx, "audio_player_queue"),
             qCount > 0 ? String.valueOf(qCount) : "",
             () -> { dlg.dismiss(); showQueueSheet(); }
+        ));
+
+        String abTrail = VortexGramAudioPlayer.formatAbShortLabel(lastTrackKey);
+        root.addView(buildDarkMenuRow(
+            pal,
+            createAbLoopIcon(abTrail.isEmpty() ? pal.text : pal.accent),
+            VortexGramLocales.t(ctx, "audio_ab_repeat"),
+            abTrail,
+            () -> { dlg.dismiss(); showAbRepeatSheet(); }
+        ));
+
+        int bmCount = VortexGramAudioPlayer.getTrackBookmarks(ctx, lastTrackKey).size();
+        root.addView(buildDarkMenuRow(
+            pal,
+            createBookmarkIcon(bmCount > 0 ? pal.accent : pal.text, bmCount > 0),
+            VortexGramLocales.t(ctx, "audio_bookmarks_title"),
+            bmCount > 0 ? String.valueOf(bmCount) : "",
+            () -> { dlg.dismiss(); showTrackBookmarksSheet(); }
         ));
 
         root.addView(buildDarkMenuRow(
@@ -2669,6 +3450,9 @@ public final class VortexGramPlayerView extends FrameLayout {
         private final Paint thumbHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbCenterPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint abRangePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint abPinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bmTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private final Path waveBackPath = new Path();
         private final Path waveBackRimPath = new Path();
@@ -2701,6 +3485,9 @@ public final class VortexGramPlayerView extends FrameLayout {
         private float lastWaveTop = -1f;
         private float lastWaveBot = -1f;
         private int lastWaveAccent = 0;
+        private float abStartFrac = -1f;
+        private float abEndFrac = -1f;
+        private float[] bookmarkFractions = null;
 
         private final Runnable animTicker = new Runnable() {
             @Override
@@ -2771,6 +3558,11 @@ public final class VortexGramPlayerView extends FrameLayout {
             thumbRingPaint.setColor(0xFFFFFFFF);
             thumbRingPaint.setStyle(Paint.Style.STROKE);
             thumbRingPaint.setStrokeWidth(2.5f * density);
+
+            abRangePaint.setStyle(Paint.Style.FILL);
+            abPinPaint.setStyle(Paint.Style.FILL);
+            bmTickPaint.setColor(0xE8FFE082);
+            bmTickPaint.setStyle(Paint.Style.FILL);
         }
 
         void setOnSeekListener(OnSeekListener l) {
@@ -2795,6 +3587,19 @@ public final class VortexGramPlayerView extends FrameLayout {
             audioReactiveEnabled = enabled;
             loggedPermSkip = false;
             syncVisualizerState();
+        }
+
+        void setAbRange(float startFrac, float endFrac) {
+            if (Math.abs(startFrac - abStartFrac) < 0.0005f && Math.abs(endFrac - abEndFrac) < 0.0005f) return;
+            abStartFrac = startFrac;
+            abEndFrac = endFrac;
+            invalidate();
+        }
+
+        void setBookmarkFractions(float[] fracs) {
+            if (Arrays.equals(bookmarkFractions, fracs)) return;
+            bookmarkFractions = fracs;
+            invalidate();
         }
 
         void setProgress(float fraction) {
@@ -3081,6 +3886,35 @@ public final class VortexGramPlayerView extends FrameLayout {
                 playedBarPaint.setColor(vividAccent);
                 trackRect.set(leftX, cy - barHalfH, playedEnd, cy + barHalfH);
                 canvas.drawRoundRect(trackRect, barHalfH, barHalfH, playedBarPaint);
+            }
+
+            // 3.5. A-B repeat range highlight + pins & timestamp bookmark ticks below track
+            if (abStartFrac >= 0f) {
+                float ax = leftX + span * Math.max(0f, Math.min(1f, abStartFrac));
+                if (abEndFrac > abStartFrac) {
+                    float bx = leftX + span * Math.max(0f, Math.min(1f, abEndFrac));
+                    abRangePaint.setColor(VortexGramAudioPlayer.withAlpha(blendColors(accentColor, 0xFFFFE082, 0.45f), 120));
+                    trackRect.set(ax, cy - barHalfH - 1.2f * density, bx, cy + barHalfH + 1.2f * density);
+                    canvas.drawRoundRect(trackRect, barHalfH + 1.2f * density, barHalfH + 1.2f * density, abRangePaint);
+                    abPinPaint.setColor(0xFFFFFFFF);
+                    float pinHalfW = 1.3f * density;
+                    float pinHalfH = 5.6f * density;
+                    trackRect.set(bx - pinHalfW, cy - pinHalfH, bx + pinHalfW, cy + pinHalfH);
+                    canvas.drawRoundRect(trackRect, pinHalfW, pinHalfW, abPinPaint);
+                }
+                abPinPaint.setColor(0xFFFFFFFF);
+                float pinHalfW = 1.3f * density;
+                float pinHalfH = 5.6f * density;
+                trackRect.set(ax - pinHalfW, cy - pinHalfH, ax + pinHalfW, cy + pinHalfH);
+                canvas.drawRoundRect(trackRect, pinHalfW, pinHalfW, abPinPaint);
+            }
+            if (bookmarkFractions != null && bookmarkFractions.length > 0) {
+                float tickY = cy + barHalfH + 5.2f * density;
+                float tickR = 2.1f * density;
+                for (int i = 0; i < bookmarkFractions.length; i++) {
+                    float bx = leftX + span * Math.max(0f, Math.min(1f, bookmarkFractions[i]));
+                    canvas.drawCircle(bx, tickY, tickR, bmTickPaint);
+                }
             }
 
             // 4. Exact One UI 9 Thumb: vivid accent center + crisp 2.5dp pure white ring + soft accent halo
@@ -4079,6 +4913,81 @@ public final class VortexGramPlayerView extends FrameLayout {
                 canvas.drawArc(arc, 180f, 180f, false, sp);
                 canvas.drawLine(w * 0.50f, h * 0.62f, w * 0.70f, h * 0.36f, sp);
                 canvas.drawCircle(w * 0.50f, h * 0.62f, w * 0.08f, fp);
+            }
+        };
+    }
+
+
+    private Drawable createBookmarkIcon(final int color, final boolean filled) {
+        return new VectorIconDrawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                Paint p = filled ? fillPaint(color) : strokePaint(color, 1.9f);
+                float w = getBounds().width(), h = getBounds().height();
+                Path path = new Path();
+                path.moveTo(w * 0.26f, h * 0.16f);
+                path.lineTo(w * 0.74f, h * 0.16f);
+                path.lineTo(w * 0.74f, h * 0.84f);
+                path.lineTo(w * 0.50f, h * 0.68f);
+                path.lineTo(w * 0.26f, h * 0.84f);
+                path.close();
+                canvas.drawPath(path, p);
+            }
+        };
+    }
+
+    private Drawable createAbLoopIcon(final int color) {
+        return new VectorIconDrawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                Paint sp = strokePaint(color, 1.85f);
+                float w = getBounds().width(), h = getBounds().height();
+                canvas.drawLine(w * 0.20f, h * 0.32f, w * 0.78f, h * 0.32f, sp);
+                canvas.drawLine(w * 0.66f, h * 0.20f, w * 0.78f, h * 0.32f, sp);
+                canvas.drawLine(w * 0.66f, h * 0.44f, w * 0.78f, h * 0.32f, sp);
+                canvas.drawLine(w * 0.80f, h * 0.68f, w * 0.22f, h * 0.68f, sp);
+                canvas.drawLine(w * 0.34f, h * 0.56f, w * 0.22f, h * 0.68f, sp);
+                canvas.drawLine(w * 0.34f, h * 0.80f, w * 0.22f, h * 0.68f, sp);
+                canvas.drawLine(w * 0.16f, h * 0.22f, w * 0.16f, h * 0.42f, sp);
+                canvas.drawLine(w * 0.84f, h * 0.58f, w * 0.84f, h * 0.78f, sp);
+            }
+        };
+    }
+
+    private Drawable createEditNoteIcon(final int color) {
+        return new VectorIconDrawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                Paint sp = strokePaint(color, 1.8f);
+                float w = getBounds().width(), h = getBounds().height();
+                Path pen = new Path();
+                pen.moveTo(w * 0.22f, h * 0.78f);
+                pen.lineTo(w * 0.28f, h * 0.58f);
+                pen.lineTo(w * 0.68f, h * 0.18f);
+                pen.lineTo(w * 0.82f, h * 0.32f);
+                pen.lineTo(w * 0.42f, h * 0.72f);
+                pen.close();
+                canvas.drawPath(pen, sp);
+            }
+        };
+    }
+
+    private Drawable createDeleteTrashIcon(final int color) {
+        return new VectorIconDrawable() {
+            @Override
+            public void draw(Canvas canvas) {
+                Paint sp = strokePaint(color, 1.8f);
+                float w = getBounds().width(), h = getBounds().height();
+                canvas.drawLine(w * 0.20f, h * 0.28f, w * 0.80f, h * 0.28f, sp);
+                canvas.drawLine(w * 0.38f, h * 0.18f, w * 0.62f, h * 0.18f, sp);
+                Path body = new Path();
+                body.moveTo(w * 0.28f, h * 0.28f);
+                body.lineTo(w * 0.32f, h * 0.80f);
+                body.lineTo(w * 0.68f, h * 0.80f);
+                body.lineTo(w * 0.72f, h * 0.28f);
+                canvas.drawPath(body, sp);
+                canvas.drawLine(w * 0.44f, h * 0.42f, w * 0.44f, h * 0.68f, sp);
+                canvas.drawLine(w * 0.56f, h * 0.42f, w * 0.56f, h * 0.68f, sp);
             }
         };
     }

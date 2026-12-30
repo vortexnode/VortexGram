@@ -35,6 +35,7 @@ public final class VortexGramBackup {
 
     private static final String BOOKMARKS_FILE_NAME = "vortexgram_bookmarks.json";
     private static final String HIDDEN_MESSAGES_FILE_NAME = "vortexgram_hidden_messages.json";
+    private static final String AUDIO_BOOKMARKS_FILE_NAME = VortexGramAudioPlayer.AUDIO_BOOKMARKS_FILE_NAME;
     private static final int MAX_IMPORT_BYTES = 8 * 1024 * 1024;
 
     private VortexGramBackup() {}
@@ -61,13 +62,18 @@ public final class VortexGramBackup {
         final Map<String, Object> prefsMap;
         final JSONArray bookmarksArr;
         final JSONObject hiddenObj;
+        final JSONObject audioBookmarksObj;
+        final boolean hasAudioBookmarksKey;
 
         ParsedBackup(BackupSummary summary, Map<String, Object> prefsMap,
-                     JSONArray bookmarksArr, JSONObject hiddenObj) {
+                     JSONArray bookmarksArr, JSONObject hiddenObj,
+                     JSONObject audioBookmarksObj, boolean hasAudioBookmarksKey) {
             this.summary = summary;
             this.prefsMap = prefsMap;
             this.bookmarksArr = bookmarksArr;
             this.hiddenObj = hiddenObj;
+            this.audioBookmarksObj = audioBookmarksObj;
+            this.hasAudioBookmarksKey = hasAudioBookmarksKey;
         }
     }
 
@@ -132,6 +138,7 @@ public final class VortexGramBackup {
 
         JSONObject hiddenObj = readHiddenJson(app);
         int hiddenCount = countHiddenMessages(hiddenObj);
+        JSONObject audioBookmarksObj = readAudioBookmarksJson(app);
 
         JSONObject root = new JSONObject();
         root.put("format", FORMAT_ID);
@@ -141,6 +148,7 @@ public final class VortexGramBackup {
         root.put("settings", settingsObj);
         root.put("bookmarks", bookmarksArr);
         root.put("hidden_messages", hiddenObj);
+        root.put("audio_bookmarks", audioBookmarksObj);
 
         byte[] outBytes = root.toString(2).getBytes(StandardCharsets.UTF_8);
         OutputStream os = null;
@@ -233,6 +241,9 @@ public final class VortexGramBackup {
 
         JSONObject hiddenObj = root.optJSONObject("hidden_messages");
         if (hiddenObj == null) hiddenObj = new JSONObject();
+        boolean hasAudioBm = root.has("audio_bookmarks");
+        JSONObject audioBookmarksObj = root.optJSONObject("audio_bookmarks");
+        if (audioBookmarksObj == null) audioBookmarksObj = new JSONObject();
 
         BackupSummary summary = new BackupSummary(
             prefsMap.size(),
@@ -241,7 +252,7 @@ public final class VortexGramBackup {
             appVersion,
             exportedAt
         );
-        return new ParsedBackup(summary, prefsMap, bookmarksArr, hiddenObj);
+        return new ParsedBackup(summary, prefsMap, bookmarksArr, hiddenObj, audioBookmarksObj, hasAudioBm);
     }
 
     public static BackupSummary applyBackup(Context ctx, ParsedBackup backup) throws Exception {
@@ -263,6 +274,16 @@ public final class VortexGramBackup {
         }
         VortexGramMessageMenu.invalidateHiddenCache();
 
+        if (backup.hasAudioBookmarksKey) {
+            File audioBmFile = new File(app.getFilesDir(), AUDIO_BOOKMARKS_FILE_NAME);
+            if (backup.audioBookmarksObj != null && backup.audioBookmarksObj.length() > 0) {
+                writeUtf8File(audioBmFile, backup.audioBookmarksObj.toString());
+            } else if (audioBmFile.exists()) {
+                audioBmFile.delete();
+            }
+            VortexGramAudioPlayer.invalidateAudioBookmarksCache();
+        }
+
         VortexGramLogManager.i(app, "Backup restored: settings=" + backup.summary.settingsCount
             + ", bookmarks=" + backup.summary.bookmarksCount
             + ", hidden=" + backup.summary.hiddenCount
@@ -277,6 +298,16 @@ public final class VortexGramBackup {
             return new JSONArray(readUtf8File(f));
         } catch (Throwable ignored) {
             return new JSONArray();
+        }
+    }
+
+    private static JSONObject readAudioBookmarksJson(Context app) {
+        File f = new File(app.getFilesDir(), AUDIO_BOOKMARKS_FILE_NAME);
+        if (!f.exists() || f.length() <= 0) return new JSONObject();
+        try {
+            return new JSONObject(readUtf8File(f));
+        } catch (Throwable ignored) {
+            return new JSONObject();
         }
     }
 

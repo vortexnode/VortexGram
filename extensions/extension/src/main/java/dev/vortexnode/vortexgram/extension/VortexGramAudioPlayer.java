@@ -72,6 +72,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -754,6 +755,9 @@ public final class VortexGramAudioPlayer {
 
         Object targetObj = playlist.get(targetIdx);
         boolean ok = playQueueItem(ctx, targetObj);
+        if (ok && abStartMs >= 0L) {
+            clearAbRepeat(ctx, "skip_track", false);
+        }
         if (ctx != null) {
             VortexGramLogManager.i(ctx, "[VortexPlayer] skip_track dir=" + (next ? "next" : "prev")
                 + " from=" + curIdx + " to=" + targetIdx + " size=" + size
@@ -3351,5 +3355,558 @@ public final class VortexGramAudioPlayer {
             @Override public void setColorFilter(ColorFilter colorFilter) {}
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
+    }
+
+    // -------------------------------------------------------------------------
+    // Pass B (Stage 4.1): A-B Repeat Engine & Track Timestamp Bookmarks
+    // -------------------------------------------------------------------------
+
+    static final String AUDIO_BOOKMARKS_FILE_NAME = "vortexgram_audio_bookmarks.json";
+    private static final int MAX_BOOKMARKS_PER_TRACK = 50;
+    private static final int MAX_BOOKMARKED_TRACKS = 300;
+    private static final long AB_MIN_SPAN_MS = 1000L;
+    private static final long AB_LOOP_TICK_MS = 180L;
+    private static final long AB_LOOP_PAUSED_TICK_MS = 350L;
+    private static final long AB_LOOP_DEBOUNCE_MS = 550L;
+
+    private static volatile String abTrackKey = "";
+    private static volatile long abStartMs = -1L;
+    private static volatile long abEndMs = -1L;
+    private static volatile int abDurationSec = 0;
+    private static volatile long abLastLoopJumpAtMs = 0L;
+    private static volatile long abLastLoopLogAtMs = 0L;
+    private static volatile int abLoopCount = 0;
+    private static Runnable abLoopTicker = null;
+    private static WeakReference<Runnable> vortexAbListenerRef = null;
+
+    private static final Object AUDIO_BM_LOCK = new Object();
+    private static JSONObject audioBookmarksCache = null;
+
+    static final class AudioBookmark {
+        final long id;
+        final long timeMs;
+        final String note;
+
+        AudioBookmark(long id, long timeMs, String note) {
+            this.id = id;
+            this.timeMs = timeMs;
+            this.note = note != null ? note : "";
+        }
+    }
+
+    static void setVortexAbListener(Runnable listener) {
+        vortexAbListenerRef = listener != null ? new WeakReference<>(listener) : null;
+    }
+
+    private static void notifyVortexAbListener() {
+        WeakReference<Runnable> ref = vortexAbListenerRef;
+        Runnable r = ref != null ? ref.get() : null;
+        if (r != null) {
+            mainHandler.post(r);
+        }
+    }
+
+    static String formatShortTimeMs(long ms) {
+        long sec = Math.max(0L, ms / 1000L);
+        long h = sec / 3600L;
+        long m = (sec % 3600L) / 60L;
+        long s = sec % 60L;
+        if (h > 0L) {
+            return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
+        }
+        return String.format(Locale.US, "%d:%02d", m, s);
+    }
+
+    static int getAbStateForTrack(String trackKey) {
+        if (trackKey == null || trackKey.isEmpty()) return 0;
+        if (!trackKey.equals(abTrackKey) || abStartMs < 0L) return 0;
+        return abEndMs > abStartMs ? 2 : 1;
+    }
+
+    static long getAbStartMs() {
+        return abStartMs;
+    }
+
+    static long getAbEndMs() {
+        return abEndMs;
+    }
+
+    static float getAbStartFraction(String trackKey, int durSec) {
+        if (durSec <= 0 || getAbStateForTrack(trackKey) == 0) return -1f;
+        return Math.max(0f, Math.min(1f, abStartMs / (durSec * 1000f)));
+    }
+
+    static float getAbEndFraction(String trackKey, int durSec) {
+        if (durSec <= 0 || getAbStateForTrack(trackKey) < 2) return -1f;
+        return Math.max(0f, Math.min(1f, abEndMs / (durSec * 1000f)));
+    }
+
+    static String formatAbShortLabel(String trackKey) {
+        int st = getAbStateForTrack(trackKey);
+        if (st == 1) {
+            return "A " + formatShortTimeMs(abStartMs) + " -> B?";
+        }
+        if (st == 2) {
+            return "A " + formatShortTimeMs(abStartMs) + " - B " + formatShortTimeMs(abEndMs);
+        }
+        return "";
+    }
+
+    static int cycleAbRepeat(Context ctx) {
+        if (ctx == null) return 0;
+        Object mc = getMediaController();
+        Object msgObj = getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null) return 0;
+        TrackMeta meta = extractTrackMeta(msgObj);
+        if (meta.trackKey.isEmpty() || meta.durationSec <= 0) return 0;
+        long durMs = meta.durationSec * 1000L;
+        long curMs = Math.max(0L, Math.min(durMs, getCurrentPositionMs(mc, msgObj)));
+
+        int st = getAbStateForTrack(meta.trackKey);
+        if (st == 0) {
+            stopAbLoopTickerOnly();
+            abTrackKey = meta.trackKey;
+            abStartMs = Math.min(curMs, Math.max(0L, durMs - AB_MIN_SPAN_MS));
+            abEndMs = -1L;
+            abDurationSec = meta.durationSec;
+            abLoopCount = 0;
+            VortexGramLogManager.i(ctx, "[VortexPlayer] ab_set_a pos=" + abStartMs + "ms track=" + abTrackKey);
+            Toast.makeText(ctx,
+                String.format(VortexGramLocales.t(ctx, "audio_ab_set_a_toast"), formatShortTimeMs(abStartMs)),
+                Toast.LENGTH_SHORT).show();
+            notifyVortexAbListener();
+            return 1;
+        }
+        if (st == 1) {
+            if (Math.abs(curMs - abStartMs) < AB_MIN_SPAN_MS) {
+                Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_ab_too_short"), Toast.LENGTH_SHORT).show();
+                return 1;
+            }
+            long start = Math.min(abStartMs, curMs);
+            long end = Math.max(abStartMs, curMs);
+            abStartMs = start;
+            abEndMs = end;
+            abDurationSec = meta.durationSec;
+            abLoopCount = 0;
+            abLastLoopJumpAtMs = 0L;
+            abLastLoopLogAtMs = 0L;
+            startAbLoopTicker(ctx.getApplicationContext());
+            if (curMs >= abEndMs - 120L) {
+                abLastLoopJumpAtMs = SystemClock.elapsedRealtime();
+                seekToTimestampMs(ctx, abStartMs, meta.durationSec);
+            }
+            VortexGramLogManager.i(ctx, "[VortexPlayer] ab_set_b a=" + abStartMs + "ms b=" + abEndMs
+                + "ms dur=" + meta.durationSec + "s track=" + abTrackKey);
+            Toast.makeText(ctx,
+                String.format(VortexGramLocales.t(ctx, "audio_ab_active_toast"),
+                    formatShortTimeMs(abStartMs), formatShortTimeMs(abEndMs)),
+                Toast.LENGTH_SHORT).show();
+            notifyVortexAbListener();
+            return 2;
+        }
+        clearAbRepeat(ctx, "user_cycle", true);
+        return 0;
+    }
+
+    static boolean setAbPointA(Context ctx, long timeMs) {
+        if (ctx == null) return false;
+        Object mc = getMediaController();
+        Object msgObj = getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null) return false;
+        TrackMeta meta = extractTrackMeta(msgObj);
+        if (meta.trackKey.isEmpty() || meta.durationSec <= 0) return false;
+        long durMs = meta.durationSec * 1000L;
+        long clamped = Math.max(0L, Math.min(Math.max(0L, durMs - AB_MIN_SPAN_MS), timeMs));
+        boolean sameTrack = meta.trackKey.equals(abTrackKey);
+        abTrackKey = meta.trackKey;
+        abDurationSec = meta.durationSec;
+        abStartMs = clamped;
+        if (!sameTrack || (abEndMs >= 0L && abStartMs >= abEndMs - AB_MIN_SPAN_MS)) {
+            abEndMs = -1L;
+            stopAbLoopTickerOnly();
+        } else if (abEndMs > abStartMs) {
+            startAbLoopTicker(ctx.getApplicationContext());
+        }
+        VortexGramLogManager.i(ctx, "[VortexPlayer] ab_set_a_manual a=" + abStartMs
+            + "ms b=" + abEndMs + "ms track=" + abTrackKey);
+        notifyVortexAbListener();
+        return true;
+    }
+
+    static boolean setAbPointB(Context ctx, long timeMs) {
+        if (ctx == null) return false;
+        Object mc = getMediaController();
+        Object msgObj = getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null) return false;
+        TrackMeta meta = extractTrackMeta(msgObj);
+        if (meta.trackKey.isEmpty() || meta.durationSec <= 0) return false;
+        long durMs = meta.durationSec * 1000L;
+        long clamped = Math.max(0L, Math.min(durMs, timeMs));
+        if (!meta.trackKey.equals(abTrackKey) || abStartMs < 0L) {
+            abTrackKey = meta.trackKey;
+            abStartMs = 0L;
+            abDurationSec = meta.durationSec;
+        }
+        if (Math.abs(clamped - abStartMs) < AB_MIN_SPAN_MS) {
+            Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_ab_too_short"), Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        long start = Math.min(abStartMs, clamped);
+        long end = Math.max(abStartMs, clamped);
+        abStartMs = start;
+        abEndMs = end;
+        abDurationSec = meta.durationSec;
+        abLoopCount = 0;
+        abLastLoopJumpAtMs = 0L;
+        abLastLoopLogAtMs = 0L;
+        startAbLoopTicker(ctx.getApplicationContext());
+        VortexGramLogManager.i(ctx, "[VortexPlayer] ab_set_b_manual a=" + abStartMs
+            + "ms b=" + abEndMs + "ms track=" + abTrackKey);
+        notifyVortexAbListener();
+        return true;
+    }
+
+    static void clearAbRepeat(Context ctx, String reason, boolean showToast) {
+        boolean wasActive = abStartMs >= 0L || abEndMs >= 0L;
+        int loops = abLoopCount;
+        stopAbLoopTickerOnly();
+        abTrackKey = "";
+        abStartMs = -1L;
+        abEndMs = -1L;
+        abDurationSec = 0;
+        abLastLoopJumpAtMs = 0L;
+        abLastLoopLogAtMs = 0L;
+        abLoopCount = 0;
+        if (wasActive && ctx != null) {
+            VortexGramLogManager.i(ctx, "[VortexPlayer] ab_clear reason=" + reason + " loops=" + loops);
+            if (showToast) {
+                Toast.makeText(ctx, VortexGramLocales.t(ctx, "audio_ab_cleared_toast"), Toast.LENGTH_SHORT).show();
+            }
+        }
+        notifyVortexAbListener();
+    }
+
+    private static void stopAbLoopTickerOnly() {
+        if (abLoopTicker != null) {
+            mainHandler.removeCallbacks(abLoopTicker);
+            abLoopTicker = null;
+        }
+    }
+
+    private static void startAbLoopTicker(final Context appCtx) {
+        stopAbLoopTickerOnly();
+        abLoopTicker = new Runnable() {
+            @Override
+            public void run() {
+                if (abStartMs < 0L || abEndMs <= abStartMs || abTrackKey.isEmpty()) {
+                    abLoopTicker = null;
+                    return;
+                }
+                Object mc = getMediaController();
+                Object msgObj = getPlayingMessageObject(mc);
+                if (mc == null || msgObj == null) {
+                    clearAbRepeat(appCtx, "playback_stopped", false);
+                    return;
+                }
+                TrackMeta curMeta = extractTrackMeta(msgObj);
+                if (!abTrackKey.equals(curMeta.trackKey)) {
+                    clearAbRepeat(appCtx, "track_changed", false);
+                    return;
+                }
+                if (isMediaPaused(mc)) {
+                    mainHandler.postDelayed(this, AB_LOOP_PAUSED_TICK_MS);
+                    return;
+                }
+                long posMs = getCurrentPositionMs(mc, msgObj);
+                if (posMs >= 0L && posMs >= abEndMs - 120L) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - abLastLoopJumpAtMs >= AB_LOOP_DEBOUNCE_MS) {
+                        abLastLoopJumpAtMs = now;
+                        abLoopCount++;
+                        int durSec = curMeta.durationSec > 0 ? curMeta.durationSec : abDurationSec;
+                        seekToTimestampMs(appCtx, abStartMs, durSec);
+                        if (abLoopCount <= 3 || (now - abLastLoopLogAtMs >= 15000L)) {
+                            abLastLoopLogAtMs = now;
+                            VortexGramLogManager.i(appCtx, "[VortexPlayer] ab_loop_jump #" + abLoopCount
+                                + " from=" + posMs + "ms to=" + abStartMs + "ms");
+                        }
+                    }
+                }
+                mainHandler.postDelayed(this, AB_LOOP_TICK_MS);
+            }
+        };
+        mainHandler.postDelayed(abLoopTicker, AB_LOOP_TICK_MS);
+    }
+
+    // --- Track Timestamp Bookmarks persistence ---
+
+    public static void invalidateAudioBookmarksCache() {
+        synchronized (AUDIO_BM_LOCK) {
+            audioBookmarksCache = null;
+        }
+    }
+
+    private static JSONObject loadAudioBookmarksLocked(Context app) {
+        if (audioBookmarksCache != null) return audioBookmarksCache;
+        JSONObject root = new JSONObject();
+        try {
+            File f = new File(app.getFilesDir(), AUDIO_BOOKMARKS_FILE_NAME);
+            if (f.exists() && f.length() > 0L && f.length() <= 4L * 1024L * 1024L) {
+                byte[] buf = new byte[(int) f.length()];
+                int read = 0;
+                try (FileInputStream fis = new FileInputStream(f)) {
+                    while (read < buf.length) {
+                        int r = fis.read(buf, read, buf.length - read);
+                        if (r <= 0) break;
+                        read += r;
+                    }
+                }
+                root = new JSONObject(new String(buf, 0, read, StandardCharsets.UTF_8));
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.w(app, "[VortexPlayer] bookmarks_load failed: " + t.getMessage());
+            root = new JSONObject();
+        }
+        audioBookmarksCache = root;
+        return root;
+    }
+
+    private static void saveAudioBookmarksLocked(Context app, JSONObject root) {
+        try {
+            File target = new File(app.getFilesDir(), AUDIO_BOOKMARKS_FILE_NAME);
+            if (root == null || root.length() == 0) {
+                if (target.exists()) target.delete();
+                return;
+            }
+            byte[] data = root.toString().getBytes(StandardCharsets.UTF_8);
+            File tmp = new File(app.getFilesDir(), AUDIO_BOOKMARKS_FILE_NAME + ".tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                fos.write(data);
+                fos.flush();
+            }
+            if (!tmp.renameTo(target)) {
+                try (FileOutputStream fos = new FileOutputStream(target)) {
+                    fos.write(data);
+                    fos.flush();
+                }
+                tmp.delete();
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(app, "[VortexPlayer] bookmarks_save failed", t);
+        }
+    }
+
+    static List<AudioBookmark> getTrackBookmarks(Context ctx, String trackKey) {
+        List<AudioBookmark> out = new ArrayList<>();
+        if (ctx == null || trackKey == null || trackKey.isEmpty()) return out;
+        Context app = ctx.getApplicationContext();
+        synchronized (AUDIO_BM_LOCK) {
+            JSONObject root = loadAudioBookmarksLocked(app);
+            JSONObject entry = root.optJSONObject(trackKey);
+            if (entry == null) return out;
+            JSONArray arr = entry.optJSONArray("items");
+            if (arr == null) return out;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                long id = o.optLong("id", 0L);
+                long ms = o.optLong("ms", -1L);
+                String note = o.optString("note", "");
+                if (ms >= 0L) {
+                    out.add(new AudioBookmark(id, ms, note));
+                }
+            }
+        }
+        Collections.sort(out, (a, b) -> Long.compare(a.timeMs, b.timeMs));
+        return out;
+    }
+
+    static float[] getTrackBookmarkFractions(Context ctx, String trackKey, int durSec) {
+        if (ctx == null || trackKey == null || trackKey.isEmpty() || durSec <= 0) return null;
+        List<AudioBookmark> list = getTrackBookmarks(ctx, trackKey);
+        if (list.isEmpty()) return null;
+        float durMs = durSec * 1000f;
+        float[] fracs = new float[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            fracs[i] = Math.max(0f, Math.min(1f, list.get(i).timeMs / durMs));
+        }
+        return fracs;
+    }
+
+    static AudioBookmark addTrackBookmark(Context ctx, TrackMeta meta, long timeMs, String note) {
+        if (ctx == null || meta == null || meta.trackKey == null || meta.trackKey.isEmpty()) return null;
+        Context app = ctx.getApplicationContext();
+        long durMs = meta.durationSec > 0 ? meta.durationSec * 1000L : Long.MAX_VALUE;
+        long clampedMs = Math.max(0L, Math.min(durMs, timeMs));
+        String cleanNote = note != null ? note.trim() : "";
+        if (cleanNote.length() > 80) cleanNote = cleanNote.substring(0, 80);
+
+        AudioBookmark created = null;
+        int totalForTrack = 0;
+        synchronized (AUDIO_BM_LOCK) {
+            try {
+                JSONObject root = loadAudioBookmarksLocked(app);
+                JSONObject entry = root.optJSONObject(meta.trackKey);
+                if (entry == null) {
+                    // Prune oldest track if over limit
+                    if (root.length() >= MAX_BOOKMARKED_TRACKS) {
+                        String oldestKey = null;
+                        long oldestTs = Long.MAX_VALUE;
+                        Iterator<String> it = root.keys();
+                        while (it.hasNext()) {
+                            String k = it.next();
+                            JSONObject obj = root.optJSONObject(k);
+                            long updated = obj != null ? obj.optLong("updated", 0L) : 0L;
+                            if (updated < oldestTs) {
+                                oldestTs = updated;
+                                oldestKey = k;
+                            }
+                        }
+                        if (oldestKey != null) root.remove(oldestKey);
+                    }
+                    entry = new JSONObject();
+                    root.put(meta.trackKey, entry);
+                }
+                entry.put("title", !meta.rawTitle.isEmpty() ? meta.rawTitle : meta.cleanTitle);
+                entry.put("artist", !meta.rawArtist.isEmpty() ? meta.rawArtist : meta.cleanArtist);
+                entry.put("dur", meta.durationSec);
+                entry.put("updated", System.currentTimeMillis());
+
+                JSONArray arr = entry.optJSONArray("items");
+                if (arr == null) {
+                    arr = new JSONArray();
+                    entry.put("items", arr);
+                }
+                // If an existing bookmark is within 600ms, update it instead of creating a duplicate
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null && Math.abs(o.optLong("ms", -9999L) - clampedMs) <= 600L) {
+                        if (!cleanNote.isEmpty()) o.put("note", cleanNote);
+                        created = new AudioBookmark(o.optLong("id", System.currentTimeMillis()), o.optLong("ms", clampedMs), o.optString("note", ""));
+                        totalForTrack = arr.length();
+                        saveAudioBookmarksLocked(app, root);
+                        break;
+                    }
+                }
+                if (created == null) {
+                    if (arr.length() >= MAX_BOOKMARKS_PER_TRACK) {
+                        JSONArray trimmed = new JSONArray();
+                        for (int i = 1; i < arr.length(); i++) {
+                            trimmed.put(arr.opt(i));
+                        }
+                        arr = trimmed;
+                        entry.put("items", arr);
+                    }
+                    long id = System.currentTimeMillis();
+                    JSONObject item = new JSONObject();
+                    item.put("id", id);
+                    item.put("ms", clampedMs);
+                    item.put("note", cleanNote);
+                    arr.put(item);
+                    totalForTrack = arr.length();
+                    created = new AudioBookmark(id, clampedMs, cleanNote);
+                    saveAudioBookmarksLocked(app, root);
+                }
+            } catch (Throwable t) {
+                VortexGramLogManager.e(app, "[VortexPlayer] bookmark_add failed", t);
+            }
+        }
+        if (created != null) {
+            VortexGramLogManager.i(app, "[VortexPlayer] bookmark_add track=" + meta.trackKey
+                + " ms=" + created.timeMs + " note_len=" + created.note.length() + " total=" + totalForTrack);
+        }
+        return created;
+    }
+
+    static boolean updateTrackBookmarkNote(Context ctx, String trackKey, long bookmarkId, String newNote) {
+        if (ctx == null || trackKey == null || trackKey.isEmpty()) return false;
+        Context app = ctx.getApplicationContext();
+        String cleanNote = newNote != null ? newNote.trim() : "";
+        if (cleanNote.length() > 80) cleanNote = cleanNote.substring(0, 80);
+        boolean updated = false;
+        synchronized (AUDIO_BM_LOCK) {
+            try {
+                JSONObject root = loadAudioBookmarksLocked(app);
+                JSONObject entry = root.optJSONObject(trackKey);
+                JSONArray arr = entry != null ? entry.optJSONArray("items") : null;
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o != null && o.optLong("id", -1L) == bookmarkId) {
+                            o.put("note", cleanNote);
+                            entry.put("updated", System.currentTimeMillis());
+                            updated = true;
+                            saveAudioBookmarksLocked(app, root);
+                            break;
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                VortexGramLogManager.e(app, "[VortexPlayer] bookmark_edit failed", t);
+            }
+        }
+        if (updated) {
+            VortexGramLogManager.i(app, "[VortexPlayer] bookmark_edit track=" + trackKey + " id=" + bookmarkId);
+        }
+        return updated;
+    }
+
+    static boolean deleteTrackBookmark(Context ctx, String trackKey, long bookmarkId) {
+        if (ctx == null || trackKey == null || trackKey.isEmpty()) return false;
+        Context app = ctx.getApplicationContext();
+        boolean removed = false;
+        synchronized (AUDIO_BM_LOCK) {
+            try {
+                JSONObject root = loadAudioBookmarksLocked(app);
+                JSONObject entry = root.optJSONObject(trackKey);
+                JSONArray arr = entry != null ? entry.optJSONArray("items") : null;
+                if (arr != null) {
+                    JSONArray next = new JSONArray();
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o != null && o.optLong("id", -1L) == bookmarkId) {
+                            removed = true;
+                        } else if (o != null) {
+                            next.put(o);
+                        }
+                    }
+                    if (removed) {
+                        if (next.length() == 0) {
+                            root.remove(trackKey);
+                        } else {
+                            entry.put("items", next);
+                            entry.put("updated", System.currentTimeMillis());
+                        }
+                        saveAudioBookmarksLocked(app, root);
+                    }
+                }
+            } catch (Throwable t) {
+                VortexGramLogManager.e(app, "[VortexPlayer] bookmark_del failed", t);
+            }
+        }
+        if (removed) {
+            VortexGramLogManager.i(app, "[VortexPlayer] bookmark_del track=" + trackKey + " id=" + bookmarkId);
+        }
+        return removed;
+    }
+
+    static int clearTrackBookmarks(Context ctx, String trackKey) {
+        if (ctx == null || trackKey == null || trackKey.isEmpty()) return 0;
+        Context app = ctx.getApplicationContext();
+        int count = 0;
+        synchronized (AUDIO_BM_LOCK) {
+            JSONObject root = loadAudioBookmarksLocked(app);
+            JSONObject entry = root.optJSONObject(trackKey);
+            JSONArray arr = entry != null ? entry.optJSONArray("items") : null;
+            if (arr != null) count = arr.length();
+            if (entry != null) {
+                root.remove(trackKey);
+                saveAudioBookmarksLocked(app, root);
+            }
+        }
+        if (count > 0) {
+            VortexGramLogManager.i(app, "[VortexPlayer] bookmark_clear track=" + trackKey + " removed=" + count);
+        }
+        return count;
     }
 }
