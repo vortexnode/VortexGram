@@ -127,6 +127,16 @@ def main() -> int:
             for mname in set(re.findall(r'\$CHAT_LIST_HELPER_CLASS->([a-zA-Z0-9_]+)\(', kt_txt)):
                 if not re.search(rf'public static \S+ {mname}\(', java_txt):
                     errors.append(f"{cl_patch.name}: smali calls missing VortexGramChatList.{mname}()")
+            # 6. Forbid unstyled AlertDialog.Builder inside VortexGramChatList.java (must use native ItemOptions)
+            if "AlertDialog.Builder" in java_txt:
+                errors.append("VortexGramChatList.java: forbidden unstyled AlertDialog.Builder (use native ItemOptions)")
+            # 7. Verify mtMeta / dlgMeta pipe-separated field counts match between Kotlin patch and Java parser
+            m_mt = re.search(r'val mtMeta = "([^"]+)"', kt_txt)
+            m_dlg = re.search(r'val dlgMeta = "([^"]+)"', kt_txt)
+            if m_mt and len(m_mt.group(1).split("|")) < 10:
+                errors.append(f"{cl_patch.name}: mtMeta expected >=10 fields")
+            if m_dlg and len(m_dlg.group(1).split("|")) < 12:
+                errors.append(f"{cl_patch.name}: dlgMeta expected >=12 fields")
 
     if errors:
         for e in errors:

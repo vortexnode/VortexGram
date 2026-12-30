@@ -1,7 +1,6 @@
 package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -32,6 +31,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -86,6 +88,7 @@ public final class VortexGramChatList {
     private static String mtNewsFragClass = "";
     private static String mtSettingsFragClass = "";
     private static String mtAccountSwitcherMethod = "";
+    private static String mtFadeViewField = "";
 
     private static String dlgDownloadsItemField = "";
     private static String dlgOverflowItemField = "";
@@ -97,13 +100,19 @@ public final class VortexGramChatList {
     private static String itemOptShowMethod = "";
     private static String chatActivityClass = "";
     private static String dlCancelMethod = "";
+    private static String itemOptClass = "";
+    private static String itemOptFactoryMethod = "";
 
     // Weak references to active UI objects
     private static volatile WeakReference<Object> activeMainTabsRef = new WeakReference<>(null);
     private static volatile WeakReference<FrameLayout> activeBottomBarRef = new WeakReference<>(null);
+    private static volatile WeakReference<View> activeBottomFadeRef = new WeakReference<>(null);
     private static volatile WeakReference<Object> activeDialogsRef = new WeakReference<>(null);
     private static volatile WeakReference<DownloadsBadgeView> activeDlViewRef = new WeakReference<>(null);
     private static volatile WeakReference<ProxyBadgeView> activeProxyViewRef = new WeakReference<>(null);
+    private static final int TAG_COMPACT_ORIG_LP = 0x5647434D;
+    private static volatile long lastCancelAllScanMs = 0L;
+    private static final Map<Class<?>, Method> textMethodCache = new HashMap<>();
 
     // Event-only Proxy ping state (NO periodic polling!)
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -147,6 +156,7 @@ public final class VortexGramChatList {
                 mtNewsFragClass = mt[6];
                 mtSettingsFragClass = mt[7];
                 mtAccountSwitcherMethod = mt[8];
+                if (mt.length >= 10) mtFadeViewField = mt[9];
             }
             String[] dlg = getDialogsMeta().split("\\|", -1);
             if (dlg.length >= 9) {
@@ -160,6 +170,8 @@ public final class VortexGramChatList {
                 itemOptShowMethod = dlg[7];
                 chatActivityClass = dlg[8];
                 if (dlg.length >= 10) dlCancelMethod = dlg[9];
+                if (dlg.length >= 11) itemOptClass = dlg[10];
+                if (dlg.length >= 12) itemOptFactoryMethod = dlg[11];
             }
         } catch (Throwable ignored) {}
     }
@@ -245,9 +257,20 @@ public final class VortexGramChatList {
         if (wrapper == null) return;
         activeBottomBarRef = new WeakReference<>(wrapper);
 
-        ViewGroup.LayoutParams lp = wrapper.getLayoutParams();
-        if (origBottomBarHeight == Integer.MIN_VALUE && lp != null) {
-            origBottomBarHeight = lp.height;
+        View fadeView = getFieldAs(mainTabsActivity, mtFadeViewField, View.class);
+        if (fadeView != null) {
+            activeBottomFadeRef = new WeakReference<>(fadeView);
+        }
+
+        // Always keep wrapper (Lff6;->I) at WRAP_CONTENT so One UI 8 bottom nav-bar inset padding
+        // never crushes the inner glass tabs bar (Lff6;->J).
+        ViewGroup.LayoutParams wrapperLp = wrapper.getLayoutParams();
+        if (origBottomBarHeight == Integer.MIN_VALUE && wrapperLp != null) {
+            origBottomBarHeight = wrapperLp.height;
+        }
+        if (wrapperLp != null && origBottomBarHeight != Integer.MIN_VALUE && wrapperLp.height != origBottomBarHeight) {
+            wrapperLp.height = origBottomBarHeight;
+            wrapper.setLayoutParams(wrapperLp);
         }
 
         int mode = VortexGramPrefs.getBottomBarMode(ctx);
@@ -256,15 +279,40 @@ public final class VortexGramChatList {
         wrapper.setTranslationY(0f);
         wrapper.setAlpha(1f);
 
+        if (fadeView != null) {
+            fadeView.animate().cancel();
+            fadeView.setTranslationY(0f);
+            fadeView.setAlpha(1f);
+        }
+
         if (mode == BOTTOM_BAR_HIDDEN) {
             wrapper.setVisibility(View.GONE);
+            if (fadeView != null) {
+                fadeView.setVisibility(View.GONE);
+            }
             return;
         }
         wrapper.setVisibility(View.VISIBLE);
+        if (fadeView != null) {
+            fadeView.setVisibility(View.VISIBLE);
+        }
 
-        // Compact mode: hide tab TextView labels and tighten wrapper height to ~52dp;
-        // Standard/Scroll modes restore original height without breaking stock insets.
+        // Compact mode: resize inner GlassTabsView (Lhf6;) from 72dp -> 56dp (independent of nav bar insets),
+        // hide tab text labels, and center icons vertically inside each tab (Lwv4;).
         boolean compact = (mode == BOTTOM_BAR_COMPACT);
+        View tabsLayoutView = getFieldAs(mainTabsActivity, mtLayoutField, View.class);
+        if (tabsLayoutView != null) {
+            ViewGroup.LayoutParams tlp = tabsLayoutView.getLayoutParams();
+            int wantTabsH = compact ? dp(ctx, 56) : dp(ctx, 72);
+            if (tlp != null && tlp.height != wantTabsH) {
+                tlp.height = wantTabsH;
+                tabsLayoutView.setLayoutParams(tlp);
+            }
+            int padH = dp(ctx, 12);
+            int padV = compact ? dp(ctx, 8) : dp(ctx, 12);
+            tabsLayoutView.setPadding(padH, padV, padH, padV);
+        }
+
         Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
         if (tabsObj instanceof View[]) {
             View[] tabs = (View[]) tabsObj;
@@ -274,13 +322,8 @@ public final class VortexGramChatList {
                 }
             }
         }
-        if (lp != null) {
-            int targetH = compact ? dp(ctx, 52) : (origBottomBarHeight != Integer.MIN_VALUE ? origBottomBarHeight : lp.height);
-            if (lp.height != targetH) {
-                lp.height = targetH;
-                wrapper.setLayoutParams(lp);
-            }
-        }
+        if (tabsLayoutView != null) tabsLayoutView.requestLayout();
+        wrapper.requestLayout();
     }
 
     private static void applyCompactTabChildren(ViewGroup vg, boolean compact) {
@@ -294,8 +337,33 @@ public final class VortexGramChatList {
                 if (!looksLikeBadge) {
                     child.setVisibility(compact ? View.GONE : View.VISIBLE);
                 }
-            } else if (child instanceof ViewGroup) {
-                applyCompactTabChildren((ViewGroup) child, compact);
+            } else {
+                // Center icon / avatar vertically in compact mode, restore original margins otherwise
+                ViewGroup.LayoutParams clp = child.getLayoutParams();
+                if (clp instanceof FrameLayout.LayoutParams) {
+                    FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) clp;
+                    Object saved = child.getTag(TAG_COMPACT_ORIG_LP);
+                    int[] orig;
+                    if (saved instanceof int[] && ((int[]) saved).length == 3) {
+                        orig = (int[]) saved;
+                    } else {
+                        orig = new int[] { flp.gravity, flp.topMargin, flp.bottomMargin };
+                        child.setTag(TAG_COMPACT_ORIG_LP, orig);
+                    }
+                    if (compact) {
+                        flp.gravity = Gravity.CENTER;
+                        flp.topMargin = 0;
+                        flp.bottomMargin = 0;
+                    } else {
+                        flp.gravity = orig[0];
+                        flp.topMargin = orig[1];
+                        flp.bottomMargin = orig[2];
+                    }
+                    child.setLayoutParams(flp);
+                }
+                if (child instanceof ViewGroup) {
+                    applyCompactTabChildren((ViewGroup) child, compact);
+                }
             }
         }
     }
@@ -334,8 +402,30 @@ public final class VortexGramChatList {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static void registerLongClickableInTabsLayout(Object tabsLayout, View tab) {
+        if (tabsLayout == null || tab == null) return;
+        try {
+            Class<?> cur = tabsLayout.getClass();
+            while (cur != null && cur != Object.class) {
+                for (Field f : cur.getDeclaredFields()) {
+                    if (f.getType() == HashSet.class) {
+                        f.setAccessible(true);
+                        Object setObj = f.get(tabsLayout);
+                        if (setObj instanceof HashSet) {
+                            ((HashSet<Object>) setObj).add(tab);
+                            return;
+                        }
+                    }
+                }
+                cur = cur.getSuperclass();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void installBottomBarLongTapMenus(final Context ctx, final Object mainTabsActivity) {
         if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return;
+        Object tabsLayout = getFieldRaw(mainTabsActivity, mtLayoutField);
         Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
         if (!(tabsObj instanceof View[])) return;
         View[] tabs = (View[]) tabsObj;
@@ -343,71 +433,113 @@ public final class VortexGramChatList {
 
         // Long-tap Chats tab (O[0]): Archive, Folders, Saved Messages, New Chat
         if (tabs[0] != null) {
+            registerLongClickableInTabsLayout(tabsLayout, tabs[0]);
             tabs[0].setOnLongClickListener(v -> {
                 if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return false;
                 v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                showChatsQuickMenu(ctx, mainTabsActivity);
+                showChatsQuickMenu(ctx, mainTabsActivity, v);
                 return true;
             });
         }
 
-        // Long-tap Settings tab (O[3]): VortexGram Settings, Logs, Switch Account
+        // Long-tap Settings tab (O[3] when Calls off, O[4] when Calls on):
+        // Register BOTH in Lhf6;->Q HashSet so GlassTabsView does not switch tabs on long press!
+        View.OnLongClickListener settingsLongClick = v -> {
+            if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return false;
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            showSettingsQuickMenu(ctx, mainTabsActivity, v);
+            return true;
+        };
         if (tabs[3] != null) {
-            tabs[3].setOnLongClickListener(v -> {
-                if (!VortexGramPrefs.isBottomBarLongTapEnabled(ctx)) return false;
-                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                showSettingsQuickMenu(ctx, mainTabsActivity, v);
-                return true;
-            });
+            registerLongClickableInTabsLayout(tabsLayout, tabs[3]);
+            tabs[3].setOnLongClickListener(settingsLongClick);
+        }
+        if (tabs.length >= 5 && tabs[4] != null) {
+            registerLongClickableInTabsLayout(tabsLayout, tabs[4]);
+            tabs[4].setOnLongClickListener(settingsLongClick);
         }
     }
 
-    private static void showChatsQuickMenu(Context ctx, Object mainTabsActivity) {
-        Activity act = getFragmentActivity(mainTabsActivity);
-        if (act == null || act.isFinishing()) return;
-        String[] items = new String[] {
-            VortexGramLocales.t(ctx, "cl_quick_archive"),
-            VortexGramLocales.t(ctx, "cl_quick_folders"),
-            VortexGramLocales.t(ctx, "cl_quick_saved"),
-            VortexGramLocales.t(ctx, "cl_quick_new_chat")
-        };
-        new AlertDialog.Builder(act)
-            .setTitle(VortexGramLocales.t(ctx, "cl_tab_chats"))
-            .setItems(items, (d, which) -> {
-                switch (which) {
-                    case 0: openArchiveFragment(mainTabsActivity); break;
-                    case 1: openFoldersFragment(mainTabsActivity); break;
-                    case 2: openSavedMessagesFragment(mainTabsActivity); break;
-                    case 3: openContactsFragment(mainTabsActivity); break;
+    private static Object createNativeItemOptions(Object fragment, View anchor) {
+        if (fragment == null || anchor == null || itemOptClass.isEmpty() || itemOptFactoryMethod.isEmpty()) return null;
+        try {
+            Class<?> optCls = Class.forName(itemOptClass);
+            for (Method m : optCls.getDeclaredMethods()) {
+                if (itemOptFactoryMethod.equals(m.getName())
+                    && java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    && m.getParameterTypes().length == 2
+                    && m.getParameterTypes()[0].isInstance(fragment)
+                    && m.getParameterTypes()[1] == View.class) {
+                    m.setAccessible(true);
+                    return m.invoke(null, fragment, anchor);
                 }
-            })
-            .show();
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(getFragmentContext(fragment), TAG + "createNativeItemOptions err", t);
+        }
+        return null;
+    }
+
+    private static void addNativeItemOption(Object itemOptions, int iconResId, CharSequence title, Runnable action) {
+        if (itemOptions == null || itemOptAddMethod.isEmpty()) return;
+        try {
+            Method addM = itemOptions.getClass().getMethod(
+                itemOptAddMethod, int.class, CharSequence.class, Runnable.class, boolean.class
+            );
+            addM.invoke(itemOptions, iconResId, title, action, false);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void showNativeItemOptions(Object itemOptions) {
+        if (itemOptions == null || itemOptShowMethod.isEmpty()) return;
+        try {
+            Method showM = itemOptions.getClass().getMethod(itemOptShowMethod);
+            showM.invoke(itemOptions);
+        } catch (Throwable ignored) {}
+    }
+
+    private static int resolveTgDrawable(Context ctx, String... names) {
+        if (ctx == null || names == null) return 0;
+        String pkg = ctx.getPackageName();
+        for (String name : names) {
+            try {
+                int id = ctx.getResources().getIdentifier(name, "drawable", pkg);
+                if (id != 0) return id;
+            } catch (Throwable ignored) {}
+        }
+        return 0;
+    }
+
+    private static void showChatsQuickMenu(Context ctx, Object mainTabsActivity, View anchor) {
+        Object opts = createNativeItemOptions(mainTabsActivity, anchor);
+        if (opts == null) return;
+        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_archive", "msg_folder"),
+            VortexGramLocales.t(ctx, "cl_quick_archive"), () -> openArchiveFragment(mainTabsActivity));
+        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_folders", "msg_folder"),
+            VortexGramLocales.t(ctx, "cl_quick_folders"), () -> openFoldersFragment(mainTabsActivity));
+        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_saved", "msg_fave"),
+            VortexGramLocales.t(ctx, "cl_quick_saved"), () -> openSavedMessagesFragment(mainTabsActivity));
+        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_contacts", "msg_addcontact"),
+            VortexGramLocales.t(ctx, "cl_quick_new_chat"), () -> openContactsFragment(mainTabsActivity));
+        showNativeItemOptions(opts);
+        VortexGramLogManager.d(ctx, TAG + "opened native ItemOptions quick menu for Chats");
     }
 
     private static void showSettingsQuickMenu(Context ctx, Object mainTabsActivity, View anchor) {
         Activity act = getFragmentActivity(mainTabsActivity);
         if (act == null || act.isFinishing()) return;
-        String[] items = new String[] {
-            VortexGramLocales.t(ctx, "title_settings"),
-            VortexGramLocales.t(ctx, "sec_logs"),
-            VortexGramLocales.t(ctx, "cl_quick_accounts")
-        };
-        new AlertDialog.Builder(act)
-            .setTitle(VortexGramLocales.t(ctx, "cl_tab_settings"))
-            .setItems(items, (d, which) -> {
-                switch (which) {
-                    case 0:
-                        openVortexGramSettings(act, null);
-                        break;
-                    case 1:
-                        openVortexGramSettings(act, "logs");
-                        break;
-                    case 2:
-                        openAccountSwitcher(mainTabsActivity, anchor);
-                        break;
-                }
-            })
-            .show();
+        Object opts = createNativeItemOptions(mainTabsActivity, anchor);
+        if (opts == null) return;
+        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_customize", "msg_settings", "msg_settings_old"),
+            VortexGramLocales.t(ctx, "title_settings"), () -> openVortexGramSettings(act, null));
+        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_log", "msg_info"),
+            VortexGramLocales.t(ctx, "sec_logs"), () -> openVortexGramSettings(act, "logs"));
+        if (!mtAccountSwitcherMethod.isEmpty()) {
+            addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_groups", "msg_contacts"),
+                VortexGramLocales.t(ctx, "cl_quick_accounts"), () -> openAccountSwitcher(mainTabsActivity, anchor));
+        }
+        showNativeItemOptions(opts);
+        VortexGramLogManager.d(ctx, TAG + "opened native ItemOptions quick menu for Settings");
     }
 
     // =========================================================================
@@ -537,7 +669,7 @@ public final class VortexGramChatList {
             Context ctx = getFragmentContext(dialogsActivity);
             if (ctx == null) return;
             int mode = VortexGramPrefs.getBottomBarMode(ctx);
-            if (mode != BOTTOM_BAR_HIDDEN && mode != BOTTOM_BAR_HIDE_ON_SCROLL) return;
+            if (mode != BOTTOM_BAR_HIDDEN) return;
             if (itemOptAddMethod.isEmpty()) return;
 
             Method addMethod = itemOptions.getClass().getMethod(
@@ -553,26 +685,29 @@ public final class VortexGramChatList {
             Object mt = activeMainTabsRef.get();
             final Object navHost = (mt != null) ? mt : dialogsActivity;
 
-            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_tab_contacts"),
-                (Runnable) () -> openContactsFragment(navHost), false);
+            // Contacts & Saved Messages are already natively at the top of Telegram's overflow menu;
+            // inject only non-duplicated bottom-bar items with native Telegram icons.
             if (!mtNewsFragClass.isEmpty()) {
-                addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_tab_news"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_channel", "msg_news", "msg_media"),
+                    VortexGramLocales.t(ctx, "cl_tab_news"),
                     (Runnable) () -> openFragmentByClassName(navHost, mtNewsFragClass, false), false);
             }
-            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_quick_saved"),
-                (Runnable) () -> openSavedMessagesFragment(navHost), false);
-            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_quick_archive"),
+            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_archive", "msg_folder"),
+                VortexGramLocales.t(ctx, "cl_quick_archive"),
                 (Runnable) () -> openArchiveFragment(navHost), false);
             if (!mtSettingsFragClass.isEmpty()) {
-                addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_tab_settings"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_settings", "msg_settings_old"),
+                    VortexGramLocales.t(ctx, "cl_tab_settings"),
                     (Runnable) () -> openFragmentByClassName(navHost, mtSettingsFragClass, true), false);
             }
             if (mt != null && !mtAccountSwitcherMethod.isEmpty()) {
                 final View anchor = getFieldAs(dialogsActivity, dlgOverflowItemField, View.class);
-                addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "cl_quick_accounts"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_groups", "msg_contacts"),
+                    VortexGramLocales.t(ctx, "cl_quick_accounts"),
                     (Runnable) () -> openAccountSwitcher(mt, anchor), false);
             }
-            addMethod.invoke(itemOptions, 0, VortexGramLocales.t(ctx, "title_settings"),
+            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_customize", "msg_settings", "msg_settings_old"),
+                VortexGramLocales.t(ctx, "title_settings"),
                 (Runnable) () -> {
                     Activity act = getFragmentActivity(navHost);
                     if (act != null) openVortexGramSettings(act, null);
@@ -616,7 +751,7 @@ public final class VortexGramChatList {
                     openNativeDownloads(dialogsActivity);
                 });
                 int insertIdx = Math.max(0, menu.indexOfChild(overflowItem));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(ctx, 46), dp(ctx, 44));
                 lp.gravity = Gravity.CENTER_VERTICAL;
                 menu.addView(dlView, insertIdx, lp);
                 dlBtnCount.incrementAndGet();
@@ -696,7 +831,11 @@ public final class VortexGramChatList {
             if (px.getVisibility() != want) px.setVisibility(want);
         }
         if (searchOpen) {
-            maybeInjectCancelAllDownloadsButton(ctx, dialogsActivity);
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastCancelAllScanMs >= 250L) {
+                lastCancelAllScanMs = now;
+                maybeInjectCancelAllDownloadsButton(ctx, dialogsActivity);
+            }
         }
     }
 
@@ -730,50 +869,86 @@ public final class VortexGramChatList {
         } catch (Throwable ignored) {}
     }
 
+    private static CharSequence extractViewText(View v) {
+        if (v instanceof TextView) {
+            return ((TextView) v).getText();
+        }
+        if (v instanceof ViewGroup) return null;
+        Class<?> cls = v.getClass();
+        String name = cls.getName();
+        if (name.startsWith("android.")) return null;
+        Method m;
+        synchronized (textMethodCache) {
+            if (textMethodCache.containsKey(cls)) {
+                m = textMethodCache.get(cls);
+            } else {
+                m = null;
+                try {
+                    Method cand = cls.getMethod("getText");
+                    if (CharSequence.class.isAssignableFrom(cand.getReturnType())) {
+                        m = cand;
+                    }
+                } catch (Throwable ignored) {}
+                textMethodCache.put(cls, m);
+            }
+        }
+        if (m == null) return null;
+        try {
+            Object res = m.invoke(v);
+            return (res instanceof CharSequence) ? (CharSequence) res : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static void scanAndInjectCancelAll(final Context ctx, final Object dialogsActivity, ViewGroup vg) {
         int childCount = vg.getChildCount();
         for (int i = 0; i < childCount; i++) {
             View child = vg.getChildAt(i);
-            if (child instanceof TextView) {
-                CharSequence cs = ((TextView) child).getText();
-                if (cs != null && isResumeOrPauseAllLabel(cs.toString())) {
-                    if (vg.findViewWithTag(TAG_CANCEL_ALL_DL) == null) {
-                        TextView cancelBtn = new TextView(ctx);
-                        cancelBtn.setTag(TAG_CANCEL_ALL_DL);
-                        cancelBtn.setText(VortexGramLocales.t(ctx, "cl_cancel_all_dl"));
-                        cancelBtn.setTextSize(14f);
-                        cancelBtn.setTextColor(0xFFEF5350);
-                        cancelBtn.setTypeface(Typeface.DEFAULT_BOLD);
-                        cancelBtn.setGravity(Gravity.CENTER_VERTICAL);
-                        cancelBtn.setClickable(true);
-                        cancelBtn.setFocusable(true);
-                        cancelBtn.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
-                        cancelBtn.setOnClickListener(v -> {
-                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                            cancelAllActiveDownloads(ctx, dialogsActivity);
-                            v.setVisibility(View.GONE);
-                        });
-                        if (vg instanceof FrameLayout) {
-                            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                                Gravity.END | Gravity.CENTER_VERTICAL
-                            );
-                            int rightWidth = child.getWidth() > 0 ? child.getWidth() : dp(ctx, 118);
-                            lp.rightMargin = rightWidth + dp(ctx, 18);
-                            vg.addView(cancelBtn, lp);
-                        } else if (vg instanceof LinearLayout) {
-                            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                            );
-                            lp.gravity = Gravity.CENTER_VERTICAL;
-                            lp.setMarginEnd(dp(ctx, 8));
-                            vg.addView(cancelBtn, Math.max(0, vg.indexOfChild(child)), lp);
-                        }
-                    }
+            if (child instanceof ViewGroup) {
+                scanAndInjectCancelAll(ctx, dialogsActivity, (ViewGroup) child);
+                continue;
+            }
+            CharSequence cs = extractViewText(child);
+            if (cs != null && isResumeOrPauseAllLabel(cs.toString())) {
+                View existing = vg.findViewWithTag(TAG_CANCEL_ALL_DL);
+                if (existing != null) {
+                    existing.setVisibility(View.VISIBLE);
                     return;
                 }
-            } else if (child instanceof ViewGroup) {
-                scanAndInjectCancelAll(ctx, dialogsActivity, (ViewGroup) child);
+                TextView cancelBtn = new TextView(ctx);
+                cancelBtn.setTag(TAG_CANCEL_ALL_DL);
+                cancelBtn.setText(VortexGramLocales.t(ctx, "cl_cancel_all_dl"));
+                cancelBtn.setTextSize(14f);
+                cancelBtn.setTextColor(0xFFEF5350);
+                cancelBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                cancelBtn.setGravity(Gravity.CENTER_VERTICAL);
+                cancelBtn.setClickable(true);
+                cancelBtn.setFocusable(true);
+                cancelBtn.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
+                cancelBtn.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    cancelAllActiveDownloads(ctx, dialogsActivity);
+                    v.setVisibility(View.GONE);
+                });
+                if (vg instanceof FrameLayout) {
+                    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                        Gravity.END | Gravity.CENTER_VERTICAL
+                    );
+                    int rightWidth = child.getWidth() > 0 ? child.getWidth() : dp(ctx, 124);
+                    lp.rightMargin = rightWidth + dp(ctx, 20);
+                    vg.addView(cancelBtn, lp);
+                } else if (vg instanceof LinearLayout) {
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    );
+                    lp.gravity = Gravity.CENTER_VERTICAL;
+                    lp.setMarginEnd(dp(ctx, 8));
+                    vg.addView(cancelBtn, Math.max(0, vg.indexOfChild(child)), lp);
+                }
+                VortexGramLogManager.d(ctx, TAG + "injected Cancel All button next to " + cs);
+                return;
             }
         }
     }
@@ -1051,6 +1226,15 @@ public final class VortexGramChatList {
             .setDuration(180L)
             .setInterpolator(new DecelerateInterpolator())
             .start();
+        View fadeView = activeBottomFadeRef.get();
+        if (fadeView != null && fadeView.getVisibility() == View.VISIBLE) {
+            fadeView.animate()
+                .translationY(targetY)
+                .alpha(hide ? 0f : 1f)
+                .setDuration(180L)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+        }
     }
 
     // =========================================================================
@@ -1197,7 +1381,7 @@ public final class VortexGramChatList {
             iconPaint.setStyle(Paint.Style.STROKE);
             iconPaint.setStrokeCap(Paint.Cap.ROUND);
             iconPaint.setStrokeJoin(Paint.Join.ROUND);
-            iconPaint.setStrokeWidth(dpf(ctx, 2.0f));
+            iconPaint.setStrokeWidth(dpf(ctx, 2.15f));
 
             ringTrackPaint.setStyle(Paint.Style.STROKE);
             ringTrackPaint.setStrokeWidth(dpf(ctx, 2.2f));
@@ -1214,7 +1398,7 @@ public final class VortexGramChatList {
             badgeTextPaint.setColor(0xFFFFFFFF);
             badgeTextPaint.setTextAlign(Paint.Align.CENTER);
             badgeTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
-            badgeTextPaint.setTextSize(dpf(ctx, 9.5f));
+            badgeTextPaint.setTextSize(dpf(ctx, 10.0f));
         }
 
         void setActiveCount(int count) {
@@ -1231,7 +1415,8 @@ public final class VortexGramChatList {
 
             float cx = getWidth() * 0.5f;
             float cy = getHeight() * 0.53f;
-            float r = dpf(ctx, 15.0f);
+            // Exact top-to-bottom span match with ProxyBadgeView (shield top 5.5dp .. ping chip bottom 41.0dp)
+            float r = dpf(ctx, 16.6f);
 
             if (activeCount > 0) {
                 ringRect.set(cx - r, cy - r, cx + r, cy + r);
@@ -1242,7 +1427,7 @@ public final class VortexGramChatList {
             }
 
             // Minimalist One UI download arrow
-            float s = dpf(ctx, 6.2f);
+            float s = dpf(ctx, 7.0f);
             arrowPath.reset();
             arrowPath.moveTo(cx, cy - s);
             arrowPath.lineTo(cx, cy + s * 0.55f);
@@ -1255,9 +1440,9 @@ public final class VortexGramChatList {
 
             if (activeCount > 0) {
                 String label = activeCount > 9 ? "9+" : String.valueOf(activeCount);
-                float bx = cx + dpf(ctx, 10.5f);
-                float by = cy - dpf(ctx, 11.2f);
-                float br = dpf(ctx, 7.4f);
+                float bx = cx + dpf(ctx, 11.6f);
+                float by = cy - dpf(ctx, 11.8f);
+                float br = dpf(ctx, 7.8f);
                 canvas.drawCircle(bx, by, br, badgeBgPaint);
                 Paint.FontMetrics fm = badgeTextPaint.getFontMetrics();
                 float textY = by - (fm.ascent + fm.descent) * 0.5f;

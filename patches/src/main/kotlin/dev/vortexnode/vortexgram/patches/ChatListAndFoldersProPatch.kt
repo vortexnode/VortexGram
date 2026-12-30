@@ -95,11 +95,18 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var mtNewsFragClass = ""
         var mtSettingsFragClass = ""
         var mtAccountSwitcherMethod = ""
+        var mtFadeViewField = ""
 
         val mtCls = mainTabsDef
         if (mtCls != null) {
             mtWrapperField = mtCls.instanceFields.firstOrNull {
                 it.type == "Landroid/widget/FrameLayout;"
+            }?.name.orEmpty()
+
+            // Bottom fade/blur scrim view (Lcf6; extending Landroid/view/View;)
+            mtFadeViewField = mtCls.instanceFields.firstOrNull { f ->
+                f.type.startsWith("L") && !f.type.startsWith("Landroid/") && !f.type.startsWith("Ljava/") &&
+                    classDefByOrNull(f.type)?.superclass == "Landroid/view/View;"
             }?.name.orEmpty()
 
             mtTabsArrayField = mtCls.instanceFields.firstOrNull {
@@ -216,6 +223,8 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var itemOptAddMethod = ""
         var itemOptDividerMethod = ""
         var itemOptShowMethod = ""
+        var itemOptClass = ""
+        var itemOptFactoryMethod = ""
 
         val dlgCls = dialogsDef
         if (dlgCls != null) {
@@ -310,6 +319,10 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     if (ref != null && ref.parameterTypes == listOf(baseFragmentType, "Landroid/view/View;")) ref else null
                 }
                 itemOptType = builderRef?.returnType.orEmpty()
+                if (builderRef != null) {
+                    itemOptClass = builderRef.definingClass.toJavaClassName()
+                    itemOptFactoryMethod = builderRef.name
+                }
                 if (itemOptType.isNotEmpty()) {
                     itemOptAddMethod = insns.firstNotNullOfOrNull { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
@@ -492,8 +505,8 @@ val chatListAndFoldersProPatch = bytecodePatch(
             "invoke-static {}, $CHAT_LIST_HELPER_CLASS->markChatListPatched()V",
         )
 
-        val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod"
-        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod"
+        val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod|$mtFadeViewField"
+        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod|$itemOptClass|$itemOptFactoryMethod"
         classDefByOrNull(CHAT_LIST_HELPER_CLASS)?.let { helperDef ->
             val mutHelper = mutableClassDefBy(helperDef)
             mutHelper.methods.firstOrNull {
