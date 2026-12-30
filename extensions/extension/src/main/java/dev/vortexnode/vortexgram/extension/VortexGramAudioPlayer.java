@@ -140,6 +140,7 @@ public final class VortexGramAudioPlayer {
     private static Field fAlertButtons;
     private static Field fAlertCoverView;
     private static WeakReference<Runnable> vortexTimerListenerRef = null;
+    private static WeakReference<Object> sLastAlertRef = null;
 
     // Sleep timer state
     static final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -312,6 +313,8 @@ public final class VortexGramAudioPlayer {
             final Context ctx = extractContext(alertObj);
             if (ctx == null) return;
             VortexGramPrefs.init(ctx);
+            sLastAlertRef = new WeakReference<>(alertObj);
+            VortexLockPlayerActivity.syncReceiverState(ctx);
             if (VortexGramPrefs.isVortexAudioPlayer(ctx)) {
                 VortexGramPlayerView.attach(alertObj, ctx);
                 return;
@@ -613,6 +616,79 @@ public final class VortexGramAudioPlayer {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    static boolean isMusicTrackActive() {
+        Object mc = getMediaController();
+        Object msgObj = getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null) return false;
+        TrackMeta meta = extractTrackMeta(msgObj);
+        return !meta.isVoice;
+    }
+
+    static boolean isMusicPlayingNow() {
+        Object mc = getMediaController();
+        Object msgObj = getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null) return false;
+        if (isMediaPaused(mc)) return false;
+        TrackMeta meta = extractTrackMeta(msgObj);
+        return !meta.isVoice;
+    }
+
+    static void togglePlayPause(Context ctx) {
+        Object mc = getMediaController();
+        Object msgObj = getPlayingMessageObject(mc);
+        if (mc == null || msgObj == null) return;
+        if (isMediaPaused(mc)) {
+            playQueueItem(ctx, msgObj);
+        } else {
+            pauseCurrentPlayback(mc, msgObj);
+        }
+    }
+
+    static Bitmap getCurrentCoverBitmap() {
+        WeakReference<Object> ref = sLastAlertRef;
+        Object alertObj = ref != null ? ref.get() : null;
+        if (alertObj != null) {
+            Bitmap b = getAlertCoverBitmap(alertObj);
+            if (b != null && !b.isRecycled()) return b;
+        }
+        try {
+            Object mc = getMediaController();
+            if (mc != null) {
+                Method mInfo = mc.getClass().getMethod("getAudioInfo");
+                Object info = mInfo.invoke(mc);
+                if (info != null) {
+                    for (String name : new String[]{"getCover", "getSmallCover"}) {
+                        try {
+                            Method mCov = info.getClass().getMethod(name);
+                            Object res = mCov.invoke(info);
+                            if (res instanceof Bitmap && !((Bitmap) res).isRecycled()) {
+                                return (Bitmap) res;
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    static String getCachedActiveLyricLine(Context ctx, Object msgObj, long posMs) {
+        if (ctx == null || msgObj == null) return "";
+        try {
+            TrackMeta meta = extractTrackMeta(msgObj);
+            if (meta.cleanTitle.isEmpty()) return "";
+            LyricsResult cached = loadLyricsCache(ctx, meta.cleanArtist, meta.cleanTitle);
+            if (cached == null || cached.syncedLyrics == null || cached.syncedLyrics.isEmpty()) return "";
+            List<LrcLine> lines = parseLrc(cached.syncedLyrics);
+            if (lines == null || lines.isEmpty()) return "";
+            int idx = findActiveLrcIndex(lines, posMs + LYRICS_BASE_LEAD_MS);
+            if (idx >= 0 && idx < lines.size()) {
+                return lines.get(idx).text;
+            }
+        } catch (Throwable ignored) {}
+        return "";
     }
 
     static long getCurrentPositionMs(Object mc, Object msgObj) {

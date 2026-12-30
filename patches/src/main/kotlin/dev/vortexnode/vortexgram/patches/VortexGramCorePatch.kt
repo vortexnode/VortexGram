@@ -81,6 +81,7 @@ private fun buildAdaptiveIconXml(bgResName: String, fgResName: String): String =
 """
 private const val SETTINGS_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramSettingsActivity"
 private const val ABOUT_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexGramAboutActivity"
+private const val LOCK_PLAYER_ACTIVITY = "dev.vortexnode.vortexgram.extension.VortexLockPlayerActivity"
 
 internal val TELEGRAM_COMPAT = Compatibility(
     name = "Telegram Web",
@@ -165,6 +166,27 @@ private val vortexGramResourcePatch = resourcePatch(
 
             ensureActivity(SETTINGS_ACTIVITY)
             ensureActivity(ABOUT_ACTIVITY)
+
+            fun ensureLockPlayerActivity(className: String) {
+                val existing = appNode.getElementsByTagName("activity")
+                for (i in 0 until existing.length) {
+                    val el = existing.item(i) as? Element ?: continue
+                    if (getAttr(el, "name") == className) return
+                }
+                val act = doc.createElement("activity")
+                act.setAttribute("android:name", className)
+                act.setAttribute("android:exported", "false")
+                act.setAttribute("android:launchMode", "singleTask")
+                act.setAttribute("android:excludeFromRecents", "true")
+                act.setAttribute("android:taskAffinity", "")
+                act.setAttribute("android:showWhenLocked", "true")
+                act.setAttribute("android:turnScreenOn", "false")
+                act.setAttribute("android:screenOrientation", "portrait")
+                act.setAttribute("android:configChanges", "orientation|screenSize|screenLayout|keyboardHidden|uiMode")
+                act.setAttribute("android:theme", "@android:style/Theme.DeviceDefault.NoActionBar")
+                appNode.appendChild(act)
+            }
+            ensureLockPlayerActivity(LOCK_PLAYER_ACTIVITY)
 
             if (installedSlots.isNotEmpty()) {
                 val aliases = appNode.getElementsByTagName("activity-alias")

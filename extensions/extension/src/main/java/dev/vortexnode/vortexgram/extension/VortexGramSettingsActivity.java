@@ -1937,6 +1937,19 @@ public class VortexGramSettingsActivity extends Activity {
         card.addView(VortexGramOneUi.createDivider(this));
         card.addView(VortexGramOneUi.createSwitchRow(
             this,
+            VortexGramLocales.t(this, "lockscreen_player_setting"),
+            VortexGramLocales.t(this, "lockscreen_player_setting_sub"),
+            VortexGramPrefs.isLockscreenPlayerEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCKSCREEN_PLAYER_086),
+            checked -> {
+                VortexGramPrefs.setLockscreenPlayerEnabled(this, checked);
+                VortexLockPlayerActivity.syncReceiverState(this);
+                VortexGramLogManager.i(this, "lockscreen_player=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
             VortexGramLocales.t(this, "audio_sleep_timer_setting"),
             VortexGramLocales.t(this, "audio_sleep_timer_setting_sub"),
             VortexGramPrefs.isAudioSleepTimer(this),
@@ -2919,6 +2932,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "disable_proximity_sensor"), "proximity sensor ear screen voice round датчик приближения ухо экран голосовые кружки" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "vortex_audio_player_setting"), "vortex player music audio spotify fullscreen speed queue плеер музыка скорость очередь обложка" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "audio_wave_reactive_setting"), "wave seekbar beat audio reactive visualizer music player волна ползунок ритм бас звук плеер" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "lockscreen_player_setting"), "lockscreen player samsung music screen off cover lyrics экран блокировки плеер музыка обложка" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "audio_sleep_timer_setting"), "sleep timer audio music player fade pause таймер сна музыка плеер пауза затухание" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "audio_lyrics_setting"), "lyrics song text lrclib synced audio player текст песни слова музыка плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "faster_downloads"), "faster download speed boost 512 8 ускорение загрузок скорость" },
