@@ -137,6 +137,11 @@ public final class VortexGramPrefs {
     private static final String KEY_BOTTOM_BAR_TABS_MASK = "vg_bottom_bar_tabs_mask";
     private static final String KEY_BOTTOM_BAR_LONG_TAP = "vg_bottom_bar_long_tap";
     private static final String KEY_HIDE_CHAT_FAB = "vg_hide_chat_fab";
+    private static final String KEY_FOLDER_TAB_STYLE = "vg_folder_tab_style";
+    private static final String KEY_START_FOLDER_ID = "vg_start_folder_id";
+    private static final String KEY_HIDE_ALL_CHATS = "vg_hide_all_chats";
+    private static final String KEY_FOLDER_UNREAD_MODE = "vg_folder_unread_mode";
+    private static final String KEY_CUSTOM_FOLDER_ORDER = "vg_custom_folder_order";
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
@@ -187,6 +192,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_LOCKSCREEN_PLAYER_086 = "feat_lockscreen_player_086";
     public static final String FEATURE_ONEUI_FOLDER_CHIP_089 = "feat_oneui_folder_chip_089";
     public static final String FEATURE_CHAT_LIST_PRO_090 = "feat_chat_list_pro_090";
+    public static final String FEATURE_CHAT_LIST_FOLDERS_091 = "feat_chat_list_folders_091";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -237,7 +243,8 @@ public final class VortexGramPrefs {
         FEATURE_VORTEX_PLAYER_072,
         FEATURE_LOCKSCREEN_PLAYER_086,
         FEATURE_ONEUI_FOLDER_CHIP_089,
-        FEATURE_CHAT_LIST_PRO_090
+        FEATURE_CHAT_LIST_PRO_090,
+        FEATURE_CHAT_LIST_FOLDERS_091
     };
 
     private static volatile Context appContext;
@@ -1499,5 +1506,57 @@ public final class VortexGramPrefs {
     public static void setHideChatFabEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_HIDE_CHAT_FAB, enabled).apply();
+    }
+
+    public static int getFolderTabStyle(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = (p != null) ? p.getInt(KEY_FOLDER_TAB_STYLE, VortexGramChatList.FOLDER_STYLE_ICONS_TEXT) : VortexGramChatList.FOLDER_STYLE_ICONS_TEXT;
+        return Math.max(0, Math.min(2, v));
+    }
+
+    public static void setFolderTabStyle(Context ctx, int style) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_FOLDER_TAB_STYLE, Math.max(0, Math.min(2, style))).apply();
+    }
+
+    public static int getStartFolderId(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getInt(KEY_START_FOLDER_ID, -1) : -1;
+    }
+
+    public static void setStartFolderId(Context ctx, int folderId) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_START_FOLDER_ID, folderId).apply();
+    }
+
+    public static boolean isHideAllChatsEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HIDE_ALL_CHATS, false);
+    }
+
+    public static void setHideAllChatsEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_ALL_CHATS, enabled).apply();
+    }
+
+    public static int getFolderUnreadMode(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = (p != null) ? p.getInt(KEY_FOLDER_UNREAD_MODE, VortexGramChatList.FOLDER_UNREAD_STANDARD) : VortexGramChatList.FOLDER_UNREAD_STANDARD;
+        return Math.max(0, Math.min(2, v));
+    }
+
+    public static void setFolderUnreadMode(Context ctx, int mode) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_FOLDER_UNREAD_MODE, Math.max(0, Math.min(2, mode))).apply();
+    }
+
+    public static String getCustomFolderOrder(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getString(KEY_CUSTOM_FOLDER_ORDER, "") : "";
+    }
+
+    public static void setCustomFolderOrder(Context ctx, String csv) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putString(KEY_CUSTOM_FOLDER_ORDER, csv != null ? csv : "").apply();
     }
 }

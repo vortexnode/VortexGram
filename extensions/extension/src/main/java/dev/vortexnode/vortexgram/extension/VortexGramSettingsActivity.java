@@ -651,7 +651,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
-                || (VortexGramChatList.isChatListPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090)),
+                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -1368,6 +1368,46 @@ public class VortexGramSettingsActivity extends Activity {
         }
 
         LinearLayout card = VortexGramOneUi.createCard(this);
+        if (VortexGramChatList.isChatListPatched()) {
+            boolean isNew52 = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091);
+            card.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "cl_folder_tab_style"),
+                getFolderTabStyleLabel(),
+                isNew52,
+                v -> showFolderTabStyleDialog()
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "cl_start_folder"),
+                getStartFolderLabel(),
+                isNew52,
+                v -> showStartFolderDialog()
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "cl_hide_all_chats"),
+                VortexGramLocales.t(this, "cl_hide_all_chats_sub"),
+                VortexGramPrefs.isHideAllChatsEnabled(this),
+                isNew52,
+                checked -> {
+                    VortexGramPrefs.setHideAllChatsEnabled(this, checked);
+                    VortexGramLogManager.i(this, "hide_all_chats=" + checked);
+                    VortexGramChatList.refreshFolderTabs(this);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "cl_folder_unread_mode"),
+                getFolderUnreadModeLabel(),
+                isNew52,
+                v -> showFolderUnreadModeDialog()
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+        }
         card.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "disable_pull_to_archive"),
@@ -3213,6 +3253,10 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_bottom_bar"), "bottom bar navigation tabs compact scroll hide contacts news нижняя панель вкладки контакты новости скрыть компактная" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_bottom_bar_long_tap"), "bottom bar long tap quick menu archive folders accounts долгий тап быстрые действия" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_chat_fab"), "hide fab floating button new chat pencil скрыть кнопку нового чата карандаш" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_tab_style"), "folder tab style icons text emoji папки вкладки стиль иконки текст" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_start_folder"), "start default folder open launch стартовая папка по умолчанию" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_all_chats"), "hide all chats folder tab скрыть все чаты вкладка" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_unread_mode"), "unread counter badge muted folders счетчики непрочитанные заглушенные папки" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_gif"), "confirm gif animation send подтверждение гиф анимация" },
@@ -3341,6 +3385,101 @@ public class VortexGramSettingsActivity extends Activity {
             body.addView(card);
         }
         return wrapScroll(body);
+    }
+
+    private String getFolderTabStyleLabel() {
+        int s = VortexGramPrefs.getFolderTabStyle(this);
+        if (s == VortexGramChatList.FOLDER_STYLE_ICONS_ONLY) return VortexGramLocales.t(this, "cl_folder_style_icons");
+        if (s == VortexGramChatList.FOLDER_STYLE_TEXT_ONLY) return VortexGramLocales.t(this, "cl_folder_style_text");
+        return VortexGramLocales.t(this, "cl_folder_style_both");
+    }
+
+    private void showFolderTabStyleDialog() {
+        final String[] labels = {
+            VortexGramLocales.t(this, "cl_folder_style_both"),
+            VortexGramLocales.t(this, "cl_folder_style_icons"),
+            VortexGramLocales.t(this, "cl_folder_style_text")
+        };
+        int cur = VortexGramPrefs.getFolderTabStyle(this);
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "cl_folder_tab_style"))
+            .setSingleChoiceItems(labels, cur, (d, which) -> {
+                if (which >= 0 && which < labels.length) {
+                    VortexGramPrefs.setFolderTabStyle(this, which);
+                    VortexGramLogManager.i(this, "folder_tab_style=" + which);
+                    VortexGramChatList.refreshFolderTabs(this);
+                    d.dismiss();
+                    showPage(PAGE_CHAT_LIST, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
+    }
+
+    private String getStartFolderLabel() {
+        int id = VortexGramPrefs.getStartFolderId(this);
+        if (id < 0) return VortexGramLocales.t(this, "cl_start_folder_default");
+        java.util.ArrayList<VortexGramChatList.FolderEntry> list = VortexGramChatList.getAvailableFoldersForSettings(this);
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).id == id) return list.get(i).name;
+        }
+        return VortexGramLocales.t(this, "cl_start_folder_default");
+    }
+
+    private void showStartFolderDialog() {
+        final java.util.ArrayList<VortexGramChatList.FolderEntry> folders = VortexGramChatList.getAvailableFoldersForSettings(this);
+        final String[] labels = new String[folders.size() + 1];
+        final int[] ids = new int[folders.size() + 1];
+        labels[0] = VortexGramLocales.t(this, "cl_start_folder_default");
+        ids[0] = -1;
+        int cur = VortexGramPrefs.getStartFolderId(this);
+        int checkedIdx = 0;
+        for (int i = 0; i < folders.size(); i++) {
+            labels[i + 1] = folders.get(i).name;
+            ids[i + 1] = folders.get(i).id;
+            if (ids[i + 1] == cur) checkedIdx = i + 1;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "cl_start_folder"))
+            .setSingleChoiceItems(labels, checkedIdx, (d, which) -> {
+                if (which >= 0 && which < ids.length) {
+                    VortexGramPrefs.setStartFolderId(this, ids[which]);
+                    VortexGramLogManager.i(this, "start_folder_id=" + ids[which]);
+                    d.dismiss();
+                    showPage(PAGE_CHAT_LIST, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
+    }
+
+    private String getFolderUnreadModeLabel() {
+        int m = VortexGramPrefs.getFolderUnreadMode(this);
+        if (m == VortexGramChatList.FOLDER_UNREAD_UNMUTED) return VortexGramLocales.t(this, "cl_folder_unread_unmuted");
+        if (m == VortexGramChatList.FOLDER_UNREAD_HIDDEN) return VortexGramLocales.t(this, "cl_folder_unread_hidden");
+        return VortexGramLocales.t(this, "cl_folder_unread_std");
+    }
+
+    private void showFolderUnreadModeDialog() {
+        final String[] labels = {
+            VortexGramLocales.t(this, "cl_folder_unread_std"),
+            VortexGramLocales.t(this, "cl_folder_unread_unmuted"),
+            VortexGramLocales.t(this, "cl_folder_unread_hidden")
+        };
+        int cur = VortexGramPrefs.getFolderUnreadMode(this);
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "cl_folder_unread_mode"))
+            .setSingleChoiceItems(labels, cur, (d, which) -> {
+                if (which >= 0 && which < labels.length) {
+                    VortexGramPrefs.setFolderUnreadMode(this, which);
+                    VortexGramLogManager.i(this, "folder_unread_mode=" + which);
+                    VortexGramChatList.refreshFolderTabs(this);
+                    d.dismiss();
+                    showPage(PAGE_CHAT_LIST, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
     }
 
     private void showDoubleTapSeekDialog() {

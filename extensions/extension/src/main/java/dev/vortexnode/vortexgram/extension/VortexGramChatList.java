@@ -18,6 +18,9 @@ import android.net.NetworkRequest;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ReplacementSpan;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -70,6 +73,15 @@ public final class VortexGramChatList {
     public static final int TAB_BIT_CONTACTS = 1 << 2;
     public static final int TAB_BIT_SETTINGS = 1 << 3;
     public static final int TAB_BIT_PROFILE = 1 << 4;
+
+    // Stage 5.2a: Folder tab styles & unread counter modes
+    public static final int FOLDER_STYLE_ICONS_TEXT = 0;
+    public static final int FOLDER_STYLE_ICONS_ONLY = 1;
+    public static final int FOLDER_STYLE_TEXT_ONLY = 2;
+
+    public static final int FOLDER_UNREAD_STANDARD = 0;
+    public static final int FOLDER_UNREAD_UNMUTED = 1;
+    public static final int FOLDER_UNREAD_HIDDEN = 2;
 
     private static volatile boolean chatListPatched = false;
 
@@ -146,6 +158,30 @@ public final class VortexGramChatList {
         return s;
     }
 
+    // Resolved R8 metadata for Stage 5.2a (Folders & Counters)
+    private static volatile String fMsgCtrlClass = "";
+    private static volatile String fMsgGetFiltersMethod = "";
+    private static volatile String fMsgGetDialogsMethod = "";
+    private static volatile String fMsgIsMutedMethod = "";
+    private static volatile String fDfIdField = "";
+    private static volatile String fDfNameField = "";
+    private static volatile String fDfOrderField = "";
+    private static volatile String fDfDialogsField = "";
+    private static volatile String fDlgUpdateTabsMethod = "";
+    private static volatile String fDlgScrollToFilterMethod = "";
+    private static volatile String fDelegateDialogsField = "";
+
+    private static final WeakHashMap<Object, Boolean> startFolderApplied = new WeakHashMap<>();
+    private static volatile boolean folderTabsDirty = false;
+    private static volatile Field cachedDlgUnreadCountField = null;
+    private static volatile Field cachedDlgUnreadMarkField = null;
+    private static volatile Field cachedDlgIdField = null;
+
+    private static String getFoldersMeta() {
+        String s = "";
+        return s;
+    }
+
     private static void ensureMetaParsed() {
         if (metaParsed) return;
         metaParsed = true;
@@ -177,6 +213,20 @@ public final class VortexGramChatList {
                 if (dlg.length >= 10) dlCancelMethod = dlg[9];
                 if (dlg.length >= 11) itemOptClass = dlg[10];
                 if (dlg.length >= 12) itemOptFactoryMethod = dlg[11];
+            }
+            String[] fl = getFoldersMeta().split("\\|", -1);
+            if (fl.length >= 11) {
+                fMsgCtrlClass = fl[0];
+                fMsgGetFiltersMethod = fl[1];
+                fMsgGetDialogsMethod = fl[2];
+                fMsgIsMutedMethod = fl[3];
+                fDfIdField = fl[4];
+                fDfNameField = fl[5];
+                fDfOrderField = fl[6];
+                fDfDialogsField = fl[7];
+                fDlgUpdateTabsMethod = fl[8];
+                fDlgScrollToFilterMethod = fl[9];
+                fDelegateDialogsField = fl[10];
             }
         } catch (Throwable ignored) {}
     }
@@ -758,6 +808,10 @@ public final class VortexGramChatList {
         activeDialogsRef = new WeakReference<>(dialogsActivity);
         try {
             Context ctx = getFragmentContext(dialogsActivity);
+            if (folderTabsDirty) {
+                folderTabsDirty = false;
+                invokeUpdateFilterTabs(dialogsActivity);
+            }
             if (ctx == null) return;
             ensureHeaderButtons(ctx, dialogsActivity);
             enforceFabVisibility(dialogsActivity);
@@ -1936,5 +1990,453 @@ public final class VortexGramChatList {
 
     private static float dpf(Context ctx, float value) {
         return value * ctx.getResources().getDisplayMetrics().density;
+    }
+
+    // =========================================================================
+    // 6. Stage 5.2a: Folders, Reorder All Chats, Tab Style, Start Folder, Counters
+    // =========================================================================
+
+    public static final class FolderEntry {
+        public final int id;
+        public final String name;
+
+        public FolderEntry(int id, String name) {
+            this.id = id;
+            this.name = name;
+        }
+    }
+
+    private static Object getMessagesControllerFromFragment(Object fragment) {
+        if (fragment == null) return null;
+        try {
+            Method m = findMethodNoArgs(fragment.getClass(), "getMessagesController");
+            if (m != null) return m.invoke(fragment);
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static Object getActiveMessagesController() {
+        ensureMetaParsed();
+        Object dlg = activeDialogsRef.get();
+        if (dlg != null) {
+            Object mc = getMessagesControllerFromFragment(dlg);
+            if (mc != null) return mc;
+        }
+        if (!fMsgCtrlClass.isEmpty()) {
+            try {
+                Class<?> mcCls = Class.forName(fMsgCtrlClass);
+                int acc = 0;
+                for (Method m : mcCls.getDeclaredMethods()) {
+                    if (java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                            && m.getParameterTypes().length == 1
+                            && m.getParameterTypes()[0] == int.class
+                            && m.getReturnType() == mcCls) {
+                        m.setAccessible(true);
+                        return m.invoke(null, acc);
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ArrayList<Object> getFiltersList(Object msgCtrl) {
+        if (msgCtrl == null || fMsgGetFiltersMethod.isEmpty()) return null;
+        try {
+            Method m = findMethodNoArgs(msgCtrl.getClass(), fMsgGetFiltersMethod);
+            if (m != null) {
+                Object res = m.invoke(msgCtrl);
+                if (res instanceof ArrayList) return (ArrayList<Object>) res;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static int getFilterId(Object filter) {
+        if (filter == null || fDfIdField.isEmpty()) return -1;
+        Object v = getFieldValue(filter, fDfIdField);
+        return (v instanceof Integer) ? (Integer) v : -1;
+    }
+
+    private static String getFilterName(Object filter) {
+        if (filter == null || fDfNameField.isEmpty()) return "";
+        Object v = getFieldValue(filter, fDfNameField);
+        return (v instanceof String) ? (String) v : "";
+    }
+
+    private static void setFilterOrder(Object filter, int order) {
+        if (filter == null || fDfOrderField.isEmpty()) return;
+        try {
+            Field f = findField(filter.getClass(), fDfOrderField);
+            if (f != null) f.setInt(filter, order);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void refreshFolderTabs(Context ctx) {
+        ensureMetaParsed();
+        folderTabsDirty = true;
+        final Object dlg = activeDialogsRef.get();
+        if (dlg != null) {
+            mainHandler.post(() -> {
+                folderTabsDirty = false;
+                invokeUpdateFilterTabs(dlg);
+            });
+        }
+    }
+
+    private static void invokeUpdateFilterTabs(Object dialogsActivity) {
+        if (dialogsActivity == null || fDlgUpdateTabsMethod.isEmpty()) return;
+        try {
+            Method m = findMethodInHierarchy(dialogsActivity.getClass(), fDlgUpdateTabsMethod, boolean.class, boolean.class);
+            if (m != null) {
+                m.invoke(dialogsActivity, true, false);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "invokeUpdateFilterTabs err", t);
+        }
+    }
+
+    /**
+     * Hooked at index 0 of FilterTabsView.addTab(..., isDefault, isLocked) when isDefault == true.
+     * Skips adding "All Chats" tab when Hide All Chats is enabled AND the user has at least 1 custom folder.
+     */
+    public static boolean shouldSkipAllChatsTab(View filterTabsView) {
+        if (filterTabsView == null) return false;
+        ensureMetaParsed();
+        try {
+            Context ctx = filterTabsView.getContext();
+            if (ctx == null || !VortexGramPrefs.isHideAllChatsEnabled(ctx)) return false;
+            Object mc = getActiveMessagesController();
+            ArrayList<Object> filters = getFiltersList(mc);
+            if (filters == null || filters.size() <= 1) return false;
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Hooked inside FilterTabsView.addTab right after Emoji + AnimatedEmoji spans are applied.
+     * Applies user-selected folder tab style: 0 = Icons+Text, 1 = Icons only, 2 = Text only.
+     * Always falls back to non-empty title so no tab ever becomes blank.
+     */
+    public static CharSequence formatFolderTabTitle(View filterTabsView, CharSequence title, boolean isDefault) {
+        if (filterTabsView == null || title == null || title.length() == 0) return title;
+        try {
+            Context ctx = filterTabsView.getContext();
+            if (ctx == null) return title;
+            int style = VortexGramPrefs.getFolderTabStyle(ctx);
+            if (style == FOLDER_STYLE_ICONS_TEXT) return title;
+
+            if (style == FOLDER_STYLE_ICONS_ONLY) {
+                SpannableStringBuilder icons = new SpannableStringBuilder();
+                if (title instanceof Spanned) {
+                    Spanned sp = (Spanned) title;
+                    ReplacementSpan[] spans = sp.getSpans(0, sp.length(), ReplacementSpan.class);
+                    if (spans != null && spans.length > 0) {
+                        java.util.Arrays.sort(spans, (a, b) -> Integer.compare(sp.getSpanStart(a), sp.getSpanStart(b)));
+                        int lastEnd = -1;
+                        for (ReplacementSpan span : spans) {
+                            int s = sp.getSpanStart(span);
+                            int e = sp.getSpanEnd(span);
+                            if (s >= lastEnd && e > s) {
+                                int dstStart = icons.length();
+                                icons.append(sp.subSequence(s, e));
+                                icons.setSpan(span, dstStart, icons.length(), sp.getSpanFlags(span));
+                                lastEnd = e;
+                            }
+                        }
+                    }
+                }
+                if (icons.length() > 0) return icons;
+                StringBuilder rawEmoji = new StringBuilder();
+                String s = title.toString();
+                for (int i = 0; i < s.length(); ) {
+                    int cp = s.codePointAt(i);
+                    int count = Character.charCount(cp);
+                    if (isEmojiCodePoint(cp)) {
+                        rawEmoji.appendCodePoint(cp);
+                    }
+                    i += count;
+                }
+                if (rawEmoji.length() > 0) return rawEmoji.toString();
+                if (isDefault) return "\uD83D\uDCAC";
+                return title;
+            }
+
+            if (style == FOLDER_STYLE_TEXT_ONLY) {
+                SpannableStringBuilder textOnly = new SpannableStringBuilder(title);
+                ReplacementSpan[] spans = textOnly.getSpans(0, textOnly.length(), ReplacementSpan.class);
+                if (spans != null && spans.length > 0) {
+                    java.util.Arrays.sort(spans, (a, b) -> Integer.compare(textOnly.getSpanStart(b), textOnly.getSpanStart(a)));
+                    for (ReplacementSpan span : spans) {
+                        int s = textOnly.getSpanStart(span);
+                        int e = textOnly.getSpanEnd(span);
+                        if (s >= 0 && e > s && e <= textOnly.length()) {
+                            textOnly.delete(s, e);
+                        }
+                    }
+                }
+                StringBuilder cleaned = new StringBuilder();
+                String rem = textOnly.toString();
+                for (int i = 0; i < rem.length(); ) {
+                    int cp = rem.codePointAt(i);
+                    int count = Character.charCount(cp);
+                    if (!isEmojiCodePoint(cp) && cp != 0xFE0F && cp != 0x200D) {
+                        cleaned.appendCodePoint(cp);
+                    }
+                    i += count;
+                }
+                String trimmed = cleaned.toString().trim();
+                return trimmed.isEmpty() ? title : trimmed;
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "formatFolderTabTitle err", t);
+        }
+        return title;
+    }
+
+    private static boolean isEmojiCodePoint(int cp) {
+        return (cp >= 0x1F300 && cp <= 0x1FAFF)
+                || (cp >= 0x2600 && cp <= 0x27BF)
+                || (cp >= 0x1F1E6 && cp <= 0x1F1FF)
+                || (cp >= 0x2300 && cp <= 0x23FF);
+    }
+
+    /**
+     * Hooked at index 0 of DialogsActivity$FilterTabsViewDelegate.getTabCounter(int tabId).
+     * Returns -1 to use stock Telegram counter, 0 to hide badge, or exact unmuted unread count.
+     */
+    public static int overrideTabCounter(Object delegate, int tabId) {
+        if (delegate == null) return -1;
+        ensureMetaParsed();
+        try {
+            if (fDelegateDialogsField.isEmpty()) return -1;
+            Object dlg = getFieldValue(delegate, fDelegateDialogsField);
+            if (dlg == null) return -1;
+            Context ctx = getFragmentContext(dlg);
+            if (ctx == null) return -1;
+            int mode = VortexGramPrefs.getFolderUnreadMode(ctx);
+            if (mode == FOLDER_UNREAD_STANDARD) return -1;
+            if (mode == FOLDER_UNREAD_HIDDEN) return 0;
+
+            Object mc = getMessagesControllerFromFragment(dlg);
+            if (mc == null || fMsgIsMutedMethod.isEmpty()) return -1;
+            ArrayList<Object> filters = getFiltersList(mc);
+            if (filters == null || tabId < 0 || tabId >= filters.size()) return -1;
+
+            Object filter = filters.get(tabId);
+            int filterId = getFilterId(filter);
+            ArrayList<?> dialogs = null;
+            if (filterId == 0) {
+                if (!fMsgGetDialogsMethod.isEmpty()) {
+                    Method getDlgs = findMethodInHierarchy(mc.getClass(), fMsgGetDialogsMethod, int.class);
+                    if (getDlgs != null) {
+                        Object res = getDlgs.invoke(mc, 0);
+                        if (res instanceof ArrayList) dialogs = (ArrayList<?>) res;
+                    }
+                }
+            } else {
+                if (!fDfDialogsField.isEmpty()) {
+                    Object res = getFieldValue(filter, fDfDialogsField);
+                    if (res instanceof ArrayList) dialogs = (ArrayList<?>) res;
+                }
+            }
+            if (dialogs == null) return -1;
+
+            Method isMuted = findMethodInHierarchy(mc.getClass(), fMsgIsMutedMethod, long.class, long.class, Class.forName("org.telegram.tgnet.TLRPC$Chat"));
+            if (isMuted == null) return -1;
+
+            int count = 0;
+            for (int i = 0; i < dialogs.size(); i++) {
+                Object d = dialogs.get(i);
+                if (d == null) continue;
+                if (cachedDlgUnreadCountField == null) {
+                    cachedDlgUnreadCountField = findField(d.getClass(), "unread_count");
+                    cachedDlgUnreadMarkField = findField(d.getClass(), "unread_mark");
+                    cachedDlgIdField = findField(d.getClass(), "id");
+                }
+                if (cachedDlgUnreadCountField == null || cachedDlgIdField == null) return -1;
+                int unread = cachedDlgUnreadCountField.getInt(d);
+                boolean mark = cachedDlgUnreadMarkField != null && cachedDlgUnreadMarkField.getBoolean(d);
+                if (unread > 0 || mark) {
+                    long did = cachedDlgIdField.getLong(d);
+                    Object mutedObj = isMuted.invoke(mc, did, 0L, null);
+                    boolean muted = (mutedObj instanceof Boolean) && (Boolean) mutedObj;
+                    if (!muted) count++;
+                }
+            }
+            return count;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /**
+     * Hooked at index 0 of DialogsActivity.updateFilterTabs(boolean, boolean).
+     * 1) Restores local custom folder order (including moved "All Chats") if server sync reset it.
+     * 2) Schedules one-time Starting Folder jump on cold start per DialogsActivity instance.
+     */
+    public static void onBeforeUpdateFilterTabs(Object dialogsActivity) {
+        if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
+        ensureMetaParsed();
+        try {
+            Context ctx = getFragmentContext(dialogsActivity);
+            if (ctx == null) return;
+
+            String savedOrder = VortexGramPrefs.getCustomFolderOrder(ctx);
+            if (savedOrder != null && !savedOrder.isEmpty()) {
+                Object mc = getMessagesControllerFromFragment(dialogsActivity);
+                ArrayList<Object> filters = getFiltersList(mc);
+                if (filters != null && filters.size() > 1) {
+                    applySavedFolderOrder(ctx, filters, savedOrder);
+                }
+            }
+
+            synchronized (startFolderApplied) {
+                if (Boolean.TRUE.equals(startFolderApplied.get(dialogsActivity))) return;
+                int startId = VortexGramPrefs.getStartFolderId(ctx);
+                if (startId < 0) return;
+                if (startId == 0 && VortexGramPrefs.isHideAllChatsEnabled(ctx)) return;
+                Object mc = getMessagesControllerFromFragment(dialogsActivity);
+                ArrayList<Object> filters = getFiltersList(mc);
+                if (filters == null || filters.size() <= 1) return;
+                boolean exists = false;
+                for (int i = 0; i < filters.size(); i++) {
+                    if (getFilterId(filters.get(i)) == startId) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) return;
+                startFolderApplied.put(dialogsActivity, Boolean.TRUE);
+                final int targetId = startId;
+                final WeakReference<Object> dlgRef = new WeakReference<>(dialogsActivity);
+                mainHandler.post(() -> {
+                    Object dlg = dlgRef.get();
+                    if (dlg == null || fDlgScrollToFilterMethod.isEmpty()) return;
+                    try {
+                        Method m = findMethodInHierarchy(dlg.getClass(), fDlgScrollToFilterMethod, int.class);
+                        if (m != null) {
+                            m.invoke(dlg, targetId);
+                            VortexGramLogManager.i(ctx, TAG + "start_folder applied id=" + targetId);
+                        }
+                    } catch (Throwable t) {
+                        VortexGramLogManager.e(ctx, TAG + "start_folder err", t);
+                    }
+                });
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "onBeforeUpdateFilterTabs err", t);
+        }
+    }
+
+    private static void applySavedFolderOrder(Context ctx, ArrayList<Object> filters, String csv) {
+        String[] parts = csv.split(",");
+        if (parts.length < 2) return;
+        HashMap<Integer, Integer> posMap = new HashMap<>();
+        for (int i = 0; i < parts.length; i++) {
+            try {
+                posMap.put(Integer.parseInt(parts[i].trim()), i);
+            } catch (NumberFormatException ignored) {}
+        }
+        if (posMap.isEmpty()) return;
+
+        boolean needsReorder = false;
+        int prevRank = -1;
+        for (int i = 0; i < filters.size(); i++) {
+            int fid = getFilterId(filters.get(i));
+            Integer r = posMap.get(fid);
+            int rank = (r != null) ? r : (1000 + i);
+            if (rank < prevRank) {
+                needsReorder = true;
+                break;
+            }
+            prevRank = rank;
+        }
+        if (!needsReorder) return;
+
+        ArrayList<Object> copy = new ArrayList<>(filters);
+        java.util.Collections.sort(copy, (a, b) -> {
+            int idA = getFilterId(a);
+            int idB = getFilterId(b);
+            Integer rA = posMap.get(idA);
+            Integer rB = posMap.get(idB);
+            int kA = (rA != null) ? rA : 10000;
+            int kB = (rB != null) ? rB : 10000;
+            return Integer.compare(kA, kB);
+        });
+        filters.clear();
+        for (int i = 0; i < copy.size(); i++) {
+            Object f = copy.get(i);
+            setFilterOrder(f, i);
+            filters.add(f);
+        }
+        VortexGramLogManager.i(ctx, TAG + "restored custom folder order (" + csv + ")");
+    }
+
+    /**
+     * Called after user drags folders in FilterTabsView or saves order in FiltersSetupActivity.
+     * Persists the current folder ID sequence locally so non-Premium "All Chats" position survives restarts.
+     */
+    public static void onLocalFolderOrderChanged(Object source) {
+        ensureMetaParsed();
+        try {
+            Context ctx = null;
+            Object mc = null;
+            if (source instanceof View) {
+                ctx = ((View) source).getContext();
+                mc = getActiveMessagesController();
+            } else if (source != null) {
+                ctx = getFragmentContext(source);
+                mc = getMessagesControllerFromFragment(source);
+            }
+            if (mc == null) mc = getActiveMessagesController();
+            if (ctx == null) {
+                Object dlg = activeDialogsRef.get();
+                if (dlg != null) ctx = getFragmentContext(dlg);
+            }
+            if (ctx == null || mc == null) return;
+            ArrayList<Object> filters = getFiltersList(mc);
+            if (filters == null || filters.size() < 2) return;
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < filters.size(); i++) {
+                if (i > 0) sb.append(',');
+                sb.append(getFilterId(filters.get(i)));
+            }
+            String csv = sb.toString();
+            VortexGramPrefs.setCustomFolderOrder(ctx, csv);
+            VortexGramLogManager.i(ctx, TAG + "saved custom folder order=" + csv);
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "onLocalFolderOrderChanged err", t);
+        }
+    }
+
+    /**
+     * Returns user's live folders for the Starting Folder selector in VortexGram Settings.
+     */
+    public static ArrayList<FolderEntry> getAvailableFoldersForSettings(Context ctx) {
+        ensureMetaParsed();
+        ArrayList<FolderEntry> result = new ArrayList<>();
+        try {
+            Object mc = getActiveMessagesController();
+            ArrayList<Object> filters = getFiltersList(mc);
+            if (filters != null) {
+                for (int i = 0; i < filters.size(); i++) {
+                    Object f = filters.get(i);
+                    int fid = getFilterId(f);
+                    if (fid < 0) continue;
+                    String name = (fid == 0)
+                            ? VortexGramLocales.t(ctx, "cl_folder_all_chats")
+                            : getFilterName(f);
+                    if (name == null || name.trim().isEmpty()) {
+                        name = "#" + fid;
+                    }
+                    result.add(new FolderEntry(fid, name));
+                }
+            }
+        } catch (Throwable ignored) {}
+        return result;
     }
 }

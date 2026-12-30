@@ -25,7 +25,7 @@
     },
     {
       "name": "Chat List & Folders Pro",
-      "description": "Chat list header, bottom bar & folder ergonomics (toggles start OFF):\n• Live Downloads header button with circular progress ring & active counter\n• Live Proxy header button with event-only ping (tap to re-check, long-tap for Proxy settings)\n• Bottom bar modes: Standard, Compact, Hide on scroll, Hidden completely (with automatic overflow menu fallback)\n• Customizable bottom bar tabs (keep both News and Contacts visible together)\n• Quick long-tap menus on Chats & Settings bottom bar tabs\n• Option to hide the floating New Chat button (FAB)"
+      "description": "Chat list header, bottom bar & folder ergonomics (toggles start OFF):\n• Live Downloads header button with circular progress ring & active counter\n• Live Proxy header button with event-only ping (tap to re-check, long-tap for Proxy settings)\n• Bottom bar modes: Standard, Compact, Hide on scroll, Hidden completely (with automatic overflow menu fallback)\n• Customizable bottom bar tabs (keep both News and Contacts visible together)\n• Quick long-tap menus on Chats & Settings bottom bar tabs\n• Option to hide the floating New Chat button (FAB)\n• Move All Chats & reorder folders freely without Premium (persisted locally)\n• Folder tab styles (Icons+Text / Icons only / Text only), Starting folder, Hide All Chats\n• Folder unread counters (Standard / Unmuted only / Hidden)"
     },
     {
       "name": "Change package and app name",

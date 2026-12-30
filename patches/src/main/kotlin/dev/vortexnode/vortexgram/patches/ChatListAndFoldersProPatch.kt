@@ -5,6 +5,7 @@ import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -36,7 +37,10 @@ val chatListAndFoldersProPatch = bytecodePatch(
         "• Bottom bar modes: Standard, Compact, Hide on scroll, Hidden completely (with automatic overflow menu fallback)\n" +
         "• Customizable bottom bar tabs (keep both News and Contacts visible together)\n" +
         "• Quick long-tap menus on Chats & Settings bottom bar tabs\n" +
-        "• Option to hide the floating New Chat button (FAB)",
+        "• Option to hide the floating New Chat button (FAB)" +
+        "\n• Move All Chats & reorder folders freely without Premium (persisted locally)\n" +
+        "• Folder tab styles (Icons+Text / Icons only / Text only), Starting folder, Hide All Chats\n" +
+        "• Folder unread counters (Standard / Unmuted only / Hidden)",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -623,6 +627,389 @@ val chatListAndFoldersProPatch = bytecodePatch(
             }
         }
 
+        // 5b. Stage 5.2a: Folders, Reorder All Chats without Premium, Tab Style, Start Folder, Counters
+        val msgCtrlType = findControllerType("getMessagesController")
+        val userConfigType = findControllerType("getUserConfig")
+        var msgGetFiltersMethod = ""
+        var msgGetDialogsMethod = ""
+        var msgIsMutedMethod = ""
+        var dialogFilterType = ""
+        var dfIdField = ""
+        var dfNameField = ""
+        var dfOrderField = ""
+        var dfDialogsField = ""
+        var dfIsDefaultMethod = ""
+        var filterTabsViewType = ""
+        var addTabMethodName = ""
+        var dlgUpdateTabsMethod = ""
+        var dlgScrollToFilterMethod = ""
+        var delegateDialogsField = ""
+
+        // 5b.1 Resolve DialogsActivity.updateFilterTabs(ZZ)V, FilterTabsView, addTab, scrollToFilterId(I)V
+        if (dialogsDef != null) {
+            val mutDlg = mutableClassDefBy(dialogsDef!!)
+            val updateTabsM = mutDlg.methods.firstOrNull { m ->
+                m.parameters.size == 2 &&
+                    m.parameters[0].type == "Z" &&
+                    m.parameters[1].type == "Z" &&
+                    m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null &&
+                            ref.parameterTypes.size == 7 &&
+                            ref.parameterTypes[0].toString() == "I" &&
+                            ref.parameterTypes[1].toString() == "I" &&
+                            ref.parameterTypes[2].toString() == "Ljava/lang/String;" &&
+                            ref.parameterTypes[3].toString() == "Ljava/util/ArrayList;" &&
+                            ref.parameterTypes[4].toString() == "Z" &&
+                            ref.parameterTypes[5].toString() == "Z" &&
+                            ref.parameterTypes[6].toString() == "Z" &&
+                            ref.returnType == "V"
+                    } == true
+            }
+            if (updateTabsM != null) {
+                dlgUpdateTabsMethod = updateTabsM.name
+                val addRef = updateTabsM.implementation!!.instructions
+                    .mapNotNull { (it as? ReferenceInstruction)?.reference as? MethodReference }
+                    .firstOrNull {
+                        it.parameterTypes.size == 7 &&
+                            it.parameterTypes[2].toString() == "Ljava/lang/String;" &&
+                            it.parameterTypes[3].toString() == "Ljava/util/ArrayList;" &&
+                            it.returnType == "V"
+                    }
+                if (addRef != null) {
+                    filterTabsViewType = addRef.definingClass
+                    addTabMethodName = addRef.name
+                }
+                updateTabsM.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onBeforeUpdateFilterTabs(Ljava/lang/Object;)V",
+                )
+            }
+
+            if (filterTabsViewType.isNotEmpty()) {
+                val scrollM = mutDlg.methods.firstOrNull { m ->
+                    m.parameters.size == 1 &&
+                        m.parameters[0].type == "I" &&
+                        m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null && ref.definingClass == filterTabsViewType && ref.name == "getTabsCount"
+                        } == true
+                }
+                if (scrollM != null) {
+                    dlgScrollToFilterMethod = scrollM.name
+                }
+            }
+        }
+
+        // 5b.2 Resolve FiltersSetupActivity.saveOrder -> msgGetFiltersMethod, dialogFilterType, dfIdField
+        val filtersSetupDef = classDefByOrNull("Lorg/telegram/ui/FiltersSetupActivity;")
+        if (filtersSetupDef != null) {
+            val mutFsa = mutableClassDefBy(filtersSetupDef)
+            val saveOrderM = mutFsa.methods.firstOrNull { m ->
+                m.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference
+                    ref != null && ref.toString().contains("TL_messages_updateDialogFiltersOrder")
+                } == true
+            }
+            if (saveOrderM != null) {
+                val insns = saveOrderM.implementation!!.instructions.toList()
+                for (i in insns.indices) {
+                    val ref = (insns[i] as? ReferenceInstruction)?.reference
+                    if (ref is MethodReference && ref.definingClass == msgCtrlType &&
+                        ref.parameterTypes.isEmpty() && ref.returnType == "Ljava/util/ArrayList;"
+                    ) {
+                        msgGetFiltersMethod = ref.name
+                    }
+                    if (ref is FieldReference && ref.type == "I" &&
+                        insns[i].opcode == Opcode.IGET &&
+                        (insns.getOrNull(i - 1) as? ReferenceInstruction)?.reference?.toString()
+                            ?.contains("TL_messages_updateDialogFiltersOrder;->order") == true
+                    ) {
+                        dialogFilterType = ref.definingClass
+                        dfIdField = ref.name
+                    }
+                }
+                if (dialogFilterType.isEmpty()) {
+                    for (insn in insns) {
+                        val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                        if (insn.opcode == Opcode.IGET && ref.type == "I" &&
+                            ref.definingClass != filtersSetupDef.type &&
+                            !ref.definingClass.startsWith("Lorg/telegram/")
+                        ) {
+                            dialogFilterType = ref.definingClass
+                            dfIdField = ref.name
+                            break
+                        }
+                    }
+                }
+                saveOrderM.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onLocalFolderOrderChanged(Ljava/lang/Object;)V",
+                )
+            }
+        }
+
+        // 5b.3 Resolve DialogFilter fields (name, dialogs, isDefault)
+        if (dialogFilterType.isNotEmpty()) {
+            classDefByOrNull(dialogFilterType)?.let { dfCls ->
+                dfNameField = dfCls.fields.firstOrNull { it.type == "Ljava/lang/String;" }?.name.orEmpty()
+                dfIsDefaultMethod = dfCls.methods.firstOrNull { m ->
+                    m.parameters.isEmpty() && m.returnType == "Z" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            ref != null && ref.definingClass == dialogFilterType && ref.name == dfIdField
+                        } == true
+                }?.name.orEmpty()
+                val ctor = dfCls.methods.firstOrNull { it.name == "<init>" && it.parameters.isEmpty() }
+                var seenSparse = false
+                for (insn in ctor?.implementation?.instructions.orEmpty()) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                    if (insn.opcode == Opcode.IPUT_OBJECT && ref.definingClass == dialogFilterType) {
+                        if (ref.type.contains("LongSparseIntArray")) {
+                            seenSparse = true
+                        } else if (seenSparse && ref.type == "Ljava/util/ArrayList;") {
+                            dfDialogsField = ref.name
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5b.4 Resolve MessagesController methods (getDialogs, isDialogMuted) & bypass forced All-Chats reset in C5(Z)V
+        if (msgCtrlType.isNotEmpty()) {
+            classDefByOrNull(msgCtrlType)?.let { mcCls ->
+                val mutMc = mutableClassDefBy(mcCls)
+                msgGetDialogsMethod = mutMc.methods.firstOrNull { m ->
+                    m.parameters.size == 1 && m.parameters[0].type == "I" &&
+                        m.returnType == "Ljava/util/ArrayList;" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null && ref.definingClass == "Landroid/util/SparseArray;" && ref.name == "get"
+                        } == true
+                }?.name.orEmpty()
+
+                msgIsMutedMethod = mutMc.methods.firstOrNull { m ->
+                    m.parameters.size == 3 &&
+                        m.parameters[0].type == "J" &&
+                        m.parameters[1].type == "J" &&
+                        m.parameters[2].type == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" &&
+                        m.returnType == "Z" &&
+                        m.implementation?.instructions?.any { insn ->
+                            ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "notify2_"
+                        } == true
+                }?.name.orEmpty()
+
+                if (dialogFilterType.isNotEmpty() && dfIsDefaultMethod.isNotEmpty()) {
+                    val updatePremFiltersM = mutMc.methods.firstOrNull { m ->
+                        m.parameters.size == 1 && m.parameters[0].type == "Z" && m.returnType == "V" &&
+                            m.implementation?.instructions?.let { insns ->
+                                val hasIsDef = insns.any {
+                                    val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                                    ref != null && ref.definingClass == dialogFilterType && ref.name == dfIsDefaultMethod
+                                }
+                                val hasRemove = insns.any {
+                                    val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                                    ref != null && ref.definingClass == "Ljava/util/ArrayList;" && ref.name == "remove"
+                                }
+                                val hasAddAt = insns.any {
+                                    val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                                    ref != null && ref.definingClass == "Ljava/util/ArrayList;" && ref.name == "add" && ref.parameterTypes.size == 2
+                                }
+                                hasIsDef && hasRemove && hasAddAt
+                            } == true
+                    }
+                    if (updatePremFiltersM != null) {
+                        val insns = updatePremFiltersM.implementation!!.instructions.toList()
+                        for (i in 0 until insns.size - 1) {
+                            val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                            if (ref != null && ref.definingClass == dialogFilterType && ref.name == dfIsDefaultMethod &&
+                                insns[i + 1].opcode == Opcode.MOVE_RESULT
+                            ) {
+                                val resReg = (insns[i + 1] as OneRegisterInstruction).registerA
+                                updatePremFiltersM.addInstructions(i + 2, "const/4 v$resReg, 0x1")
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5b.5 Unlock moving "All Chats" without Premium in TouchHelperCallback (Lgc4;) + save order on drop
+        if (filterTabsViewType.isNotEmpty()) {
+            var touchHelperDef: ClassDef? = null
+            classDefForEach { cls ->
+                if (touchHelperDef != null) return@classDefForEach
+                val hasFsaCtor = cls.methods.any {
+                    it.name == "<init>" && it.parameters.size == 1 &&
+                        it.parameters[0].type == "Lorg/telegram/ui/FiltersSetupActivity;"
+                }
+                val hasTabsCtor = cls.methods.any {
+                    it.name == "<init>" && it.parameters.size == 1 &&
+                        it.parameters[0].type == filterTabsViewType
+                }
+                if (hasFsaCtor && hasTabsCtor) {
+                    touchHelperDef = cls
+                }
+            }
+            if (touchHelperDef != null) {
+                val mutTh = mutableClassDefBy(touchHelperDef!!)
+                val flagsM = mutTh.methods.firstOrNull { m ->
+                    m.parameters.size == 2 &&
+                        m.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                        m.returnType == "I"
+                }
+                if (flagsM != null && userConfigType.isNotEmpty()) {
+                    val insns = flagsM.implementation!!.instructions.toList()
+                    for (i in 0 until insns.size - 1) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (ref != null && ref.definingClass == userConfigType &&
+                            ref.parameterTypes.isEmpty() && ref.returnType == "Z" &&
+                            insns[i + 1].opcode == Opcode.MOVE_RESULT
+                        ) {
+                            val resReg = (insns[i + 1] as OneRegisterInstruction).registerA
+                            flagsM.addInstructions(i + 2, "const/4 v$resReg, 0x1")
+                            break
+                        }
+                    }
+                }
+
+                val moveM = mutTh.methods.firstOrNull { m ->
+                    m.parameters.size == 3 &&
+                        m.parameters[0].type == "Landroidx/recyclerview/widget/RecyclerView;" &&
+                        m.returnType == "Z"
+                }
+                if (moveM != null && userConfigType.isNotEmpty()) {
+                    val insns = moveM.implementation!!.instructions.toList()
+                    if (dialogFilterType.isNotEmpty()) {
+                        for (insn in insns) {
+                            val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (insn.opcode == Opcode.IPUT && ref.definingClass == dialogFilterType && ref.type == "I") {
+                                dfOrderField = ref.name
+                                break
+                            }
+                        }
+                    }
+                    val returnIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN }
+                    for (retIdx in returnIndices.asReversed()) {
+                        val retReg = (insns[retIdx] as OneRegisterInstruction).registerA
+                        val label = "vg_skip_order_$retIdx"
+                        val scratch = if (retReg == 1) 2 else 1
+                        moveM.addInstructions(
+                            retIdx,
+                            """
+                            if-eqz v$retReg, :$label
+                            const/4 v$scratch, 0x0
+                            invoke-static {v$scratch}, $CHAT_LIST_HELPER_CLASS->onLocalFolderOrderChanged(Ljava/lang/Object;)V
+                            :$label
+                            """.trimIndent(),
+                        )
+                    }
+                    val insnsAfter = moveM.implementation!!.instructions.toList()
+                    for (i in 0 until insnsAfter.size - 1) {
+                        val ref = (insnsAfter[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (ref != null && ref.definingClass == userConfigType &&
+                            ref.parameterTypes.isEmpty() && ref.returnType == "Z" &&
+                            insnsAfter[i + 1].opcode == Opcode.MOVE_RESULT
+                        ) {
+                            val resReg = (insnsAfter[i + 1] as OneRegisterInstruction).registerA
+                            moveM.addInstructions(i + 2, "const/4 v$resReg, 0x1")
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5b.6 Hook FilterTabsView.addTab(IILString;ArrayList;ZZZ)V for Hide All Chats + Tab Style
+        if (filterTabsViewType.isNotEmpty() && addTabMethodName.isNotEmpty()) {
+            classDefByOrNull(filterTabsViewType)?.let { ftvCls ->
+                val mutFtv = mutableClassDefBy(ftvCls)
+                val addTabM = mutFtv.methods.firstOrNull { m ->
+                    m.name == addTabMethodName && m.parameters.size == 7 && m.returnType == "V"
+                }
+                if (addTabM != null) {
+                    val insns = addTabM.implementation!!.instructions.toList()
+                    val tabInitIdx = insns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        insn.opcode == Opcode.INVOKE_DIRECT &&
+                            ref != null && ref.name == "<init>" &&
+                            ref.parameterTypes.size == 4 &&
+                            ref.parameterTypes[0].toString() == filterTabsViewType &&
+                            ref.parameterTypes[1].toString() == "I" &&
+                            ref.parameterTypes[2].toString() == "Ljava/lang/CharSequence;" &&
+                            ref.parameterTypes[3].toString() == "Z"
+                    }
+                    if (tabInitIdx > 0) {
+                        addTabM.addInstructions(
+                            tabInitIdx,
+                            """
+                            move-object/from16 v1, p0
+                            move-object/from16 v2, p3
+                            move/from16 v3, p6
+                            invoke-static {v1, v2, v3}, $CHAT_LIST_HELPER_CLASS->formatFolderTabTitle(Landroid/view/View;Ljava/lang/CharSequence;Z)Ljava/lang/CharSequence;
+                            move-result-object p3
+                            """.trimIndent(),
+                        )
+                    }
+                    addTabM.addInstructions(
+                        0,
+                        """
+                        if-eqz p6, :vg_keep_all_chats
+                        move-object/from16 v0, p0
+                        invoke-static {v0}, $CHAT_LIST_HELPER_CLASS->shouldSkipAllChatsTab(Landroid/view/View;)Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_all_chats
+                        return-void
+                        :vg_keep_all_chats
+                        """.trimIndent(),
+                    )
+                }
+            }
+        }
+
+        // 5b.7 Hook DialogsActivity$FilterTabsViewDelegate.getTabCounter(I)I (Lxe3;->p(I)I)
+        if (dialogsDef != null && filterTabsViewType.isNotEmpty()) {
+            val delegateIface = classDefByOrNull(filterTabsViewType)?.methods?.firstOrNull {
+                it.name == "setDelegate" && it.parameters.size == 1
+            }?.parameters?.get(0)?.type.orEmpty()
+            if (delegateIface.isNotEmpty()) {
+                var dlgDelegateDef: ClassDef? = null
+                classDefForEach { cls ->
+                    if (dlgDelegateDef != null) return@classDefForEach
+                    if (!cls.interfaces.contains(delegateIface)) return@classDefForEach
+                    val hasDlgField = cls.fields.any { it.type == dialogsDef!!.type }
+                    if (hasDlgField) {
+                        dlgDelegateDef = cls
+                    }
+                }
+                if (dlgDelegateDef != null) {
+                    delegateDialogsField = dlgDelegateDef!!.fields.firstOrNull { it.type == dialogsDef!!.type }?.name.orEmpty()
+                    val mutDel = mutableClassDefBy(dlgDelegateDef!!)
+                    val counterM = mutDel.methods.firstOrNull { m ->
+                        m.parameters.size == 1 && m.parameters[0].type == "I" && m.returnType == "I" &&
+                            m.implementation?.instructions?.any { insn ->
+                                val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                ref != null && ref.definingClass == filterTabsViewType && ref.name == "getDefaultTabId"
+                            } == true
+                    }
+                    counterM?.addInstructions(
+                        0,
+                        """
+                        invoke-static/range {p0 .. p1}, $CHAT_LIST_HELPER_CLASS->overrideTabCounter(Ljava/lang/Object;I)I
+                        move-result v0
+                        if-ltz v0, :vg_orig_tab_cnt
+                        return v0
+                        :vg_orig_tab_cnt
+                        """.trimIndent(),
+                    )
+                }
+            }
+        }
+
         // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
         //    and embed resolved R8 metadata directly in VortexGramChatList meta getters.
         val appLoaderDef = findApplicationLoaderDef()
@@ -652,6 +1039,16 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 0,
                 """
                 const-string v0, "$dlgMeta"
+                return-object v0
+                """.trimIndent(),
+            )
+            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField"
+            mutHelper.methods.firstOrNull {
+                it.name == "getFoldersMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$foldersMeta"
                 return-object v0
                 """.trimIndent(),
             )
