@@ -203,7 +203,7 @@ public final class VortexGramChatList {
                 + " mask=" + VortexGramPrefs.getBottomBarTabsMask(ctx)
                 + " longTap=" + VortexGramPrefs.isBottomBarLongTapEnabled(ctx));
         } catch (Throwable t) {
-            VortexGramLogManager.e(null, TAG + "onMainTabsCreated err: " + t.getMessage());
+            VortexGramLogManager.e(null, TAG + "onMainTabsCreated err", t);
         }
     }
 
@@ -431,7 +431,7 @@ public final class VortexGramChatList {
                 + " proxyBtn=" + VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)
                 + " hideFab=" + VortexGramPrefs.isHideChatFabEnabled(ctx));
         } catch (Throwable t) {
-            VortexGramLogManager.e(null, TAG + "onDialogsCreated err: " + t.getMessage());
+            VortexGramLogManager.e(null, TAG + "onDialogsCreated err", t);
         }
     }
 
@@ -558,7 +558,7 @@ public final class VortexGramChatList {
             overflowInjectCount.incrementAndGet();
             VortexGramLogManager.d(ctx, TAG + "injected hidden-bottom-bar fallback items into overflow menu");
         } catch (Throwable t) {
-            VortexGramLogManager.e(null, TAG + "onDialogsOverflowMenu err: " + t.getMessage());
+            VortexGramLogManager.e(null, TAG + "onDialogsOverflowMenu err", t);
         }
     }
 
@@ -814,7 +814,7 @@ public final class VortexGramChatList {
                 }
             }, 8000L);
         } catch (Throwable t) {
-            VortexGramLogManager.e(ctx, TAG + "triggerProxyPing err: " + t.getMessage());
+            VortexGramLogManager.e(ctx, TAG + "triggerProxyPing err", t);
             finishProxyPing(ctx, -1L);
         }
     }
