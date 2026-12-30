@@ -71,10 +71,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class VortexGramPlayerView extends FrameLayout {
 
     private static final String TAG_VORTEX_PLAYER = "vg_vortex_player_root";
-    private static final int DEFAULT_TOP_COLOR = 0xFF1C2538;
-    private static final int DEFAULT_MID_COLOR = 0xFF111622;
-    private static final int DEFAULT_BOT_COLOR = 0xFF0A0C12;
-    private static final int DEFAULT_ACCENT_COLOR = 0xFF4DA6FF;
+    static final int DEFAULT_TOP_COLOR = 0xFF1C2538;
+    static final int DEFAULT_MID_COLOR = 0xFF111622;
+    static final int DEFAULT_BOT_COLOR = 0xFF0A0C12;
+    static final int DEFAULT_ACCENT_COLOR = 0xFF4DA6FF;
 
     private final Context ctx;
     private final WeakReference<Object> alertRef;
@@ -3118,7 +3118,7 @@ public final class VortexGramPlayerView extends FrameLayout {
     // Live Animated Mesh Ambient Background & 4-Zone Palette Extraction
     // -------------------------------------------------------------------------
 
-    private static int[] extractLiveMeshPalette(Bitmap bmp) {
+    static int[] extractLiveMeshPalette(Bitmap bmp) {
         try {
             int w = bmp.getWidth();
             int h = bmp.getHeight();
@@ -3214,7 +3214,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         return Color.rgb(r, g, b);
     }
 
-    private static final class LiveAmbientBackgroundView extends View {
+    static final class LiveAmbientBackgroundView extends View {
         private final Paint[] blobPaints = new Paint[] {
             new Paint(Paint.ANTI_ALIAS_FLAG),
             new Paint(Paint.ANTI_ALIAS_FLAG),
@@ -3388,7 +3388,7 @@ public final class VortexGramPlayerView extends FrameLayout {
         }
     }
 
-    private static final class AmbientGlowView extends View {
+    static final class AmbientGlowView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int glowColor = DEFAULT_ACCENT_COLOR;
         private int lastW = 0;
@@ -3430,7 +3430,7 @@ public final class VortexGramPlayerView extends FrameLayout {
     // Samsung One UI 9 Comet SeekBar (Expanding Glowing Wedge + Glass Thumb)
     // -------------------------------------------------------------------------
 
-    private static final class OneUi9CometSeekBar extends View {
+    static final class OneUi9CometSeekBar extends View {
 
         interface OnSeekListener {
             void onSeekStart(float fraction);
