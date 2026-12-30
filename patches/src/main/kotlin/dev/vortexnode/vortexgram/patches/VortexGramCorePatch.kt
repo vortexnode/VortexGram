@@ -1671,6 +1671,55 @@ val vortexGramCorePatch = bytecodePatch(
             }
         }
 
+        // 46. Appearance: One UI 8 glass active folder tab chip (FilterTabsView.drawChild -> GradientDrawable.draw)
+        run {
+            var filterTabsType: String? = null
+            classDefForEach { cls ->
+                if (filterTabsType != null) return@classDefForEach
+                val hasFirstTab = cls.methods.any { it.name == "getFirstTabId" && it.parameters.isEmpty() && it.returnType == "I" }
+                val hasSelector = cls.methods.any {
+                    it.name == "getSelectorDrawable" &&
+                        it.parameters.isEmpty() &&
+                        it.returnType == "Landroid/graphics/drawable/Drawable;"
+                }
+                if (hasFirstTab && hasSelector) {
+                    filterTabsType = cls.type
+                }
+            }
+            if (filterTabsType != null) {
+                val drawChildM = mutableClassDefBy(filterTabsType!!).methods.firstOrNull {
+                    it.name == "drawChild" &&
+                        it.parameters.size == 3 &&
+                        it.parameters[0].type == "Landroid/graphics/Canvas;" &&
+                        it.parameters[1].type == "Landroid/view/View;" &&
+                        it.parameters[2].type == "J" &&
+                        it.returnType == "Z"
+                }
+                val insns = drawChildM?.implementation?.instructions?.toList()
+                if (drawChildM != null && insns != null) {
+                    val drawIdx = insns.indexOfLast { insn ->
+                        if (insn.opcode != Opcode.INVOKE_VIRTUAL) return@indexOfLast false
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: return@indexOfLast false
+                        ref.definingClass == "Landroid/graphics/drawable/GradientDrawable;" &&
+                            ref.name == "draw" &&
+                            ref.parameterTypes == listOf("Landroid/graphics/Canvas;") &&
+                            ref.returnType == "V"
+                    }
+                    if (drawIdx >= 0) {
+                        val fi = insns[drawIdx] as FiveRegisterInstruction
+                        val drReg = fi.registerC
+                        val canvasReg = fi.registerD
+                        if (drReg in 0..15 && canvasReg in 0..15) {
+                            drawChildM.replaceInstruction(
+                                drawIdx,
+                                "invoke-static {v$drReg, v$canvasReg}, $HOOKS_CLASS->drawFolderTabSelector(Landroid/graphics/drawable/GradientDrawable;Landroid/graphics/Canvas;)V",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 22. Chats: Disable double-tap reactions (ChatActivity delegate canPerformDoubleTap & didPressDoubleTap)
         var mediaDataCtrlType: String? = null
         var getDoubleTapMethodName: String? = null

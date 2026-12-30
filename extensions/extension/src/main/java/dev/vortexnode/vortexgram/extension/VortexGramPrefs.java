@@ -49,6 +49,7 @@ public final class VortexGramPrefs {
     public static final String KEY_AUTODOWNLOAD_WHITELIST = "vg_autodownload_whitelist";
     public static final String KEY_AUTODOWNLOAD_TITLE_PREFIX = "vg_autodl_title_";
     public static final String KEY_CYCLIC_FOLDERS = "vg_cyclic_folders";
+    public static final String KEY_ONEUI_FOLDER_CHIP = "vg_oneui_folder_chip";
     public static final String KEY_QUICK_SAVE_BUTTON = "vg_quick_save_button";
     public static final String KEY_ALLOW_SCREENSHOTS = "vg_allow_screenshots";
     public static final String KEY_SHOW_PEER_ID = "vg_show_peer_id";
@@ -176,6 +177,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_AUDIO_PLAYER_069 = "feat_audio_player_069";
     public static final String FEATURE_VORTEX_PLAYER_072 = "feat_vortex_player_072";
     public static final String FEATURE_LOCKSCREEN_PLAYER_086 = "feat_lockscreen_player_086";
+    public static final String FEATURE_ONEUI_FOLDER_CHIP_089 = "feat_oneui_folder_chip_089";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -224,7 +226,8 @@ public final class VortexGramPrefs {
         FEATURE_ICONS_068,
         FEATURE_AUDIO_PLAYER_069,
         FEATURE_VORTEX_PLAYER_072,
-        FEATURE_LOCKSCREEN_PLAYER_086
+        FEATURE_LOCKSCREEN_PLAYER_086,
+        FEATURE_ONEUI_FOLDER_CHIP_089
     };
 
     private static volatile Context appContext;
@@ -592,6 +595,12 @@ public final class VortexGramPrefs {
     }
     public static void setCyclicFoldersEnabled(Context ctx, boolean v) {
         prefs(ctx).edit().putBoolean(KEY_CYCLIC_FOLDERS, v).apply();
+    }
+    public static boolean isOneUiFolderChipEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ONEUI_FOLDER_CHIP, true);
+    }
+    public static void setOneUiFolderChipEnabled(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_ONEUI_FOLDER_CHIP, v).apply();
     }
 
     public static boolean isQuickSaveButtonEnabled(Context ctx) {

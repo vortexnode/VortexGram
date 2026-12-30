@@ -600,6 +600,7 @@ public final class VortexGramLogManager {
             + " | hidden_msgs=" + VortexGramMessageMenu.getHiddenMessagesCount(ctx)
             + " | folder_emojis=" + VortexGramHooks.getSavedFolderEmojisCount(ctx)
             + " | folder_swipes=" + VortexGramHooks.getFolderSwipeDiagSummary()
+            + " | oneui_folder_chip=" + VortexGramPrefs.isOneUiFolderChipEnabled(ctx)
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()

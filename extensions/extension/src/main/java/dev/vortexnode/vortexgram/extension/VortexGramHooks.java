@@ -5272,4 +5272,115 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) {}
     }
 
+    // =========================================================================
+    // One UI 8 Glass Active Folder Tab Chip (FilterTabsView.drawChild)
+    // =========================================================================
+
+    private static final Paint sFolderChipFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint sFolderChipStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final RectF sFolderChipRect = new RectF();
+    private static int sFolderChipLastAccent = 0;
+    private static boolean sFolderChipLastDark = false;
+    private static float sFolderChipLastTop = Float.NaN;
+    private static float sFolderChipLastBottom = Float.NaN;
+    private static volatile boolean sFolderChipLogged = false;
+
+    static {
+        sFolderChipFillPaint.setStyle(Paint.Style.FILL);
+        sFolderChipStrokePaint.setStyle(Paint.Style.STROKE);
+    }
+
+    private static int blendWithWhite(int rgb, float ratio) {
+        int r = Color.red(rgb);
+        int g = Color.green(rgb);
+        int b = Color.blue(rgb);
+        r = Math.min(255, Math.round(r + (255 - r) * ratio));
+        g = Math.min(255, Math.round(g + (255 - g) * ratio));
+        b = Math.min(255, Math.round(b + (255 - b) * ratio));
+        return Color.rgb(r, g, b);
+    }
+
+    private static int withAlpha(int rgb, int alpha) {
+        return (Math.max(0, Math.min(255, alpha)) << 24) | (rgb & 0x00FFFFFF);
+    }
+
+    public static void drawFolderTabSelector(GradientDrawable dr, Canvas canvas) {
+        if (dr == null || canvas == null) return;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isOneUiFolderChipEnabled(ctx)) {
+                dr.draw(canvas);
+                return;
+            }
+            android.graphics.Rect b = dr.getBounds();
+            if (b == null || b.width() <= 2 || b.height() <= 2) {
+                dr.draw(canvas);
+                return;
+            }
+
+            boolean dark = isTelegramThemeDark(ctx);
+            int accent = 0;
+            if (Build.VERSION.SDK_INT >= 24) {
+                try {
+                    android.content.res.ColorStateList csl = dr.getColor();
+                    if (csl != null) accent = csl.getDefaultColor();
+                } catch (Throwable ignored) {}
+            }
+            if ((accent & 0x00FFFFFF) == 0) {
+                accent = getTelegramThemeColor(ctx, "actionBarTabLine", dark ? 0xFF52A8E8 : 0xFF2481CC);
+            }
+            accent = accent | 0xFF000000;
+
+            float density = ctx.getResources().getDisplayMetrics().density;
+            float strokeW = Math.max(1.5f, 1.25f * density);
+            float inset = strokeW * 0.5f;
+            float left = b.left + inset;
+            float top = b.top + inset;
+            float right = b.right - inset;
+            float bottom = b.bottom - inset;
+            if (right <= left || bottom <= top) {
+                dr.draw(canvas);
+                return;
+            }
+
+            if (accent != sFolderChipLastAccent
+                    || dark != sFolderChipLastDark
+                    || top != sFolderChipLastTop
+                    || bottom != sFolderChipLastBottom) {
+                sFolderChipLastAccent = accent;
+                sFolderChipLastDark = dark;
+                sFolderChipLastTop = top;
+                sFolderChipLastBottom = bottom;
+
+                int fillTop = dark ? withAlpha(blendWithWhite(accent, 0.12f), 0x42) : withAlpha(accent, 0x2E);
+                int fillBot = dark ? withAlpha(accent, 0x24) : withAlpha(accent, 0x18);
+                sFolderChipFillPaint.setShader(new android.graphics.LinearGradient(
+                    0f, top, 0f, bottom, fillTop, fillBot, android.graphics.Shader.TileMode.CLAMP));
+
+                int strokeTop = dark ? withAlpha(blendWithWhite(accent, 0.36f), 0xCC) : withAlpha(accent, 0xA8);
+                int strokeMid = dark ? withAlpha(accent, 0x99) : withAlpha(accent, 0x78);
+                int strokeBot = dark ? withAlpha(accent, 0x5E) : withAlpha(accent, 0x4A);
+                sFolderChipStrokePaint.setStrokeWidth(strokeW);
+                sFolderChipStrokePaint.setShader(new android.graphics.LinearGradient(
+                    0f, top, 0f, bottom,
+                    new int[] { strokeTop, strokeMid, strokeBot },
+                    new float[] { 0f, 0.45f, 1f },
+                    android.graphics.Shader.TileMode.CLAMP));
+            }
+
+            sFolderChipRect.set(left, top, right, bottom);
+            float radius = (bottom - top) * 0.5f;
+            canvas.drawRoundRect(sFolderChipRect, radius, radius, sFolderChipFillPaint);
+            canvas.drawRoundRect(sFolderChipRect, radius, radius, sFolderChipStrokePaint);
+
+            if (!sFolderChipLogged) {
+                sFolderChipLogged = true;
+                VortexGramLogManager.d(ctx, "[FolderTabChip] oneui_glass active dark=" + dark
+                    + " accent=#" + String.format(Locale.US, "%06X", (accent & 0x00FFFFFF)));
+            }
+        } catch (Throwable t) {
+            try { dr.draw(canvas); } catch (Throwable ignored) {}
+        }
+    }
+
 }

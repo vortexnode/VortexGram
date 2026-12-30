@@ -630,7 +630,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "sec_chat_list_sub"),
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B3_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -1312,6 +1313,18 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setCyclicFoldersEnabled(this, checked);
                 VortexGramLogManager.i(this, "cyclic_folders=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "oneui_folder_chip"),
+            VortexGramLocales.t(this, "oneui_folder_chip_sub"),
+            VortexGramPrefs.isOneUiFolderChipEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089),
+            checked -> {
+                VortexGramPrefs.setOneUiFolderChipEnabled(this, checked);
+                VortexGramLogManager.i(this, "oneui_folder_chip=" + checked);
             }
         ));
         body.addView(card);
@@ -2927,6 +2940,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_keyboard_on_scroll"), "keyboard hide scroll chat клавиатура скрыть прокрутка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "always_add_to_folder"), "folder add to folder папка добавить в папку" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cyclic_folders"), "cyclic folders loop tabs swipe циклическая смена папок папки" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "oneui_folder_chip"), "one ui folder tab chip border glass active highlight стиль папок обводка чип активная вкладка" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_gif"), "confirm gif animation send подтверждение гиф анимация" },
