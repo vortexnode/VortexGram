@@ -75,6 +75,32 @@ def main() -> int:
     for doc in [ROOT / "README.md", ROOT / "README.ru.md"]:
         check_text_hygiene(doc, errors)
 
+    # Guardrail: catch 2-arg VortexGramLogManager.e(...) calls (requires 3 args: Context, String, Throwable)
+    ext_dir = ROOT / "extensions/extension/src/main/java/dev/vortexnode/vortexgram/extension"
+    if ext_dir.exists():
+        for jfile in sorted(ext_dir.glob("*.java")):
+            for lineno, line in enumerate(jfile.read_text(encoding="utf-8").splitlines(), 1):
+                m = re.search(r'VortexGramLogManager\.e\(([^;]+)\);', line)
+                if m:
+                    # Count top-level commas outside quotes
+                    arg_str = m.group(1)
+                    in_q = False
+                    commas = 0
+                    for ch in arg_str:
+                        if ch == '"':
+                            in_q = not in_q
+                        elif ch == ',' and not in_q:
+                            commas += 1
+                    if commas < 2:
+                        errors.append(f"{jfile.name}:{lineno}: VortexGramLogManager.e() requires 3 args (Context, String, Throwable)")
+
+    # Guardrail: forbid non-range invoke-static {p0...} in ChatListAndFoldersProPatch.kt (causes ART VerifyError when registers >= 16)
+    cl_patch = ROOT / "patches/src/main/kotlin/dev/vortexnode/vortexgram/patches/ChatListAndFoldersProPatch.kt"
+    if cl_patch.exists():
+        for lineno, line in enumerate(cl_patch.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r'invoke-static\s+\{[^}]*\bp[0-9]', line):
+                errors.append(f"{cl_patch.name}:{lineno}: use invoke-static/range instead of 4-bit invoke-static with p0+")
+
     if errors:
         for e in errors:
             print(f"[FAIL] {e}")

@@ -192,21 +192,15 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 }
             }
 
-            // Hook updateTabsVisibility(Z)V before every return-void
+            // Hook updateTabsVisibility(Z)V at index 0 (R8 overwrites p0 with boolean before return-void!)
             if (visMethod != null) {
                 mutMt.methods.firstOrNull {
                     it.name == visMethod.name && it.parameters.size == 1 &&
                         it.parameters[0].type == "Z" && it.returnType == "V"
-                }?.let { m ->
-                    val insns = m.implementation?.instructions?.toList().orEmpty()
-                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                    for (idx in retIndices) {
-                        m.addInstructions(
-                            idx,
-                            "invoke-static/range {p0 .. p1}, $CHAT_LIST_HELPER_CLASS->onMainTabsVisibilityUpdated(Ljava/lang/Object;Z)V",
-                        )
-                    }
-                }
+                }?.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p1}, $CHAT_LIST_HELPER_CLASS->onMainTabsVisibilityUpdated(Ljava/lang/Object;Z)V",
+                )
             }
         }
 
@@ -362,35 +356,23 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 }
             }
 
-            // Hook 5B: DialogsActivity.onResume()V
+            // Hook 5B: DialogsActivity.onResume()V at index 0 (safe against R8 p0 reuse)
             mutDlg.methods.firstOrNull {
                 it.name == "onResume" && it.parameters.isEmpty() && it.returnType == "V"
-            }?.let { m ->
-                val insns = m.implementation?.instructions?.toList().orEmpty()
-                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                for (idx in retIndices) {
-                    m.addInstructions(
-                        idx,
-                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsResume(Ljava/lang/Object;)V",
-                    )
-                }
-            }
+            }?.addInstructions(
+                0,
+                "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsResume(Ljava/lang/Object;)V",
+            )
 
-            // Hook 5C: DialogsActivity.onPause()V
+            // Hook 5C: DialogsActivity.onPause()V at index 0
             mutDlg.methods.firstOrNull {
                 it.name == "onPause" && it.parameters.isEmpty() && it.returnType == "V"
-            }?.let { m ->
-                val insns = m.implementation?.instructions?.toList().orEmpty()
-                val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                for (idx in retIndices) {
-                    m.addInstructions(
-                        idx,
-                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsPause(Ljava/lang/Object;)V",
-                    )
-                }
-            }
+            }?.addInstructions(
+                0,
+                "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsPause(Ljava/lang/Object;)V",
+            )
 
-            // Hook 5D: DialogsActivity.onFragmentDestroy()V
+            // Hook 5D: DialogsActivity.onFragmentDestroy()V at index 0
             mutDlg.methods.firstOrNull {
                 it.name == "onFragmentDestroy" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
@@ -398,21 +380,15 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsDestroy(Ljava/lang/Object;)V",
             )
 
-            // Hook 5E: DialogsActivity.x5(ZZ)V (downloads state updater)
+            // Hook 5E: DialogsActivity.x5(ZZ)V at index 0 (R8 overwrites p0 with o0 before return-void!)
             if (dlUpdateMethod != null) {
                 mutDlg.methods.firstOrNull {
                     it.name == dlUpdateMethod.name && it.parameters.size == 2 &&
                         it.parameters[0].type == "Z" && it.parameters[1].type == "Z" && it.returnType == "V"
-                }?.let { m ->
-                    val insns = m.implementation?.instructions?.toList().orEmpty()
-                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                    for (idx in retIndices) {
-                        m.addInstructions(
-                            idx,
-                            "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDownloadsStateChanged(Ljava/lang/Object;)V",
-                        )
-                    }
-                }
+                }?.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDownloadsStateChanged(Ljava/lang/Object;)V",
+                )
             }
 
             // Hook 5F: DialogsActivity.g5()V (3-dots overflow menu — inject fallback items right before show())
@@ -440,7 +416,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 }
             }
 
-            // Hook 5G: DialogsActivity FAB visibility/counter update methods (z5()V etc.)
+            // Hook 5G: DialogsActivity FAB visibility/counter update methods at index 0 (R8 overwrites p0 in Q2/s5!)
             if (dlgFabField.isNotEmpty()) {
                 mutDlg.methods.filter { m ->
                     m.parameters.isEmpty() && m.returnType == "V" && m.name != "createView" &&
@@ -449,14 +425,10 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             fRef != null && fRef.definingClass == dlgCls.type && fRef.name == dlgFabField
                         } == true
                 }.forEach { m ->
-                    val insns = m.implementation?.instructions?.toList().orEmpty()
-                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                    for (idx in retIndices) {
-                        m.addInstructions(
-                            idx,
-                            "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->enforceFabVisibility(Ljava/lang/Object;)V",
-                        )
-                    }
+                    m.addInstructions(
+                        0,
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->enforceFabVisibility(Ljava/lang/Object;)V",
+                    )
                 }
             }
         }

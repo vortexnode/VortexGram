@@ -209,14 +209,16 @@ public final class VortexGramChatList {
         }
     }
 
-    public static void onMainTabsVisibilityUpdated(Object mainTabsActivity, boolean animated) {
+    public static void onMainTabsVisibilityUpdated(final Object mainTabsActivity, final boolean animated) {
         if (mainTabsActivity == null) return;
         ensureMetaParsed();
-        try {
-            Context ctx = getFragmentContext(mainTabsActivity);
-            if (ctx == null) return;
-            applyBottomBarTabsMask(ctx, mainTabsActivity, animated);
-        } catch (Throwable ignored) {}
+        mainHandler.post(() -> {
+            try {
+                Context ctx = getFragmentContext(mainTabsActivity);
+                if (ctx == null) return;
+                applyBottomBarTabsMask(ctx, mainTabsActivity, animated);
+            } catch (Throwable ignored) {}
+        });
     }
 
     /** Called immediately when user changes bottom bar settings in VortexGramSettingsActivity. */
@@ -489,38 +491,41 @@ public final class VortexGramChatList {
         }
     }
 
-    public static void onDownloadsStateChanged(Object dialogsActivity) {
+    public static void onDownloadsStateChanged(final Object dialogsActivity) {
         if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
         ensureMetaParsed();
-        try {
-            Context ctx = getFragmentContext(dialogsActivity);
-            if (ctx == null || !VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx)) return;
-            // Suppress stock duplicate h0 icon while our live Downloads button is active
-            View nativeDl = getFieldAs(dialogsActivity, dlgDownloadsItemField, View.class);
-            if (nativeDl != null && nativeDl.getVisibility() == View.VISIBLE) {
-                nativeDl.setVisibility(View.GONE);
-            }
-            updateDownloadsBadge(dialogsActivity);
-        } catch (Throwable ignored) {}
+        mainHandler.post(() -> {
+            try {
+                Context ctx = getFragmentContext(dialogsActivity);
+                if (ctx == null || !VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx)) return;
+                View nativeDl = getFieldAs(dialogsActivity, dlgDownloadsItemField, View.class);
+                if (nativeDl != null && nativeDl.getVisibility() == View.VISIBLE) {
+                    nativeDl.setVisibility(View.GONE);
+                }
+                updateDownloadsBadge(dialogsActivity);
+            } catch (Throwable ignored) {}
+        });
     }
 
-    public static void enforceFabVisibility(Object dialogsActivity) {
+    public static void enforceFabVisibility(final Object dialogsActivity) {
         if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
         ensureMetaParsed();
-        try {
-            Context ctx = getFragmentContext(dialogsActivity);
-            if (ctx == null) return;
-            View fab = getFieldAs(dialogsActivity, dlgFabField, View.class);
-            if (fab == null) return;
-            if (VortexGramPrefs.isHideChatFabEnabled(ctx)) {
-                if (fab.getVisibility() != View.GONE) {
-                    fabHideCount.incrementAndGet();
+        mainHandler.post(() -> {
+            try {
+                Context ctx = getFragmentContext(dialogsActivity);
+                if (ctx == null) return;
+                View fab = getFieldAs(dialogsActivity, dlgFabField, View.class);
+                if (fab == null) return;
+                if (VortexGramPrefs.isHideChatFabEnabled(ctx)) {
+                    if (fab.getVisibility() != View.GONE) {
+                        fabHideCount.incrementAndGet();
+                    }
+                    fab.setVisibility(View.GONE);
+                    fab.setAlpha(0f);
+                    fab.setClickable(false);
                 }
-                fab.setVisibility(View.GONE);
-                fab.setAlpha(0f);
-                fab.setClickable(false);
-            }
-        } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+        });
     }
 
     /**
