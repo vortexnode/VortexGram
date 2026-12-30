@@ -5,7 +5,6 @@ import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -188,7 +187,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 for (idx in retIndices) {
                     m.addInstructions(
                         idx,
-                        "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onMainTabsCreated(Ljava/lang/Object;)V",
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onMainTabsCreated(Ljava/lang/Object;)V",
                     )
                 }
             }
@@ -204,7 +203,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     for (idx in retIndices) {
                         m.addInstructions(
                             idx,
-                            "invoke-static {p0, p1}, $CHAT_LIST_HELPER_CLASS->onMainTabsVisibilityUpdated(Ljava/lang/Object;Z)V",
+                            "invoke-static/range {p0 .. p1}, $CHAT_LIST_HELPER_CLASS->onMainTabsVisibilityUpdated(Ljava/lang/Object;Z)V",
                         )
                     }
                 }
@@ -356,10 +355,9 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 val insns = m.implementation?.instructions?.toList().orEmpty()
                 val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_OBJECT }.reversed()
                 for (idx in retIndices) {
-                    val reg = (insns[idx] as? OneRegisterInstruction)?.registerA ?: continue
                     m.addInstructions(
                         idx,
-                        "invoke-static {p0, v$reg}, $CHAT_LIST_HELPER_CLASS->onDialogsCreated(Ljava/lang/Object;Landroid/view/View;)V",
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsCreated(Ljava/lang/Object;)V",
                     )
                 }
             }
@@ -373,7 +371,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 for (idx in retIndices) {
                     m.addInstructions(
                         idx,
-                        "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDialogsResume(Ljava/lang/Object;)V",
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsResume(Ljava/lang/Object;)V",
                     )
                 }
             }
@@ -387,7 +385,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 for (idx in retIndices) {
                     m.addInstructions(
                         idx,
-                        "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDialogsPause(Ljava/lang/Object;)V",
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsPause(Ljava/lang/Object;)V",
                     )
                 }
             }
@@ -397,7 +395,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 it.name == "onFragmentDestroy" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
                 0,
-                "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDialogsDestroy(Ljava/lang/Object;)V",
+                "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogsDestroy(Ljava/lang/Object;)V",
             )
 
             // Hook 5E: DialogsActivity.x5(ZZ)V (downloads state updater)
@@ -411,7 +409,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     for (idx in retIndices) {
                         m.addInstructions(
                             idx,
-                            "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->onDownloadsStateChanged(Ljava/lang/Object;)V",
+                            "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDownloadsStateChanged(Ljava/lang/Object;)V",
                         )
                     }
                 }
@@ -433,7 +431,10 @@ val chatListAndFoldersProPatch = bytecodePatch(
                         // Only inject in the final (main chat list) branch, or guard inside Java helper (it checks folderId == 0)
                         m.addInstructions(
                             idx,
-                            "invoke-static {p0, v$regOpt}, $CHAT_LIST_HELPER_CLASS->onDialogsOverflowMenu(Ljava/lang/Object;Ljava/lang/Object;)V",
+                            """
+                            invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->stashDialogsForOverflow(Ljava/lang/Object;)V
+                            invoke-static/range {v$regOpt .. v$regOpt}, $CHAT_LIST_HELPER_CLASS->onDialogsOverflowMenu(Ljava/lang/Object;)V
+                            """.trimIndent(),
                         )
                     }
                 }
@@ -453,7 +454,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     for (idx in retIndices) {
                         m.addInstructions(
                             idx,
-                            "invoke-static {p0}, $CHAT_LIST_HELPER_CLASS->enforceFabVisibility(Ljava/lang/Object;)V",
+                            "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->enforceFabVisibility(Ljava/lang/Object;)V",
                         )
                     }
                 }

@@ -117,6 +117,8 @@ public final class VortexGramChatList {
     private static ConnectivityManager.NetworkCallback networkCallback = null;
     private static Runnable pendingNetworkPing = null;
     private static volatile boolean bottomBarHiddenByScroll = false;
+    private static volatile int origBottomBarHeight = Integer.MIN_VALUE;
+    private static volatile WeakReference<Object> stashedOverflowDialogsRef = new WeakReference<>(null);
 
     private VortexGramChatList() {}
 
@@ -242,6 +244,11 @@ public final class VortexGramChatList {
         if (wrapper == null) return;
         activeBottomBarRef = new WeakReference<>(wrapper);
 
+        ViewGroup.LayoutParams lp = wrapper.getLayoutParams();
+        if (origBottomBarHeight == Integer.MIN_VALUE && lp != null) {
+            origBottomBarHeight = lp.height;
+        }
+
         int mode = VortexGramPrefs.getBottomBarMode(ctx);
         bottomBarHiddenByScroll = false;
         wrapper.animate().cancel();
@@ -253,7 +260,8 @@ public final class VortexGramChatList {
         }
         wrapper.setVisibility(View.VISIBLE);
 
-        // Compact mode: hide tab TextView labels and tighten wrapper height to ~48dp
+        // Compact mode: hide tab TextView labels and tighten wrapper height to ~52dp;
+        // Standard/Scroll modes restore original height without breaking stock insets.
         boolean compact = (mode == BOTTOM_BAR_COMPACT);
         Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
         if (tabsObj instanceof View[]) {
@@ -264,9 +272,8 @@ public final class VortexGramChatList {
                 }
             }
         }
-        ViewGroup.LayoutParams lp = wrapper.getLayoutParams();
         if (lp != null) {
-            int targetH = compact ? dp(ctx, 52) : ViewGroup.LayoutParams.WRAP_CONTENT;
+            int targetH = compact ? dp(ctx, 52) : (origBottomBarHeight != Integer.MIN_VALUE ? origBottomBarHeight : lp.height);
             if (lp.height != targetH) {
                 lp.height = targetH;
                 wrapper.setLayoutParams(lp);
@@ -405,7 +412,7 @@ public final class VortexGramChatList {
     // 2. DialogsActivity Hooks (Header buttons, Scroll-hide, FAB, 3-dots menu)
     // =========================================================================
 
-    public static void onDialogsCreated(Object dialogsActivity, View fragmentView) {
+    public static void onDialogsCreated(Object dialogsActivity) {
         if (dialogsActivity == null) return;
         ensureMetaParsed();
         if (!isMainDialogsList(dialogsActivity)) return;
@@ -417,8 +424,11 @@ public final class VortexGramChatList {
             if (ctx == null) return;
             ensureHeaderButtons(ctx, dialogsActivity);
             enforceFabVisibility(dialogsActivity);
-            if (fragmentView != null) {
-                attachScrollHideListeners(ctx, fragmentView);
+            if (VortexGramPrefs.getBottomBarMode(ctx) == BOTTOM_BAR_HIDE_ON_SCROLL) {
+                View fv = getFragmentView(dialogsActivity);
+                if (fv != null) {
+                    attachScrollHideListeners(ctx, fv);
+                }
             }
             if (VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)) {
                 registerNetworkCallback(ctx.getApplicationContext());
@@ -448,6 +458,12 @@ public final class VortexGramChatList {
             Object mt = activeMainTabsRef.get();
             if (mt != null) {
                 applyBottomBarStyle(ctx, mt);
+            }
+            if (VortexGramPrefs.getBottomBarMode(ctx) == BOTTOM_BAR_HIDE_ON_SCROLL) {
+                View fv = getFragmentView(dialogsActivity);
+                if (fv != null) {
+                    attachScrollHideListeners(ctx, fv);
+                }
             }
             if (VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)) {
                 registerNetworkCallback(ctx.getApplicationContext());
@@ -512,7 +528,13 @@ public final class VortexGramChatList {
      * When bottom bar is completely hidden (mode == 3), automatically adds
      * Contacts, News, Saved Messages, Archive, Settings, and Accounts so nothing is lost.
      */
-    public static void onDialogsOverflowMenu(Object dialogsActivity, Object itemOptions) {
+    public static void stashDialogsForOverflow(Object dialogsActivity) {
+        stashedOverflowDialogsRef = new WeakReference<>(dialogsActivity);
+    }
+
+    public static void onDialogsOverflowMenu(Object itemOptions) {
+        Object dialogsActivity = stashedOverflowDialogsRef.get();
+        if (dialogsActivity == null) dialogsActivity = activeDialogsRef.get();
         if (dialogsActivity == null || itemOptions == null) return;
         ensureMetaParsed();
         if (!isMainDialogsList(dialogsActivity)) return;
@@ -1194,6 +1216,15 @@ public final class VortexGramChatList {
         } catch (Throwable ignored) {
             return true;
         }
+    }
+
+    private static View getFragmentView(Object fragment) {
+        try {
+            Method m = fragment.getClass().getMethod("getFragmentView");
+            Object v = m.invoke(fragment);
+            if (v instanceof View) return (View) v;
+        } catch (Throwable ignored) {}
+        return getFieldAs(fragment, "fragmentView", View.class);
     }
 
     private static Context getFragmentContext(Object fragment) {
