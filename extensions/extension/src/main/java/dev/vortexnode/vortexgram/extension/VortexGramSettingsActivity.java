@@ -1944,7 +1944,19 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setLockscreenPlayerEnabled(this, checked);
                 VortexLockPlayerActivity.syncReceiverState(this);
-                VortexGramLogManager.i(this, "lockscreen_player=" + checked);
+                VortexGramLogManager.i(this, "lockscreen_player=" + checked
+                    + " overlay=" + VortexLockPlayerActivity.hasOverlayPermission(this)
+                    + " fsi=" + VortexLockPlayerActivity.canUseFullScreenIntent(this));
+                if (checked && !VortexLockPlayerActivity.hasOverlayPermission(this)) {
+                    new AlertDialog.Builder(this)
+                        .setTitle(VortexGramLocales.t(this, "lockscreen_player_perm_title"))
+                        .setMessage(VortexGramLocales.t(this, "lockscreen_player_perm_msg"))
+                        .setNegativeButton(VortexGramLocales.t(this, "cancel"), null)
+                        .setPositiveButton(VortexGramLocales.t(this, "lockscreen_player_perm_open"), (d, w) ->
+                            VortexLockPlayerActivity.openOverlayPermissionSettings(this)
+                        )
+                        .show();
+                }
             }
         ));
         card.addView(VortexGramOneUi.createDivider(this));

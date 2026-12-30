@@ -2,6 +2,10 @@ package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
 import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -11,10 +15,12 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -37,16 +43,22 @@ import java.util.Locale;
 /**
  * Fullscreen Lockscreen Music Player in Samsung Music / One UI 8 style.
  * Appears only when the user enables vg_lockscreen_player and music (not voice/video notes)
- * is actively playing when the screen turns off.
+ * is actively playing when the screen turns off or wakes while locked.
+ * Supports Android 10-16 Background Activity Launch rules via SYSTEM_ALERT_WINDOW (direct)
+ * and USE_FULL_SCREEN_INTENT (silent high-priority fullScreenIntent fallback).
  */
 public final class VortexLockPlayerActivity extends Activity {
     private static final String TAG = "[VortexLockPlayer] ";
+    private static final String FSI_CHANNEL_ID = "vg_lockscreen_player_fsi";
+    private static final int FSI_NOTIF_ID = 0x56474C50; // "VGLP"
     private static final long TICK_INTERVAL_MS = 400L;
     private static final long NO_TRACK_FINISH_MS = 1800L;
 
     private static volatile boolean sReceiverRegistered = false;
     private static BroadcastReceiver sLockReceiver = null;
     private static WeakReference<VortexLockPlayerActivity> sActiveInstanceRef = null;
+    private static volatile long sLastManualDismissMs = 0L;
+    private static volatile long sLastLaunchAttemptMs = 0L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private FrameLayout rootLayout;
@@ -78,6 +90,47 @@ public final class VortexLockPlayerActivity extends Activity {
         }
     };
 
+    public static boolean hasOverlayPermission(Context ctx) {
+        if (ctx == null) return false;
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try {
+            return Settings.canDrawOverlays(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean canUseFullScreenIntent(Context ctx) {
+        if (ctx == null) return false;
+        if (Build.VERSION.SDK_INT < 29) return true;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            if (Build.VERSION.SDK_INT >= 34) {
+                return nm.canUseFullScreenIntent();
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void openOverlayPermissionSettings(Activity activity) {
+        if (activity == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                Intent i = new Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + activity.getPackageName())
+                );
+                activity.startActivity(i);
+                VortexGramLogManager.i(activity, TAG + "opened_overlay_settings");
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(activity, TAG + "open_overlay_settings_failed", t);
+        }
+    }
+
     public static synchronized void syncReceiverState(Context ctx) {
         if (ctx == null) return;
         Context app = ctx.getApplicationContext();
@@ -92,7 +145,10 @@ public final class VortexLockPlayerActivity extends Activity {
                             if (intent == null || intent.getAction() == null) return;
                             String action = intent.getAction();
                             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                                handleScreenOff(c);
+                                sLastManualDismissMs = 0L;
+                                handleLockTrigger(c, "screen_off");
+                            } else if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                                handleScreenOn(c);
                             } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
                                 handleUserPresent(c);
                             }
@@ -101,6 +157,7 @@ public final class VortexLockPlayerActivity extends Activity {
                 }
                 IntentFilter filter = new IntentFilter();
                 filter.addAction(Intent.ACTION_SCREEN_OFF);
+                filter.addAction(Intent.ACTION_SCREEN_ON);
                 filter.addAction(Intent.ACTION_USER_PRESENT);
                 if (Build.VERSION.SDK_INT >= 33) {
                     app.registerReceiver(sLockReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -108,7 +165,8 @@ public final class VortexLockPlayerActivity extends Activity {
                     app.registerReceiver(sLockReceiver, filter);
                 }
                 sReceiverRegistered = true;
-                VortexGramLogManager.i(app, TAG + "receiver_registered");
+                VortexGramLogManager.i(app, TAG + "receiver_registered overlay="
+                    + hasOverlayPermission(app) + " fsi=" + canUseFullScreenIntent(app));
             } catch (Throwable t) {
                 VortexGramLogManager.e(app, TAG + "receiver_register_failed", t);
             }
@@ -126,25 +184,98 @@ public final class VortexLockPlayerActivity extends Activity {
         }
     }
 
-    private static void handleScreenOff(Context ctx) {
+    private static void handleScreenOn(Context ctx) {
+        if (ctx == null) return;
+        try {
+            KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
+            if (km == null || !km.isKeyguardLocked()) return;
+            if (sLastManualDismissMs > 0L && (System.currentTimeMillis() - sLastManualDismissMs) < 15000L) {
+                return;
+            }
+            WeakReference<VortexLockPlayerActivity> ref = sActiveInstanceRef;
+            VortexLockPlayerActivity act = ref != null ? ref.get() : null;
+            if (act != null && !act.isFinishing()) return;
+            if ((System.currentTimeMillis() - sLastLaunchAttemptMs) < 1200L) return;
+            handleLockTrigger(ctx, "screen_on_locked");
+        } catch (Throwable ignored) {}
+    }
+
+    private static void handleLockTrigger(final Context ctx, final String trigger) {
         if (ctx == null) return;
         try {
             if (!VortexGramPrefs.isLockscreenPlayerEnabled(ctx)) {
-                VortexGramLogManager.i(ctx, TAG + "screen_off skip=disabled");
+                VortexGramLogManager.i(ctx, TAG + trigger + " skip=disabled");
                 return;
             }
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             if (am != null && am.getMode() != AudioManager.MODE_NORMAL) {
-                VortexGramLogManager.i(ctx, TAG + "screen_off skip=call_mode(" + am.getMode() + ")");
+                VortexGramLogManager.i(ctx, TAG + trigger + " skip=call_mode(" + am.getMode() + ")");
                 return;
             }
             if (!VortexGramAudioPlayer.isMusicTrackActive()) {
-                VortexGramLogManager.i(ctx, TAG + "screen_off skip=not_music");
+                VortexGramLogManager.i(ctx, TAG + trigger + " skip=not_music");
                 return;
             }
             if (!VortexGramAudioPlayer.isMusicPlayingNow()) {
-                VortexGramLogManager.i(ctx, TAG + "screen_off skip=paused");
+                VortexGramLogManager.i(ctx, TAG + trigger + " skip=paused");
                 return;
+            }
+
+            final boolean overlay = hasOverlayPermission(ctx);
+            final boolean fsi = canUseFullScreenIntent(ctx);
+            sLastLaunchAttemptMs = System.currentTimeMillis();
+
+            if (overlay) {
+                launchDirect(ctx);
+                VortexGramLogManager.i(ctx, TAG + trigger + " launch=direct overlay=true fsi=" + fsi);
+                if (fsi) {
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        WeakReference<VortexLockPlayerActivity> ref = sActiveInstanceRef;
+                        if (ref == null || ref.get() == null) {
+                            launchViaFullScreenIntent(ctx, trigger + "_fallback_fsi");
+                        }
+                    }, 550L);
+                }
+            } else if (fsi) {
+                launchViaFullScreenIntent(ctx, trigger + "_fsi");
+            } else {
+                launchDirect(ctx);
+                VortexGramLogManager.w(ctx, TAG + trigger
+                    + " launch=direct_no_perm overlay=false fsi=false (Android BAL may block; grant Appear on top)");
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + trigger + " launch_failed", t);
+        }
+    }
+
+    private static void launchDirect(Context ctx) {
+        Intent launch = new Intent(ctx, VortexLockPlayerActivity.class);
+        launch.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_NO_ANIMATION
+        );
+        ctx.startActivity(launch);
+    }
+
+    private static void launchViaFullScreenIntent(final Context ctx, String tagReason) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = nm.getNotificationChannel(FSI_CHANNEL_ID);
+                if (ch == null) {
+                    ch = new NotificationChannel(
+                        FSI_CHANNEL_ID,
+                        "Lockscreen Music Player",
+                        NotificationManager.IMPORTANCE_HIGH
+                    );
+                    ch.setSound(null, null);
+                    ch.enableVibration(false);
+                    ch.enableLights(false);
+                    ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                    nm.createNotificationChannel(ch);
+                }
             }
             Intent launch = new Intent(ctx, VortexLockPlayerActivity.class);
             launch.addFlags(
@@ -152,14 +283,43 @@ public final class VortexLockPlayerActivity extends Activity {
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP
                     | Intent.FLAG_ACTIVITY_NO_ANIMATION
             );
-            ctx.startActivity(launch);
-            VortexGramLogManager.i(ctx, TAG + "screen_off launched");
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) piFlags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pi = PendingIntent.getActivity(ctx, 4201, launch, piFlags);
+
+            Notification.Builder nb = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(ctx, FSI_CHANNEL_ID)
+                : new Notification.Builder(ctx);
+            nb.setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("VortexGram")
+                .setContentText(VortexGramLocales.t(ctx, "lockscreen_player_setting"))
+                .setCategory(Notification.CATEGORY_CALL)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .setFullScreenIntent(pi, true);
+            if (Build.VERSION.SDK_INT < 26) {
+                nb.setPriority(Notification.PRIORITY_HIGH);
+            }
+            nm.notify(FSI_NOTIF_ID, nb.build());
+            VortexGramLogManager.i(ctx, TAG + "launch=" + tagReason + " overlay=false fsi=true");
+
+            new Handler(Looper.getMainLooper()).postDelayed(() -> cancelFsiNotification(ctx), 2500L);
         } catch (Throwable t) {
-            VortexGramLogManager.e(ctx, TAG + "screen_off launch_failed", t);
+            VortexGramLogManager.e(ctx, TAG + "fsi_launch_failed", t);
         }
     }
 
+    private static void cancelFsiNotification(Context ctx) {
+        if (ctx == null) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(FSI_NOTIF_ID);
+        } catch (Throwable ignored) {}
+    }
+
     private static void handleUserPresent(Context ctx) {
+        cancelFsiNotification(ctx);
         finishActiveIfAny(ctx, "user_present");
     }
 
@@ -181,6 +341,7 @@ public final class VortexLockPlayerActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         sActiveInstanceRef = new WeakReference<>(this);
+        cancelFsiNotification(this);
         VortexGramPrefs.init(this);
         configureLockscreenWindow();
         buildContentView();
@@ -210,6 +371,7 @@ public final class VortexLockPlayerActivity extends Activity {
     protected void onDestroy() {
         activityVisible = false;
         handler.removeCallbacks(tickRunnable);
+        cancelFsiNotification(this);
         WeakReference<VortexLockPlayerActivity> ref = sActiveInstanceRef;
         if (ref != null && ref.get() == this) {
             sActiveInstanceRef = null;
@@ -220,6 +382,7 @@ public final class VortexLockPlayerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        sLastManualDismissMs = System.currentTimeMillis();
         VortexGramLogManager.i(this, TAG + "action=back_close");
         finish();
         overridePendingTransition(0, 0);
@@ -287,6 +450,7 @@ public final class VortexLockPlayerActivity extends Activity {
         closeBtn.setGravity(Gravity.CENTER);
         closeBtn.setBackground(makeCircleBg(0x24FFFFFF));
         closeBtn.setOnClickListener(v -> {
+            sLastManualDismissMs = System.currentTimeMillis();
             VortexGramLogManager.i(this, TAG + "action=close_btn");
             finish();
             overridePendingTransition(0, 0);
@@ -571,6 +735,7 @@ public final class VortexLockPlayerActivity extends Activity {
                 float dy = ev.getY() - downY[0];
                 float dx = ev.getX() - downX[0];
                 if (dy < -dp(110) && Math.abs(dy) > Math.abs(dx) * 1.4f) {
+                    sLastManualDismissMs = System.currentTimeMillis();
                     VortexGramLogManager.i(this, TAG + "action=swipe_up_dismiss");
                     finish();
                     overridePendingTransition(0, 0);
@@ -582,6 +747,7 @@ public final class VortexLockPlayerActivity extends Activity {
     }
 
     private void requestUnlockAndOpenApp() {
+        sLastManualDismissMs = System.currentTimeMillis();
         VortexGramLogManager.i(this, TAG + "action=open_app");
         KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && km != null && km.isKeyguardLocked()) {
