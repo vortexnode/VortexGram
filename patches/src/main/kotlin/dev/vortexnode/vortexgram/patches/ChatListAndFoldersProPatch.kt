@@ -212,6 +212,42 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     "invoke-static/range {p0 .. p1}, $CHAT_LIST_HELPER_CLASS->onMainTabsVisibilityUpdated(Ljava/lang/Object;Z)V",
                 )
             }
+
+            // Hook bottom-fade updater (j0()V: reads mtFadeViewField and calls setAlpha + setVisibility)
+            // at index 0 (R8 overwrites p0 before return-void) so hidden/scrolled bar never restores the dark gradient!
+            if (mtFadeViewField.isNotEmpty()) {
+                val fadeUpdater = mtCls.methods.firstOrNull { m ->
+                    if (m.parameters.isNotEmpty() || m.returnType != "V") return@firstOrNull false
+                    val insns = m.implementation?.instructions ?: return@firstOrNull false
+                    var readsFade = false
+                    var callsAlpha = false
+                    var callsVis = false
+                    for (insn in insns) {
+                        val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fRef != null && fRef.definingClass == mtCls.type && fRef.name == mtFadeViewField) {
+                            readsFade = true
+                        }
+                        val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        if (mRef != null && mRef.name == "setAlpha") callsAlpha = true
+                        if (mRef != null && mRef.name == "setVisibility") callsVis = true
+                    }
+                    readsFade && callsAlpha && callsVis
+                }
+                if (fadeUpdater != null) {
+                    mutMt.methods.firstOrNull {
+                        it.name == fadeUpdater.name && it.parameters.isEmpty() && it.returnType == "V"
+                    }?.addInstructions(
+                        0,
+                        """
+                        invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->shouldSuppressBottomFade(Ljava/lang/Object;)Z
+                        move-result v0
+                        if-eqz v0, :vg_keep_fade
+                        return-void
+                        :vg_keep_fade
+                        """.trimIndent(),
+                    )
+                }
+            }
         }
 
         // 5. Resolve DialogsActivity metadata and hook lifecycle, Downloads, FAB, and 3-dots menu

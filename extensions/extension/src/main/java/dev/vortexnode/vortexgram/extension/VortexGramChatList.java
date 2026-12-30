@@ -220,6 +220,28 @@ public final class VortexGramChatList {
         }
     }
 
+    public static boolean shouldSuppressBottomFade(Object mainTabsActivity) {
+        if (mainTabsActivity == null) return false;
+        ensureMetaParsed();
+        try {
+            Context ctx = getFragmentContext(mainTabsActivity);
+            if (ctx == null) return false;
+            int mode = VortexGramPrefs.getBottomBarMode(ctx);
+            boolean suppress = (mode == BOTTOM_BAR_HIDDEN)
+                || (mode == BOTTOM_BAR_HIDE_ON_SCROLL && bottomBarHiddenByScroll);
+            if (!suppress) return false;
+            View fadeView = getFieldAs(mainTabsActivity, mtFadeViewField, View.class);
+            if (fadeView != null) {
+                activeBottomFadeRef = new WeakReference<>(fadeView);
+                fadeView.setAlpha(0f);
+                fadeView.setVisibility(View.GONE);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static void onMainTabsVisibilityUpdated(final Object mainTabsActivity, final boolean animated) {
         if (mainTabsActivity == null) return;
         ensureMetaParsed();
@@ -498,28 +520,35 @@ public final class VortexGramChatList {
         } catch (Throwable ignored) {}
     }
 
-    private static int resolveTgDrawable(Context ctx, String... names) {
-        if (ctx == null || names == null) return 0;
-        String pkg = ctx.getPackageName();
-        for (String name : names) {
-            try {
-                int id = ctx.getResources().getIdentifier(name, "drawable", pkg);
-                if (id != 0) return id;
-            } catch (Throwable ignored) {}
+    private static int resolveTgDrawable(Context ctx, int fallbackId, String... names) {
+        if (ctx != null && names != null) {
+            String[] pkgs = new String[] {
+                ctx.getPackageName(),
+                "org.telegram.messenger.web",
+                "org.telegram.messenger"
+            };
+            for (String name : names) {
+                for (String pkg : pkgs) {
+                    try {
+                        int id = ctx.getResources().getIdentifier(name, "drawable", pkg);
+                        if (id != 0) return id;
+                    } catch (Throwable ignored) {}
+                }
+            }
         }
-        return 0;
+        return fallbackId;
     }
 
     private static void showChatsQuickMenu(Context ctx, Object mainTabsActivity, View anchor) {
         Object opts = createNativeItemOptions(mainTabsActivity, anchor);
         if (opts == null) return;
-        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_archive", "msg_folder"),
+        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f0805c6, "msg_archive", "msg_folder"),
             VortexGramLocales.t(ctx, "cl_quick_archive"), () -> openArchiveFragment(mainTabsActivity));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_folders", "msg_folder"),
+        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f0805c6, "msg_folders", "msg_folder"),
             VortexGramLocales.t(ctx, "cl_quick_folders"), () -> openFoldersFragment(mainTabsActivity));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_saved", "msg_fave"),
+        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080715, "msg_saved", "msg_fave"),
             VortexGramLocales.t(ctx, "cl_quick_saved"), () -> openSavedMessagesFragment(mainTabsActivity));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_contacts", "msg_addcontact"),
+        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080571, "msg_contacts", "msg_addcontact"),
             VortexGramLocales.t(ctx, "cl_quick_new_chat"), () -> openContactsFragment(mainTabsActivity));
         showNativeItemOptions(opts);
         VortexGramLogManager.d(ctx, TAG + "opened native ItemOptions quick menu for Chats");
@@ -530,12 +559,12 @@ public final class VortexGramChatList {
         if (act == null || act.isFinishing()) return;
         Object opts = createNativeItemOptions(mainTabsActivity, anchor);
         if (opts == null) return;
-        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_customize", "msg_settings", "msg_settings_old"),
+        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080676, "msg_customize", "msg_settings", "msg_settings_old"),
             VortexGramLocales.t(ctx, "title_settings"), () -> openVortexGramSettings(act, null));
-        addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_log", "msg_info"),
+        addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f0805c6, "msg_log", "msg_info"),
             VortexGramLocales.t(ctx, "sec_logs"), () -> openVortexGramSettings(act, "logs"));
         if (!mtAccountSwitcherMethod.isEmpty()) {
-            addNativeItemOption(opts, resolveTgDrawable(ctx, "msg_groups", "msg_contacts"),
+            addNativeItemOption(opts, resolveTgDrawable(ctx, 0x7f080700, "msg_groups", "msg_contacts"),
                 VortexGramLocales.t(ctx, "cl_quick_accounts"), () -> openAccountSwitcher(mainTabsActivity, anchor));
         }
         showNativeItemOptions(opts);
@@ -688,25 +717,25 @@ public final class VortexGramChatList {
             // Contacts & Saved Messages are already natively at the top of Telegram's overflow menu;
             // inject only non-duplicated bottom-bar items with native Telegram icons.
             if (!mtNewsFragClass.isEmpty()) {
-                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_channel", "msg_news", "msg_media"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f0805c6, "msg_channel", "msg_news", "msg_media"),
                     VortexGramLocales.t(ctx, "cl_tab_news"),
                     (Runnable) () -> openFragmentByClassName(navHost, mtNewsFragClass, false), false);
             }
-            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_archive", "msg_folder"),
+            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f0805c6, "msg_archive", "msg_folder"),
                 VortexGramLocales.t(ctx, "cl_quick_archive"),
                 (Runnable) () -> openArchiveFragment(navHost), false);
             if (!mtSettingsFragClass.isEmpty()) {
-                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_settings", "msg_settings_old"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f080676, "msg_settings", "msg_settings_old"),
                     VortexGramLocales.t(ctx, "cl_tab_settings"),
                     (Runnable) () -> openFragmentByClassName(navHost, mtSettingsFragClass, true), false);
             }
             if (mt != null && !mtAccountSwitcherMethod.isEmpty()) {
                 final View anchor = getFieldAs(dialogsActivity, dlgOverflowItemField, View.class);
-                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_groups", "msg_contacts"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f080700, "msg_groups", "msg_contacts"),
                     VortexGramLocales.t(ctx, "cl_quick_accounts"),
                     (Runnable) () -> openAccountSwitcher(mt, anchor), false);
             }
-            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, "msg_customize", "msg_settings", "msg_settings_old"),
+            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f080676, "msg_customize", "msg_settings", "msg_settings_old"),
                 VortexGramLocales.t(ctx, "title_settings"),
                 (Runnable) () -> {
                     Activity act = getFragmentActivity(navHost);
@@ -1227,12 +1256,21 @@ public final class VortexGramChatList {
             .setInterpolator(new DecelerateInterpolator())
             .start();
         View fadeView = activeBottomFadeRef.get();
-        if (fadeView != null && fadeView.getVisibility() == View.VISIBLE) {
+        if (fadeView != null) {
+            fadeView.animate().cancel();
+            if (!hide && fadeView.getVisibility() != View.VISIBLE) {
+                fadeView.setVisibility(View.VISIBLE);
+            }
             fadeView.animate()
                 .translationY(targetY)
                 .alpha(hide ? 0f : 1f)
                 .setDuration(180L)
                 .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    if (bottomBarHiddenByScroll) {
+                        fadeView.setVisibility(View.GONE);
+                    }
+                })
                 .start();
         }
     }

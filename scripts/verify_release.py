@@ -137,6 +137,9 @@ def main() -> int:
                 errors.append(f"{cl_patch.name}: mtMeta expected >=10 fields")
             if m_dlg and len(m_dlg.group(1).split("|")) < 12:
                 errors.append(f"{cl_patch.name}: dlgMeta expected >=12 fields")
+            # 8. Verify Telegram drawable lookup includes org.telegram.messenger.web (renamed package breaks getPackageName-only lookup)
+            if "resolveTgDrawable" in java_txt and "org.telegram.messenger.web" not in java_txt:
+                errors.append("VortexGramChatList.java: resolveTgDrawable must include org.telegram.messenger.web package fallback")
 
     if errors:
         for e in errors:
