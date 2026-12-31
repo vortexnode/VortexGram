@@ -434,6 +434,7 @@ public final class VortexGramMonet {
                 int a1_50  = res.getColor(android.R.color.system_accent1_50, null);
                 int a1_100 = res.getColor(android.R.color.system_accent1_100, null);
                 int a1_200 = res.getColor(android.R.color.system_accent1_200, null);
+                int a1_400 = res.getColor(android.R.color.system_accent1_400, null);
                 int a1_500 = res.getColor(android.R.color.system_accent1_500, null);
                 int a1_600 = res.getColor(android.R.color.system_accent1_600, null);
                 int a1_700 = res.getColor(android.R.color.system_accent1_700, null);
