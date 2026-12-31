@@ -2360,7 +2360,7 @@ public final class VortexGramMediaTools {
     public static void registerPhotoReorderMeta(String meta) {
         if (meta == null || meta.isEmpty()) return;
         try {
-            String[] p = meta.split("\|", -1);
+            String[] p = meta.split("\\|", -1);
             if (p.length >= 2) {
                 reorderSelectedPhotosField = p[0];
                 reorderSelectedOrderField = p[1];
