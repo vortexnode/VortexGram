@@ -568,6 +568,8 @@ public final class VortexGramHooks {
         return false;
     }
 
+    private static volatile boolean lastRealServerPremium = false;
+
     public static boolean isLocalPremiumEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
@@ -577,6 +579,15 @@ public final class VortexGramHooks {
             }
         } catch (Throwable ignored) {}
         return false;
+    }
+
+    public static boolean resolveLocalPremium(boolean realPremium) {
+        lastRealServerPremium = realPremium;
+        return realPremium || isLocalPremiumEnabled();
+    }
+
+    public static boolean shouldForceLocalTranscription() {
+        return !lastRealServerPremium && isLocalPremiumEnabled();
     }
 
     public static void openSettings(Context ctx) {

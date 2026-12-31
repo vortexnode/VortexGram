@@ -85,11 +85,8 @@ val localTelegramPremiumPatch = bytecodePatch(
                     isPremMethod.addInstructions(
                         igetIdx + 1,
                         """
-                        if-nez v$reg, :vg_already_prem
-                        invoke-static {}, $LOCAL_PREMIUM_HOOKS_CLASS->isLocalPremiumEnabled()Z
+                        invoke-static {v$reg}, $LOCAL_PREMIUM_HOOKS_CLASS->resolveLocalPremium(Z)Z
                         move-result v$reg
-                        :vg_already_prem
-                        nop
                         """.trimIndent(),
                     )
                 }
@@ -231,6 +228,38 @@ val localTelegramPremiumPatch = bytecodePatch(
                     }
                 }
             }
+        }
+
+        // 5. Keep Telegram's free on-device voice transcription (DictationAsr / TinyASR) active by default
+        //    when Local Premium is enabled on a non-Premium account (without overriding real paid Premium users).
+        var hookedDictationAsr = false
+        classDefForEach { cls ->
+            if (hookedDictationAsr) return@classDefForEach
+            if (!cls.type.endsWith("/DictationAsr;")) return@classDefForEach
+            val asrMethod = cls.methods.firstOrNull { m ->
+                m.parameters.size == 1 &&
+                    m.parameters[0].type == "I" &&
+                    m.returnType == "Z" &&
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "asr_local_premium"
+                    } == true
+            } ?: return@classDefForEach
+            val mMut = mutableClassDefBy(cls.type).methods.firstOrNull {
+                it.name == asrMethod.name && it.parameterTypes == asrMethod.parameterTypes && it.returnType == asrMethod.returnType
+            } ?: return@classDefForEach
+            mMut.addInstructions(
+                0,
+                """
+                invoke-static {}, $LOCAL_PREMIUM_HOOKS_CLASS->shouldForceLocalTranscription()Z
+                move-result v0
+                if-eqz v0, :vg_orig_asr_mode
+                const/4 v0, 0x1
+                return v0
+                :vg_orig_asr_mode
+                nop
+                """.trimIndent(),
+            )
+            hookedDictationAsr = true
         }
     }
 }

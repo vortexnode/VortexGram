@@ -208,6 +208,7 @@ public final class VortexGramMonet {
         "chat_topPanelLine",
         "chat_topPanelTitle",
         "chat_messagePanelSend",
+        "chat_recordVoiceCancel",
         "chat_messagePanelCursor",
         "chat_TextSelectionCursor",
         "chat_addContact",

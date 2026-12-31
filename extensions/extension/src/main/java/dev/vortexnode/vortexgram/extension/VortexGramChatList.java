@@ -175,6 +175,23 @@ public final class VortexGramChatList {
     private static volatile String fDfIncludesDialogMethod = "";
     private static volatile String fDfUnreadCountField = "";
 
+    // Stage 5.2b: Virtual Archive tab, Folder quick actions, Blocked Users & Recount
+    public static final int ARCHIVE_VIRTUAL_FILTER_ID = 99999;
+    private static volatile String fDialogFilterClass = "";
+    private static volatile String fDfFlagsField = "";
+    private static volatile String fMsgMarkDialogAsReadMethod = "";
+    private static volatile String fMsgMarkMentionsReadMethod = "";
+    private static volatile String fMsgMarkDialogUnreadMethod = "";
+    private static volatile String fMsgLoadDialogsMethod = "";
+    private static volatile String fMsgUnblockPeerMethod = "";
+    private static volatile String fMsgBlockedPeersField = "";
+    private static volatile String fMsgLoadRemoteFiltersMethod = "";
+    private static volatile String fPrivacyIsBlockedField = "";
+
+    private static volatile boolean archiveColdLoadRequested = false;
+    private static final WeakHashMap<Object, Boolean> fsaButtonAttached = new WeakHashMap<>();
+    private static final WeakHashMap<Object, Boolean> blockedButtonAttached = new WeakHashMap<>();
+
     private static final WeakHashMap<Object, Boolean> startFolderApplied = new WeakHashMap<>();
     private static volatile boolean folderTabsDirty = false;
     private static volatile Field cachedDlgUnreadCountField = null;
@@ -240,6 +257,16 @@ public final class VortexGramChatList {
                 fDelegateDialogsField = fl[10];
                 if (fl.length >= 12) fDfIncludesDialogMethod = fl[11];
                 if (fl.length >= 13) fDfUnreadCountField = fl[12];
+                if (fl.length >= 14) fDialogFilterClass = fl[13];
+                if (fl.length >= 15) fDfFlagsField = fl[14];
+                if (fl.length >= 16) fMsgMarkDialogAsReadMethod = fl[15];
+                if (fl.length >= 17) fMsgMarkMentionsReadMethod = fl[16];
+                if (fl.length >= 18) fMsgMarkDialogUnreadMethod = fl[17];
+                if (fl.length >= 19) fMsgLoadDialogsMethod = fl[18];
+                if (fl.length >= 20) fMsgUnblockPeerMethod = fl[19];
+                if (fl.length >= 21) fMsgBlockedPeersField = fl[20];
+                if (fl.length >= 22) fMsgLoadRemoteFiltersMethod = fl[21];
+                if (fl.length >= 23) fPrivacyIsBlockedField = fl[22];
             }
         } catch (Throwable ignored) {}
     }
@@ -2309,17 +2336,34 @@ public final class VortexGramChatList {
             Context ctx = getFragmentContext(dlg);
             if (ctx == null) return -1;
             int mode = VortexGramPrefs.getFolderUnreadMode(ctx);
-            if (mode == FOLDER_UNREAD_STANDARD) return -1;
             if (mode == FOLDER_UNREAD_HIDDEN) return 0;
 
             Object mc = getMessagesControllerFromFragment(dlg);
-            if (mc == null || fMsgIsMutedMethod.isEmpty()) return -1;
+            if (mc == null) return -1;
             ArrayList<Object> filters = getFiltersList(mc);
             if (filters == null || tabId < 0 || tabId >= filters.size()) return -1;
 
             Object filter = filters.get(tabId);
             if (filter == null) return -1;
             int filterId = getFilterId(filter);
+
+            if (filterId == ARCHIVE_VIRTUAL_FILTER_ID) {
+                ArrayList<?> archDialogs = getDialogsByFolderId(mc, 1);
+                if (archDialogs == null) return 0;
+                if (mode == FOLDER_UNREAD_STANDARD) {
+                    return countAllUnreadInList(archDialogs);
+                }
+                if (fMsgIsMutedMethod.isEmpty()) return 0;
+                if (cachedIsMutedMethod == null) {
+                    cachedIsMutedMethod = findMethodInHierarchy(mc.getClass(), fMsgIsMutedMethod, long.class, long.class, Class.forName("org.telegram.tgnet.TLRPC$Chat"));
+                }
+                if (cachedIsMutedMethod == null) return 0;
+                int c = countUnmutedUnreadInList(mc, cachedIsMutedMethod, archDialogs, null, null, null);
+                return Math.max(0, c);
+            }
+
+            if (mode == FOLDER_UNREAD_STANDARD) return -1;
+            if (fMsgIsMutedMethod.isEmpty()) return -1;
 
             if (cachedIsMutedMethod == null) {
                 cachedIsMutedMethod = findMethodInHierarchy(mc.getClass(), fMsgIsMutedMethod, long.class, long.class, Class.forName("org.telegram.tgnet.TLRPC$Chat"));
@@ -2455,12 +2499,13 @@ public final class VortexGramChatList {
             Context ctx = getFragmentContext(dialogsActivity);
             if (ctx == null) return;
 
-            String savedOrder = VortexGramPrefs.getCustomFolderOrder(ctx);
-            if (savedOrder != null && !savedOrder.isEmpty()) {
-                Object mc = getMessagesControllerFromFragment(dialogsActivity);
-                ArrayList<Object> filters = getFiltersList(mc);
-                if (filters != null && filters.size() > 1) {
-                    applySavedFolderOrder(ctx, filters, savedOrder);
+            Object mcTabs = getMessagesControllerFromFragment(dialogsActivity);
+            ArrayList<Object> filtersTabs = getFiltersList(mcTabs);
+            if (mcTabs != null && filtersTabs != null) {
+                ensureVirtualArchiveFilter(ctx, dialogsActivity, mcTabs, filtersTabs);
+                String savedOrder = VortexGramPrefs.getCustomFolderOrder(ctx);
+                if (savedOrder != null && !savedOrder.isEmpty() && filtersTabs.size() > 1) {
+                    applySavedFolderOrder(ctx, filtersTabs, savedOrder);
                 }
             }
 
@@ -2572,8 +2617,10 @@ public final class VortexGramChatList {
             if (filters == null || filters.size() < 2) return;
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < filters.size(); i++) {
-                if (i > 0) sb.append(',');
-                sb.append(getFilterId(filters.get(i)));
+                int fid = getFilterId(filters.get(i));
+                if (fid == ARCHIVE_VIRTUAL_FILTER_ID) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(fid);
             }
             String csv = sb.toString();
             VortexGramPrefs.setCustomFolderOrder(ctx, csv);
@@ -2596,7 +2643,7 @@ public final class VortexGramChatList {
                 for (int i = 0; i < filters.size(); i++) {
                     Object f = filters.get(i);
                     int fid = getFilterId(f);
-                    if (fid < 0) continue;
+                    if (fid < 0 || fid == ARCHIVE_VIRTUAL_FILTER_ID) continue;
                     String name = (fid == 0)
                             ? VortexGramLocales.t(ctx, "cl_folder_all_chats")
                             : getFilterName(f);
@@ -2755,5 +2802,832 @@ public final class VortexGramChatList {
             if (nb < 0) nb = 0; else if (nb > 255) nb = 255;
             counterPaint.setColor((alpha << 24) | (nr << 16) | (ng << 8) | nb);
         } catch (Throwable ignored) {}
+    }
+
+    // =========================================================================
+    // Stage 5.2b: Virtual Archive Tab, 1-Tap Folder Utilities, Blocked Users & Recount
+    // =========================================================================
+
+    private static int countAllUnreadInList(ArrayList<?> dialogs) {
+        if (dialogs == null) return 0;
+        int count = 0;
+        try {
+            for (int i = 0; i < dialogs.size(); i++) {
+                Object d = dialogs.get(i);
+                if (d == null) continue;
+                if (cachedDlgUnreadCountField == null) {
+                    cachedDlgUnreadCountField = findFieldInHierarchy(d.getClass(), "unread_count");
+                    cachedDlgUnreadMarkField = findFieldInHierarchy(d.getClass(), "unread_mark");
+                    cachedDlgIdField = findFieldInHierarchy(d.getClass(), "id");
+                }
+                if (cachedDlgUnreadCountField == null) return 0;
+                int unread = cachedDlgUnreadCountField.getInt(d);
+                boolean mark = cachedDlgUnreadMarkField != null && cachedDlgUnreadMarkField.getBoolean(d);
+                if (unread > 0 || mark) count++;
+            }
+        } catch (Throwable ignored) {}
+        return count;
+    }
+
+    private static void ensureVirtualArchiveFilter(Context ctx, Object dialogsActivity, Object mc, ArrayList<Object> filters) {
+        boolean enabled = VortexGramPrefs.isArchiveAsTabEnabled(ctx);
+        int existingIdx = -1;
+        for (int i = 0; i < filters.size(); i++) {
+            if (getFilterId(filters.get(i)) == ARCHIVE_VIRTUAL_FILTER_ID) {
+                existingIdx = i;
+                break;
+            }
+        }
+        if (!enabled) {
+            if (existingIdx >= 0) {
+                filters.remove(existingIdx);
+            }
+            return;
+        }
+        if (fDialogFilterClass.isEmpty() || fDfIdField.isEmpty() || fDfNameField.isEmpty()) return;
+
+        ArrayList<?> archDialogs = getDialogsByFolderId(mc, 1);
+        if ((archDialogs == null || archDialogs.isEmpty()) && !archiveColdLoadRequested) {
+            archiveColdLoadRequested = true;
+            triggerArchiveColdLoad(mc);
+        }
+
+        Object virtFilter = null;
+        if (existingIdx >= 0) {
+            virtFilter = filters.get(existingIdx);
+        } else {
+            try {
+                Class<?> dfCls = Class.forName(fDialogFilterClass);
+                Constructor<?> ctor = dfCls.getDeclaredConstructor();
+                ctor.setAccessible(true);
+                virtFilter = ctor.newInstance();
+                Field idF = findFieldInHierarchy(dfCls, fDfIdField);
+                if (idF != null) idF.setInt(virtFilter, ARCHIVE_VIRTUAL_FILTER_ID);
+                if (!fDfFlagsField.isEmpty()) {
+                    Field flF = findFieldInHierarchy(dfCls, fDfFlagsField);
+                    if (flF != null) flF.setInt(virtFilter, 0);
+                }
+                setFilterOrder(virtFilter, filters.size());
+                filters.add(virtFilter);
+            } catch (Throwable t) {
+                VortexGramLogManager.e(ctx, TAG + "createVirtualArchive err", t);
+                return;
+            }
+        }
+
+        if (virtFilter != null) {
+            try {
+                String title = VortexGramLocales.t(ctx, "cl_archive_tab_title");
+                Field nameF = findFieldInHierarchy(virtFilter.getClass(), fDfNameField);
+                if (nameF != null && !title.equals(nameF.get(virtFilter))) {
+                    nameF.set(virtFilter, title);
+                }
+                if (!fDfUnreadCountField.isEmpty()) {
+                    Field ucF = findFieldInHierarchy(virtFilter.getClass(), fDfUnreadCountField);
+                    if (ucF != null) {
+                        ucF.setInt(virtFilter, countAllUnreadInList(archDialogs));
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void triggerArchiveColdLoad(Object mc) {
+        if (mc == null || fMsgLoadDialogsMethod.isEmpty()) return;
+        try {
+            for (Method m : mc.getClass().getDeclaredMethods()) {
+                if (!fMsgLoadDialogsMethod.equals(m.getName())) continue;
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 5 && p[0] == int.class && p[1] == int.class && p[2] == int.class && p[3] == boolean.class) {
+                    m.setAccessible(true);
+                    m.invoke(mc, 1, 0, 100, true, null);
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Hooked inside DialogsActivity.getDialogsArray(IIIZ) right when DialogFilter is non-null.
+     * For our local virtual Archive tab (id == 99999), returns live messagesController.getDialogs(1).
+     */
+    public static ArrayList<?> resolveVirtualArchiveDialogs(Object dialogsActivity, Object filter) {
+        if (dialogsActivity == null || filter == null) return null;
+        ensureMetaParsed();
+        try {
+            if (getFilterId(filter) != ARCHIVE_VIRTUAL_FILTER_ID) return null;
+            Object mc = getMessagesControllerFromFragment(dialogsActivity);
+            if (mc == null) mc = getActiveMessagesController();
+            ArrayList<?> arch = getDialogsByFolderId(mc, 1);
+            if ((arch == null || arch.isEmpty()) && !archiveColdLoadRequested) {
+                archiveColdLoadRequested = true;
+                triggerArchiveColdLoad(mc);
+            }
+            return (arch != null) ? arch : new ArrayList<>();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Hooked at index 0 of FiltersSetupActivity.updateRows(Z)V and saveOrder(...)V.
+     * Guarantees virtual Archive (99999) never appears in FiltersSetupActivity or writes to cache4.db / server.
+     */
+    public static void stripVirtualArchiveFromFilters(Object fragment) {
+        ensureMetaParsed();
+        try {
+            Object mc = (fragment != null) ? getMessagesControllerFromFragment(fragment) : null;
+            if (mc == null) mc = getActiveMessagesController();
+            ArrayList<Object> filters = getFiltersList(mc);
+            if (filters == null) return;
+            for (int i = filters.size() - 1; i >= 0; i--) {
+                if (getFilterId(filters.get(i)) == ARCHIVE_VIRTUAL_FILTER_ID) {
+                    filters.remove(i);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Hooked right before sending TL_messages_updateDialogFiltersOrder to Telegram servers.
+     * Double-guard: strips virtual Archive ID 99999 from request.order.
+     */
+    public static void stripVirtualArchiveOrder(Object updateOrderReq) {
+        if (updateOrderReq == null) return;
+        try {
+            Field orderF = findFieldInHierarchy(updateOrderReq.getClass(), "order");
+            if (orderF == null) return;
+            Object listObj = orderF.get(updateOrderReq);
+            if (listObj instanceof ArrayList) {
+                ArrayList<?> list = (ArrayList<?>) listObj;
+                for (int i = list.size() - 1; i >= 0; i--) {
+                    Object item = list.get(i);
+                    if (item instanceof Integer && ((Integer) item) == ARCHIVE_VIRTUAL_FILTER_ID) {
+                        list.remove(i);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Hooked at index 0 of DialogsActivity$FilterTabsViewDelegate.onTabLongPressed(TabView)Z.
+     * For virtual Archive tab, opens a dedicated local menu (Mark all read + Hide Archive tab)
+     * so Telegram's server Edit/Delete Folder menu is never shown for 99999.
+     */
+    public static boolean handleVirtualArchiveLongPress(Object delegate, Object tabViewObj) {
+        if (delegate == null || !(tabViewObj instanceof View)) return false;
+        ensureMetaParsed();
+        try {
+            if (fDelegateDialogsField.isEmpty()) return false;
+            Object dlg = getFieldRaw(delegate, fDelegateDialogsField);
+            if (dlg == null) return false;
+            Object mc = getMessagesControllerFromFragment(dlg);
+            ArrayList<Object> filters = getFiltersList(mc);
+            int tabId = ((View) tabViewObj).getId();
+            if (filters == null || tabId < 0 || tabId >= filters.size()) return false;
+            Object filter = filters.get(tabId);
+            if (getFilterId(filter) != ARCHIVE_VIRTUAL_FILTER_ID) return false;
+
+            final Context ctx = getFragmentContext(dlg);
+            if (ctx == null) return true;
+            View anchor = (View) tabViewObj;
+            anchor.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+
+            Object opt = createNativeItemOptions(dlg, anchor);
+            if (opt != null) {
+                int readIcon = resolveTgDrawable(ctx, 0, "msg_markread", "msg_select");
+                int hideIcon = resolveTgDrawable(ctx, 0, "msg_archive_hide", "msg_delete", "msg_cancel");
+                addNativeItemOption(opt, readIcon, VortexGramLocales.t(ctx, "cl_mark_folder_read"), () -> {
+                    markFolderAllRead(ctx, dlg, mc, filter);
+                });
+                addNativeItemOption(opt, hideIcon, VortexGramLocales.t(ctx, "cl_hide_archive_tab"), () -> {
+                    VortexGramPrefs.setArchiveAsTabEnabled(ctx, false);
+                    stripVirtualArchiveFromFilters(dlg);
+                    invokeUpdateFilterTabs(dlg);
+                });
+                showNativeItemOptions(opt);
+            }
+            return true;
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "handleVirtualArchiveLongPress err", t);
+            return false;
+        }
+    }
+
+    /**
+     * Hooked right before ItemOptions.show() in DialogsActivity$FilterTabsViewDelegate.onTabLongPressed(TabView)Z.
+     * Injects 1-tap "Mark all as read" into every real folder tab's context menu.
+     */
+    public static void onFolderTabLongPressMenu(Object delegate, Object tabViewObj, Object itemOptions) {
+        if (delegate == null || !(tabViewObj instanceof View) || itemOptions == null) return;
+        ensureMetaParsed();
+        try {
+            if (fDelegateDialogsField.isEmpty()) return;
+            Object dlg = getFieldRaw(delegate, fDelegateDialogsField);
+            if (dlg == null) return;
+            final Context ctx = getFragmentContext(dlg);
+            if (ctx == null) return;
+            final Object mc = getMessagesControllerFromFragment(dlg);
+            ArrayList<Object> filters = getFiltersList(mc);
+            int tabId = ((View) tabViewObj).getId();
+            if (filters == null || tabId < 0 || tabId >= filters.size()) return;
+            final Object filter = filters.get(tabId);
+            if (filter == null) return;
+
+            int readIcon = resolveTgDrawable(ctx, 0, "msg_markread", "msg_select");
+            addNativeItemOption(itemOptions, readIcon, VortexGramLocales.t(ctx, "cl_mark_folder_read"), () -> {
+                markFolderAllRead(ctx, dlg, mc, filter);
+            });
+        } catch (Throwable t) {
+            VortexGramLogManager.e(null, TAG + "onFolderTabLongPressMenu err", t);
+        }
+    }
+
+    private static void markFolderAllRead(final Context ctx, final Object dlg, final Object mc, final Object filter) {
+        if (ctx == null || mc == null || filter == null) return;
+        try {
+            int filterId = getFilterId(filter);
+            ArrayList<?> targetDialogs = null;
+            if (filterId == ARCHIVE_VIRTUAL_FILTER_ID) {
+                targetDialogs = getDialogsByFolderId(mc, 1);
+            } else if (filterId == 0) {
+                targetDialogs = getDialogsByFolderId(mc, 0);
+            } else {
+                Object res = !fDfDialogsField.isEmpty() ? getFieldRaw(filter, fDfDialogsField) : null;
+                if (res instanceof ArrayList && !((ArrayList<?>) res).isEmpty()) {
+                    targetDialogs = (ArrayList<?>) res;
+                } else if (!fDfIncludesDialogMethod.isEmpty()) {
+                    if (cachedGetAccountInstMethod == null) {
+                        cachedGetAccountInstMethod = findMethodInHierarchy(dlg.getClass(), "getAccountInstance");
+                    }
+                    Object accInst = (cachedGetAccountInstMethod != null) ? cachedGetAccountInstMethod.invoke(dlg) : null;
+                    if (accInst != null) {
+                        if (cachedIncludesDialogMethod == null) {
+                            cachedIncludesDialogMethod = findMethodInHierarchy(
+                                filter.getClass(),
+                                fDfIncludesDialogMethod,
+                                accInst.getClass(),
+                                long.class,
+                                Class.forName("org.telegram.tgnet.TLRPC$Dialog"),
+                                boolean.class
+                            );
+                        }
+                        if (cachedIncludesDialogMethod != null) {
+                            ArrayList<Object> matched = new ArrayList<>();
+                            ArrayList<?> mainD = getDialogsByFolderId(mc, 0);
+                            if (mainD != null) collectMatchingDialogs(mainD, filter, cachedIncludesDialogMethod, accInst, matched);
+                            ArrayList<?> archD = getDialogsByFolderId(mc, 1);
+                            if (archD != null) collectMatchingDialogs(archD, filter, cachedIncludesDialogMethod, accInst, matched);
+                            targetDialogs = matched;
+                        }
+                    }
+                }
+            }
+
+            if (targetDialogs == null || targetDialogs.isEmpty()) {
+                android.widget.Toast.makeText(ctx, VortexGramLocales.t(ctx, "cl_mark_folder_read_none"), android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            Method markReadM = !fMsgMarkDialogAsReadMethod.isEmpty()
+                ? findMethodInHierarchy(mc.getClass(), fMsgMarkDialogAsReadMethod,
+                    long.class, int.class, int.class, int.class, boolean.class, long.class, int.class, boolean.class, int.class)
+                : null;
+            Method markMentionsM = !fMsgMarkMentionsReadMethod.isEmpty()
+                ? findMethodInHierarchy(mc.getClass(), fMsgMarkMentionsReadMethod, long.class, long.class)
+                : null;
+            Method markUnreadM = !fMsgMarkDialogUnreadMethod.isEmpty()
+                ? findMethodInHierarchy(mc.getClass(), fMsgMarkDialogUnreadMethod, long.class, boolean.class)
+                : null;
+
+            ArrayList<Object> snapshot = new ArrayList<>(targetDialogs);
+            int marked = 0;
+            for (int i = 0; i < snapshot.size(); i++) {
+                Object d = snapshot.get(i);
+                if (d == null) continue;
+                Field idF = findFieldInHierarchy(d.getClass(), "id");
+                Field ucF = findFieldInHierarchy(d.getClass(), "unread_count");
+                Field umF = findFieldInHierarchy(d.getClass(), "unread_mark");
+                Field umnF = findFieldInHierarchy(d.getClass(), "unread_mentions_count");
+                Field topF = findFieldInHierarchy(d.getClass(), "top_message");
+                Field dateF = findFieldInHierarchy(d.getClass(), "last_message_date");
+                if (idF == null || ucF == null) continue;
+
+                long did = idF.getLong(d);
+                int unread = ucF.getInt(d);
+                boolean mark = (umF != null) && umF.getBoolean(d);
+                int mentions = (umnF != null) ? umnF.getInt(d) : 0;
+                if (unread <= 0 && !mark && mentions <= 0) continue;
+
+                if (unread > 0 && markReadM != null) {
+                    int topMsg = (topF != null) ? topF.getInt(d) : 0;
+                    int lastDate = (dateF != null) ? dateF.getInt(d) : 0;
+                    if (topMsg > 0) {
+                        markReadM.invoke(mc, did, topMsg, topMsg, lastDate, false, 0L, 0, true, 0);
+                    }
+                }
+                if (mentions > 0 && markMentionsM != null) {
+                    markMentionsM.invoke(mc, did, 0L);
+                }
+                if (mark && markUnreadM != null) {
+                    markUnreadM.invoke(mc, did, false);
+                }
+                marked++;
+            }
+
+            if (marked == 0) {
+                android.widget.Toast.makeText(ctx, VortexGramLocales.t(ctx, "cl_mark_folder_read_none"), android.widget.Toast.LENGTH_SHORT).show();
+            } else {
+                String msg = VortexGramLocales.t(ctx, "cl_mark_folder_read_done").replace("%d", String.valueOf(marked));
+                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show();
+                mainHandler.postDelayed(() -> invokeUpdateFilterTabs(dlg), 250L);
+                VortexGramLogManager.i(ctx, TAG + "markFolderAllRead filterId=" + filterId + " marked=" + marked);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + "markFolderAllRead err", t);
+        }
+    }
+
+    private static void collectMatchingDialogs(ArrayList<?> src, Object filter, Method includesDialog, Object accInst, ArrayList<Object> out) {
+        try {
+            for (int i = 0; i < src.size(); i++) {
+                Object d = src.get(i);
+                if (d == null) continue;
+                Field idF = findFieldInHierarchy(d.getClass(), "id");
+                if (idF == null) continue;
+                long did = idF.getLong(d);
+                Object inc = includesDialog.invoke(filter, accInst, did, d, Boolean.FALSE);
+                if (inc instanceof Boolean && (Boolean) inc) {
+                    out.add(d);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // --- 1-Tap "Create folders by type" in FiltersSetupActivity ---
+
+    private static final class TypeFolderSpec {
+        final String title;
+        final boolean contacts;
+        final boolean nonContacts;
+        final boolean groups;
+        final boolean broadcasts;
+        final boolean bots;
+        final boolean excludeRead;
+        final boolean excludeArchived;
+
+        TypeFolderSpec(String title, boolean contacts, boolean nonContacts, boolean groups,
+                       boolean broadcasts, boolean bots, boolean excludeRead, boolean excludeArchived) {
+            this.title = title;
+            this.contacts = contacts;
+            this.nonContacts = nonContacts;
+            this.groups = groups;
+            this.broadcasts = broadcasts;
+            this.bots = bots;
+            this.excludeRead = excludeRead;
+            this.excludeArchived = excludeArchived;
+        }
+    }
+
+    /**
+     * Hooked at index 0 of FiltersSetupActivity.onResume()V.
+     * Attaches a native right-aligned ActionBar icon button for 1-tap "Create folders by type".
+     */
+    public static void onFiltersSetupResumed(final Object fragment) {
+        if (fragment == null) return;
+        ensureMetaParsed();
+        stripVirtualArchiveFromFilters(fragment);
+        mainHandler.post(() -> {
+            try {
+                synchronized (fsaButtonAttached) {
+                    if (Boolean.TRUE.equals(fsaButtonAttached.get(fragment))) return;
+                }
+                final Context ctx = getFragmentContext(fragment);
+                ViewGroup ab = getFragmentActionBarView(fragment);
+                if (ctx == null || ab == null) return;
+
+                synchronized (fsaButtonAttached) {
+                    fsaButtonAttached.put(fragment, Boolean.TRUE);
+                }
+
+                ImageView btn = createActionBarIconButton(
+                    ctx,
+                    resolveTgDrawable(ctx, 0, "msg_folders", "msg_addfolder", "msg_folder_add"),
+                    VortexGramLocales.t(ctx, "cl_create_type_folders")
+                );
+                btn.setOnClickListener(v -> showCreateTypeFoldersDialog(ctx, fragment));
+                ab.addView(btn);
+            } catch (Throwable t) {
+                VortexGramLogManager.e(null, TAG + "onFiltersSetupResumed err", t);
+            }
+        });
+    }
+
+    private static void showCreateTypeFoldersDialog(final Context ctx, final Object fragment) {
+        try {
+            final Object mc = getMessagesControllerFromFragment(fragment);
+            ArrayList<Object> existing = getFiltersList(mc);
+            HashSet<String> existingNames = new HashSet<>();
+            int maxId = 1;
+            if (existing != null) {
+                for (int i = 0; i < existing.size(); i++) {
+                    Object f = existing.get(i);
+                    int fid = getFilterId(f);
+                    if (fid > maxId && fid < 255) maxId = fid;
+                    String n = getFilterName(f);
+                    if (n != null) existingNames.add(n.trim().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+
+            TypeFolderSpec[] allSpecs = new TypeFolderSpec[] {
+                new TypeFolderSpec(VortexGramLocales.t(ctx, "cl_folder_type_private"), true, true, false, false, false, false, true),
+                new TypeFolderSpec(VortexGramLocales.t(ctx, "cl_folder_type_groups"), false, false, true, false, false, false, true),
+                new TypeFolderSpec(VortexGramLocales.t(ctx, "cl_folder_type_channels"), false, false, false, true, false, false, true),
+                new TypeFolderSpec(VortexGramLocales.t(ctx, "cl_folder_type_bots"), false, false, false, false, true, false, true),
+                new TypeFolderSpec(VortexGramLocales.t(ctx, "cl_folder_type_unread"), true, true, true, true, true, true, true),
+            };
+
+            final ArrayList<TypeFolderSpec> missing = new ArrayList<>();
+            StringBuilder listSb = new StringBuilder();
+            for (TypeFolderSpec spec : allSpecs) {
+                if (!existingNames.contains(spec.title.trim().toLowerCase(java.util.Locale.ROOT))) {
+                    missing.add(spec);
+                    if (listSb.length() > 0) listSb.append(", ");
+                    listSb.append(spec.title);
+                }
+            }
+
+            if (missing.isEmpty()) {
+                android.widget.Toast.makeText(ctx, VortexGramLocales.t(ctx, "cl_create_type_folders_all_exist"), android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            final int startId = maxId + 1;
+            String msg = VortexGramLocales.t(ctx, "cl_create_type_folders_msg").replace("%s", listSb.toString());
+            showStyledConfirmDialog(
+                ctx,
+                VortexGramLocales.t(ctx, "cl_create_type_folders"),
+                msg,
+                () -> createMissingTypeFolders(ctx, fragment, mc, missing, startId)
+            );
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + "showCreateTypeFoldersDialog err", t);
+        }
+    }
+
+    private static void createMissingTypeFolders(final Context ctx, final Object fragment, final Object mc,
+                                                 final ArrayList<TypeFolderSpec> missing, final int startId) {
+        try {
+            Method getCmM = findMethodInHierarchy(fragment.getClass(), "getConnectionsManager");
+            final Object cm = (getCmM != null) ? getCmM.invoke(fragment) : null;
+            if (cm == null) return;
+
+            Method sendReqM = null;
+            Class<?> reqDelegateCls = null;
+            for (Method m : cm.getClass().getMethods()) {
+                if ("sendRequest".equals(m.getName()) && m.getParameterTypes().length == 2) {
+                    sendReqM = m;
+                    reqDelegateCls = m.getParameterTypes()[1];
+                    break;
+                }
+            }
+            if (sendReqM == null || reqDelegateCls == null) return;
+
+            final Method finalSendReq = sendReqM;
+            final Object dummyDelegate = Proxy.newProxyInstance(
+                reqDelegateCls.getClassLoader(),
+                new Class<?>[] { reqDelegateCls },
+                (proxy, method, args) -> null
+            );
+
+            for (int i = 0; i < missing.size(); i++) {
+                final TypeFolderSpec spec = missing.get(i);
+                final int filterId = startId + i;
+                final boolean isLast = (i == missing.size() - 1);
+                mainHandler.postDelayed(() -> {
+                    try {
+                        Class<?> reqCls = Class.forName("org.telegram.tgnet.TLRPC$TL_messages_updateDialogFilter");
+                        Class<?> dfCls = Class.forName("org.telegram.tgnet.TLRPC$TL_dialogFilter");
+                        Object req = reqCls.getDeclaredConstructor().newInstance();
+                        Object tlFilter = dfCls.getDeclaredConstructor().newInstance();
+
+                        setFieldSafe(tlFilter, "id", filterId);
+                        int flags = 0;
+                        if (spec.contacts) { setFieldSafe(tlFilter, "contacts", true); flags |= 1; }
+                        if (spec.nonContacts) { setFieldSafe(tlFilter, "non_contacts", true); flags |= 2; }
+                        if (spec.groups) { setFieldSafe(tlFilter, "groups", true); flags |= 4; }
+                        if (spec.broadcasts) { setFieldSafe(tlFilter, "broadcasts", true); flags |= 8; }
+                        if (spec.bots) { setFieldSafe(tlFilter, "bots", true); flags |= 16; }
+                        if (spec.excludeRead) { setFieldSafe(tlFilter, "exclude_read", true); flags |= 4096; }
+                        if (spec.excludeArchived) { setFieldSafe(tlFilter, "exclude_archived", true); flags |= 8192; }
+                        setFieldSafe(tlFilter, "flags", flags);
+
+                        Field titleF = findFieldInHierarchy(dfCls, "title");
+                        if (titleF != null) {
+                            if (titleF.getType() == String.class) {
+                                titleF.set(tlFilter, spec.title);
+                            } else {
+                                Object twe = titleF.getType().getDeclaredConstructor().newInstance();
+                                setFieldSafe(twe, "text", spec.title);
+                                titleF.set(tlFilter, twe);
+                            }
+                        }
+
+                        setFieldSafe(req, "id", filterId);
+                        setFieldSafe(req, "flags", 1);
+                        setFieldSafe(req, "filter", tlFilter);
+
+                        finalSendReq.invoke(cm, req, dummyDelegate);
+
+                        if (isLast) {
+                            mainHandler.postDelayed(() -> {
+                                triggerLoadRemoteFilters(mc);
+                                String done = VortexGramLocales.t(ctx, "cl_create_type_folders_done")
+                                    .replace("%d", String.valueOf(missing.size()));
+                                android.widget.Toast.makeText(ctx, done, android.widget.Toast.LENGTH_SHORT).show();
+                                VortexGramLogManager.i(ctx, TAG + "created type folders count=" + missing.size());
+                            }, 500L);
+                        }
+                    } catch (Throwable t) {
+                        VortexGramLogManager.e(ctx, TAG + "createTypeFolder err", t);
+                    }
+                }, i * 250L);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + "createMissingTypeFolders err", t);
+        }
+    }
+
+    private static void triggerLoadRemoteFilters(Object mc) {
+        if (mc == null || fMsgLoadRemoteFiltersMethod.isEmpty()) return;
+        try {
+            Method m = findMethodInHierarchy(mc.getClass(), fMsgLoadRemoteFiltersMethod, boolean.class);
+            if (m != null) m.invoke(mc, true);
+        } catch (Throwable ignored) {}
+    }
+
+    // --- "Unblock all" in PrivacyUsersActivity (Blocked Users) ---
+
+    /**
+     * Hooked at index 0 of PrivacyUsersActivity.onResume()V.
+     * When isBlocked == true and blockedPeers.size() > 0, attaches an ActionBar button to unblock all users.
+     */
+    public static void onBlockedUsersResumed(final Object fragment) {
+        if (fragment == null) return;
+        ensureMetaParsed();
+        mainHandler.post(() -> {
+            try {
+                if (!fPrivacyIsBlockedField.isEmpty()) {
+                    if (!getBooleanField(fragment, fPrivacyIsBlockedField, false)) return;
+                }
+                final Context ctx = getFragmentContext(fragment);
+                final Object mc = getMessagesControllerFromFragment(fragment);
+                if (ctx == null || mc == null || fMsgBlockedPeersField.isEmpty()) return;
+
+                long[] peerIds = readBlockedPeerIds(mc);
+                ViewGroup ab = getFragmentActionBarView(fragment);
+                if (ab == null) return;
+
+                View existingBtn = ab.findViewWithTag("vg_unblock_all_btn");
+                if (peerIds.length == 0) {
+                    if (existingBtn != null) existingBtn.setVisibility(View.GONE);
+                    return;
+                }
+                if (existingBtn != null) {
+                    existingBtn.setVisibility(View.VISIBLE);
+                    return;
+                }
+
+                synchronized (blockedButtonAttached) {
+                    if (Boolean.TRUE.equals(blockedButtonAttached.get(fragment))) return;
+                    blockedButtonAttached.put(fragment, Boolean.TRUE);
+                }
+
+                ImageView btn = createActionBarIconButton(
+                    ctx,
+                    resolveTgDrawable(ctx, 0, "msg_clear", "msg_delete", "msg_block"),
+                    VortexGramLocales.t(ctx, "cl_unblock_all")
+                );
+                btn.setTag("vg_unblock_all_btn");
+                btn.setOnClickListener(v -> showUnblockAllDialog(ctx, fragment, mc));
+                ab.addView(btn);
+            } catch (Throwable t) {
+                VortexGramLogManager.e(null, TAG + "onBlockedUsersResumed err", t);
+            }
+        });
+    }
+
+    private static long[] readBlockedPeerIds(Object mc) {
+        try {
+            Object sparse = getFieldRaw(mc, fMsgBlockedPeersField);
+            if (sparse == null) return new long[0];
+            Method sizeM = sparse.getClass().getMethod("size");
+            Method keyAtM = sparse.getClass().getMethod("keyAt", int.class);
+            int n = (Integer) sizeM.invoke(sparse);
+            if (n <= 0) return new long[0];
+            long[] ids = new long[n];
+            for (int i = 0; i < n; i++) {
+                ids[i] = (Long) keyAtM.invoke(sparse, i);
+            }
+            return ids;
+        } catch (Throwable ignored) {
+            return new long[0];
+        }
+    }
+
+    private static void showUnblockAllDialog(final Context ctx, final Object fragment, final Object mc) {
+        final long[] ids = readBlockedPeerIds(mc);
+        if (ids.length == 0) return;
+        String msg = VortexGramLocales.t(ctx, "cl_unblock_all_msg").replace("%d", String.valueOf(ids.length));
+        showStyledConfirmDialog(
+            ctx,
+            VortexGramLocales.t(ctx, "cl_unblock_all"),
+            msg,
+            () -> {
+                try {
+                    if (fMsgUnblockPeerMethod.isEmpty()) return;
+                    final Method unblockM = findMethodInHierarchy(mc.getClass(), fMsgUnblockPeerMethod, long.class);
+                    if (unblockM == null) return;
+                    for (int i = 0; i < ids.length; i++) {
+                        final long pid = ids[i];
+                        final boolean isLast = (i == ids.length - 1);
+                        mainHandler.postDelayed(() -> {
+                            try {
+                                unblockM.invoke(mc, pid);
+                                if (isLast) {
+                                    String done = VortexGramLocales.t(ctx, "cl_unblock_all_done")
+                                        .replace("%d", String.valueOf(ids.length));
+                                    android.widget.Toast.makeText(ctx, done, android.widget.Toast.LENGTH_SHORT).show();
+                                    ViewGroup ab = getFragmentActionBarView(fragment);
+                                    if (ab != null) {
+                                        View b = ab.findViewWithTag("vg_unblock_all_btn");
+                                        if (b != null) b.setVisibility(View.GONE);
+                                    }
+                                    VortexGramLogManager.i(ctx, TAG + "unblockAll count=" + ids.length);
+                                }
+                            } catch (Throwable t) {
+                                VortexGramLogManager.e(ctx, TAG + "unblockPeer err", t);
+                            }
+                        }, i * 200L);
+                    }
+                } catch (Throwable t) {
+                    VortexGramLogManager.e(ctx, TAG + "showUnblockAllDialog err", t);
+                }
+            }
+        );
+    }
+
+    // --- "Recalculate counters" action in Settings -> Logs & Diagnostics ---
+
+    public static void recalculateCounters(final Context ctx) {
+        if (ctx == null) return;
+        ensureMetaParsed();
+        invalidateTabCounterColorCache();
+        try {
+            Object mc = getActiveMessagesController();
+            if (mc != null) {
+                ArrayList<Object> filters = getFiltersList(mc);
+                if (filters != null && !fDfUnreadCountField.isEmpty()) {
+                    for (int i = 0; i < filters.size(); i++) {
+                        Object f = filters.get(i);
+                        if (f == null) continue;
+                        try {
+                            Field ucF = findFieldInHierarchy(f.getClass(), fDfUnreadCountField);
+                            if (ucF != null) {
+                                if (getFilterId(f) == ARCHIVE_VIRTUAL_FILTER_ID) {
+                                    ucF.setInt(f, countAllUnreadInList(getDialogsByFolderId(mc, 1)));
+                                } else {
+                                    ucF.setInt(f, -1);
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                }
+                triggerLoadRemoteFilters(mc);
+            }
+            refreshFolderTabs(ctx);
+            android.widget.Toast.makeText(ctx, VortexGramLocales.t(ctx, "cl_recount_counters_done"), android.widget.Toast.LENGTH_SHORT).show();
+            VortexGramLogManager.i(ctx, TAG + "recalculateCounters triggered");
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + "recalculateCounters err", t);
+        }
+    }
+
+    private static ViewGroup getFragmentActionBarView(Object fragment) {
+        if (fragment == null) return null;
+        try {
+            Object sab = getFieldRaw(fragment, "simpleActionBar");
+            if (sab instanceof ViewGroup) return (ViewGroup) sab;
+            Object ab = getFieldRaw(fragment, "actionBar");
+            if (ab instanceof ViewGroup) return (ViewGroup) ab;
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static ImageView createActionBarIconButton(Context ctx, int iconResId, String contentDesc) {
+        ImageView btn = new ImageView(ctx);
+        btn.setContentDescription(contentDesc);
+        btn.setScaleType(ImageView.ScaleType.CENTER);
+        int size = dp(ctx, 48);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.END | Gravity.BOTTOM);
+        lp.rightMargin = dp(ctx, 4);
+        lp.bottomMargin = dp(ctx, 4);
+        btn.setLayoutParams(lp);
+        if (iconResId != 0) {
+            btn.setImageResource(iconResId);
+        }
+        int iconColor = VortexGramHooks.getTelegramThemeColor(ctx, "actionBarDefaultIcon", 0xFF333333);
+        btn.setColorFilter(iconColor, android.graphics.PorterDuff.Mode.SRC_IN);
+        android.util.TypedValue outValue = new android.util.TypedValue();
+        if (ctx.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) {
+            btn.setBackgroundResource(outValue.resourceId);
+        }
+        return btn;
+    }
+
+    private static void setFieldSafe(Object obj, String fieldName, Object value) {
+        if (obj == null || fieldName == null) return;
+        try {
+            Field f = findFieldInHierarchy(obj.getClass(), fieldName);
+            if (f != null) f.set(obj, value);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void showStyledConfirmDialog(Context ctx, String title, String message, final Runnable onConfirm) {
+        if (ctx == null) return;
+        try {
+            final android.app.Dialog dlg = new android.app.Dialog(ctx);
+            dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+            if (dlg.getWindow() != null) {
+                dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            }
+            int bgColor = VortexGramHooks.getTelegramThemeColor(ctx, "dialogBackground", 0xFFFFFFFF);
+            int titleColor = VortexGramHooks.getTelegramThemeColor(ctx, "dialogTextBlack", 0xFF1C1C1E);
+            int msgColor = VortexGramHooks.getTelegramThemeColor(ctx, "dialogTextGray3", 0xFF666666);
+            int accentColor = VortexGramHooks.getTelegramThemeColor(ctx, "dialogTextBlue2", 0xFF2196F3);
+
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            int pad = dp(ctx, 22);
+            card.setPadding(pad, pad, pad, dp(ctx, 14));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(bgColor);
+            bg.setCornerRadius(dp(ctx, 24));
+            card.setBackground(bg);
+
+            TextView tvTitle = new TextView(ctx);
+            tvTitle.setText(title);
+            tvTitle.setTextColor(titleColor);
+            tvTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18);
+            tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+            card.addView(tvTitle);
+
+            TextView tvMsg = new TextView(ctx);
+            tvMsg.setText(message);
+            tvMsg.setTextColor(msgColor);
+            tvMsg.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            tvMsg.setPadding(0, dp(ctx, 10), 0, dp(ctx, 18));
+            card.addView(tvMsg);
+
+            LinearLayout btnRow = new LinearLayout(ctx);
+            btnRow.setOrientation(LinearLayout.HORIZONTAL);
+            btnRow.setGravity(Gravity.END);
+
+            TextView btnCancel = new TextView(ctx);
+            btnCancel.setText(android.R.string.cancel);
+            btnCancel.setTextColor(msgColor);
+            btnCancel.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            btnCancel.setTypeface(Typeface.DEFAULT_BOLD);
+            btnCancel.setPadding(dp(ctx, 16), dp(ctx, 10), dp(ctx, 16), dp(ctx, 10));
+            btnCancel.setOnClickListener(v -> dlg.dismiss());
+            btnRow.addView(btnCancel);
+
+            TextView btnOk = new TextView(ctx);
+            btnOk.setText(android.R.string.ok);
+            btnOk.setTextColor(accentColor);
+            btnOk.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            btnOk.setTypeface(Typeface.DEFAULT_BOLD);
+            btnOk.setPadding(dp(ctx, 16), dp(ctx, 10), dp(ctx, 16), dp(ctx, 10));
+            btnOk.setOnClickListener(v -> {
+                dlg.dismiss();
+                if (onConfirm != null) onConfirm.run();
+            });
+            btnRow.addView(btnOk);
+
+            card.addView(btnRow);
+
+            FrameLayout wrap = new FrameLayout(ctx);
+            int m = dp(ctx, 20);
+            wrap.setPadding(m, m, m, m);
+            wrap.addView(card, new FrameLayout.LayoutParams(
+                Math.min(ctx.getResources().getDisplayMetrics().widthPixels - dp(ctx, 48), dp(ctx, 340)),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+            dlg.setContentView(wrap);
+            dlg.show();
+        } catch (Throwable t) {
+            VortexGramLogManager.e(ctx, TAG + "showStyledConfirmDialog err", t);
+        }
     }
 }

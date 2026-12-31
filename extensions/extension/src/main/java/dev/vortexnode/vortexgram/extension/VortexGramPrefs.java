@@ -141,6 +141,7 @@ public final class VortexGramPrefs {
     private static final String KEY_FOLDER_TAB_STYLE = "vg_folder_tab_style";
     private static final String KEY_START_FOLDER_ID = "vg_start_folder_id";
     private static final String KEY_HIDE_ALL_CHATS = "vg_hide_all_chats";
+    private static final String KEY_ARCHIVE_AS_TAB = "vg_archive_as_tab";
     private static final String KEY_FOLDER_UNREAD_MODE = "vg_folder_unread_mode";
     private static final String KEY_CUSTOM_FOLDER_ORDER = "vg_custom_folder_order";
     private static final String KEY_LOG_EXPORT_TREE_URI = "vg_log_export_tree_uri";
@@ -1549,6 +1550,16 @@ public final class VortexGramPrefs {
     public static void setHideAllChatsEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_HIDE_ALL_CHATS, enabled).apply();
+    }
+
+    public static boolean isArchiveAsTabEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_ARCHIVE_AS_TAB, false);
+    }
+
+    public static void setArchiveAsTabEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_ARCHIVE_AS_TAB, enabled).apply();
     }
 
     public static int getFolderUnreadMode(Context ctx) {

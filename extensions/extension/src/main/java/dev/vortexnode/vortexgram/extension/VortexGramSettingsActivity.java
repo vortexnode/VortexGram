@@ -1419,6 +1419,19 @@ public class VortexGramSettingsActivity extends Activity {
                 }
             ));
             card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "cl_archive_as_tab"),
+                VortexGramLocales.t(this, "cl_archive_as_tab_sub"),
+                VortexGramPrefs.isArchiveAsTabEnabled(this),
+                isNew52,
+                checked -> {
+                    VortexGramPrefs.setArchiveAsTabEnabled(this, checked);
+                    VortexGramLogManager.i(this, "archive_as_tab=" + checked);
+                    VortexGramChatList.refreshFolderTabs(this);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
             card.addView(VortexGramOneUi.createActionRow(
                 this,
                 VortexGramLocales.t(this, "cl_folder_unread_mode"),
@@ -3269,6 +3282,14 @@ public class VortexGramSettingsActivity extends Activity {
         ));
         card.addView(VortexGramOneUi.createDivider(this));
         card.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "cl_recount_counters"),
+            VortexGramLocales.t(this, "cl_recount_counters_sub"),
+            false,
+            v -> VortexGramChatList.recalculateCounters(this)
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createActionRow(
             this, VortexGramLocales.t(this, "log_clear"), null,
             false, v -> {
                 VortexGramLogManager.clearLogs(this);
@@ -3325,6 +3346,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_tab_style"), "folder tab style icons text emoji папки вкладки стиль иконки текст" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_start_folder"), "start default folder open launch стартовая папка по умолчанию" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_all_chats"), "hide all chats folder tab скрыть все чаты вкладка" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_archive_as_tab"), "archive tab folder separate архив отдельная вкладка папка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_unread_mode"), "unread counter badge muted folders счетчики непрочитанные заглушенные папки" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },
@@ -3375,6 +3397,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_LOGS, VortexGramLocales.t(this, "log_folder"), "folder path crash emergency папка путь лог аварийный" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_share"), "share log поделиться" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_crash"), "crash error сбой ошибка" },
+            { PAGE_LOGS, VortexGramLocales.t(this, "cl_recount_counters"), "recalculate counters unread badge folders пересчитать счётчики непрочитанные папки" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_clear"), "clear delete logs очистить удалить логи" },
         };
 
