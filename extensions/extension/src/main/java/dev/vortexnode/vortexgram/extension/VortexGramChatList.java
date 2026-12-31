@@ -133,6 +133,9 @@ public final class VortexGramChatList {
     private static final int TAG_COMPACT_ORIG_LP = 0x5647434D;
     private static final int TAG_BOTTOM_BAR_LAYOUT_GUARD = 0x5647424C;
     private static final int TAG_BOTTOM_FOLDERS_PREDRAW = 0x56474246;
+    private static final int TAG_BOTTOM_FOLDERS_FADE = 0x56474247;
+    private static volatile WeakReference<View> activeBottomFoldersFadeRef = new WeakReference<>(null);
+    private static volatile int lastBottomFoldersFadeColor = 0;
     private static volatile boolean allowBottomFoldersTyUpdate = false;
     private static volatile float currentBottomFoldersTy = 0f;
     private static volatile android.animation.ValueAnimator bottomFoldersTyAnimator = null;
@@ -342,9 +345,6 @@ public final class VortexGramChatList {
             int mode = VortexGramPrefs.getBottomBarMode(ctx);
             boolean suppress = (mode == BOTTOM_BAR_HIDDEN)
                 || (mode == BOTTOM_BAR_HIDE_ON_SCROLL && bottomBarHiddenByScroll);
-            if (VortexGramPrefs.isFoldersAtBottomEnabled(ctx)) {
-                suppress = false;
-            }
             if (!suppress) return false;
             View fadeView = getFieldAs(mainTabsActivity, mtFadeViewField, View.class);
             if (fadeView != null) {
@@ -480,7 +480,7 @@ public final class VortexGramChatList {
         if (mode == BOTTOM_BAR_HIDDEN) {
             wrapper.setVisibility(View.GONE);
             if (fadeView != null) {
-                fadeView.setVisibility(VortexGramPrefs.isFoldersAtBottomEnabled(ctx) ? View.VISIBLE : View.GONE);
+                fadeView.setVisibility(View.GONE);
             }
             Object activeDlgHidden = activeDialogsRef.get();
             if (activeDlgHidden != null) {
@@ -1659,30 +1659,21 @@ public final class VortexGramChatList {
         animateBottomFoldersForBarScroll(hide);
         View fadeView = activeBottomFadeRef.get();
         if (fadeView != null) {
-            if (VortexGramPrefs.isFoldersAtBottomEnabled(bar.getContext())) {
-                fadeView.animate().cancel();
-                fadeView.setTranslationY(0f);
-                fadeView.setAlpha(1f);
-                if (fadeView.getVisibility() != View.VISIBLE) {
-                    fadeView.setVisibility(View.VISIBLE);
-                }
-            } else {
-                fadeView.animate().cancel();
-                if (!hide && fadeView.getVisibility() != View.VISIBLE) {
-                    fadeView.setVisibility(View.VISIBLE);
-                }
-                fadeView.animate()
-                    .translationY(targetY)
-                    .alpha(hide ? 0f : 1f)
-                    .setDuration(180L)
-                    .setInterpolator(new DecelerateInterpolator())
-                    .withEndAction(() -> {
-                        if (bottomBarHiddenByScroll) {
-                            fadeView.setVisibility(View.GONE);
-                        }
-                    })
-                    .start();
+            fadeView.animate().cancel();
+            if (!hide && fadeView.getVisibility() != View.VISIBLE) {
+                fadeView.setVisibility(View.VISIBLE);
             }
+            fadeView.animate()
+                .translationY(targetY)
+                .alpha(hide ? 0f : 1f)
+                .setDuration(180L)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    if (bottomBarHiddenByScroll) {
+                        fadeView.setVisibility(View.GONE);
+                    }
+                })
+                .start();
         }
     }
 
@@ -3794,10 +3785,10 @@ public final class VortexGramChatList {
             }
             if (barVisualTop > 0) {
                 int compactVisualCompensation = (mode == BOTTOM_BAR_COMPACT) ? dp(ctx, 4) : 0;
-                targetWindowBottom = barVisualTop + compactVisualCompensation - dp(ctx, 4) + ftPadBottom;
+                targetWindowBottom = barVisualTop + compactVisualCompensation - dp(ctx, 3);
             } else {
-                int fallbackBarDp = (mode == BOTTOM_BAR_COMPACT) ? 58 : 74;
-                targetWindowBottom = screenH - navH - dp(ctx, fallbackBarDp) + ftPadBottom;
+                int fallbackBarDp = (mode == BOTTOM_BAR_COMPACT) ? 60 : 76;
+                targetWindowBottom = screenH - navH - dp(ctx, fallbackBarDp);
             }
         }
 
@@ -3822,6 +3813,125 @@ public final class VortexGramChatList {
         return wantTy;
     }
 
+    private static View findOrCreateBottomFoldersFadeView(Context ctx, View filterTabs, boolean createIfMissing) {
+        if (filterTabs == null) return null;
+        android.view.ViewParent vp = filterTabs.getParent();
+        if (!(vp instanceof ViewGroup)) return null;
+        ViewGroup parent = (ViewGroup) vp;
+        View fade = activeBottomFoldersFadeRef.get();
+        if (fade != null && fade.getParent() != parent) {
+            fade = null;
+        }
+        if (fade == null) {
+            for (int i = 0; i < parent.getChildCount(); i++) {
+                View child = parent.getChildAt(i);
+                if (child != null && Boolean.TRUE.equals(child.getTag(TAG_BOTTOM_FOLDERS_FADE))) {
+                    fade = child;
+                    activeBottomFoldersFadeRef = new WeakReference<>(fade);
+                    break;
+                }
+            }
+        }
+        if (fade == null && createIfMissing && ctx != null) {
+            fade = new View(ctx);
+            fade.setTag(TAG_BOTTOM_FOLDERS_FADE, Boolean.TRUE);
+            fade.setClickable(false);
+            fade.setFocusable(false);
+            fade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            fade.setVisibility(View.GONE);
+            int navH = getNavBarInsetPx(ctx, filterTabs);
+            int fadeH = navH + dp(ctx, 108);
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, fadeH, Gravity.TOP
+            );
+            int ftIdx = parent.indexOfChild(filterTabs);
+            parent.addView(fade, Math.max(0, ftIdx), flp);
+            activeBottomFoldersFadeRef = new WeakReference<>(fade);
+            lastBottomFoldersFadeColor = 0;
+        }
+        return fade;
+    }
+
+    private static void syncBottomFoldersFadeView(Context ctx, View filterTabs, boolean shouldShow, boolean animate) {
+        try {
+            View fade = findOrCreateBottomFoldersFadeView(ctx, filterTabs, shouldShow);
+            if (fade == null) return;
+            if (!shouldShow) {
+                fade.animate().cancel();
+                if (animate && fade.getVisibility() == View.VISIBLE) {
+                    fade.animate()
+                        .alpha(0f)
+                        .setDuration(180L)
+                        .setInterpolator(new DecelerateInterpolator())
+                        .withEndAction(() -> {
+                            if (!bottomBarHiddenByScroll) {
+                                fade.setVisibility(View.GONE);
+                            }
+                        })
+                        .start();
+                } else {
+                    fade.setAlpha(0f);
+                    fade.setVisibility(View.GONE);
+                }
+                return;
+            }
+            if (ctx == null || filterTabs == null || !filterTabs.isAttachedToWindow()) return;
+            View root = filterTabs.getRootView();
+            int screenH = (root != null && root.getHeight() > 0)
+                ? root.getHeight()
+                : ctx.getResources().getDisplayMetrics().heightPixels;
+            int navH = getNavBarInsetPx(ctx, filterTabs);
+            int fadeH = navH + dp(ctx, 108);
+            ViewGroup.LayoutParams flp = fade.getLayoutParams();
+            if (flp != null && flp.height != fadeH) {
+                flp.height = fadeH;
+                fade.setLayoutParams(flp);
+            }
+            android.view.ViewParent vp = filterTabs.getParent();
+            if (vp instanceof ViewGroup) {
+                ViewGroup parent = (ViewGroup) vp;
+                int fadeIdx = parent.indexOfChild(fade);
+                int ftIdx = parent.indexOfChild(filterTabs);
+                if (fadeIdx > ftIdx && ftIdx >= 0) {
+                    parent.removeView(fade);
+                    parent.addView(fade, ftIdx);
+                }
+                parent.getLocationInWindow(tmpBottomLocB);
+                float wantFadeTy = (screenH - fadeH) - tmpBottomLocB[1];
+                if (Math.abs(fade.getTranslationY() - wantFadeTy) > 0.5f) {
+                    fade.setTranslationY(wantFadeTy);
+                }
+            }
+            int bg = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhite", 0xFFFFFFFF);
+            if (bg != lastBottomFoldersFadeColor || fade.getBackground() == null) {
+                lastBottomFoldersFadeColor = bg;
+                int rgb = bg & 0x00FFFFFF;
+                GradientDrawable gd = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] { rgb, rgb | 0xB8000000, rgb | 0xF5000000 }
+                );
+                fade.setBackground(gd);
+            }
+            fade.animate().cancel();
+            if (animate) {
+                if (fade.getVisibility() != View.VISIBLE) {
+                    fade.setAlpha(0f);
+                    fade.setVisibility(View.VISIBLE);
+                }
+                fade.animate()
+                    .alpha(1f)
+                    .setDuration(180L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+            } else {
+                fade.setAlpha(1f);
+                if (fade.getVisibility() != View.VISIBLE) {
+                    fade.setVisibility(View.VISIBLE);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void ensureBottomFoldersPreDrawGuard(final View filterTabs) {
         if (filterTabs == null || filterTabs.getTag(TAG_BOTTOM_FOLDERS_PREDRAW) != null) return;
         filterTabs.setTag(TAG_BOTTOM_FOLDERS_PREDRAW, Boolean.TRUE);
@@ -3837,6 +3947,24 @@ public final class VortexGramChatList {
                     float want = computeTargetBottomFoldersTy(c, filterTabs, hiddenScroll, null);
                     if (Math.abs(filterTabs.getTranslationY() - want) > 0.5f) {
                         setBottomFoldersTranslationYDirect(filterTabs, want);
+                    }
+                    boolean wantFade = (mode == BOTTOM_BAR_HIDDEN || hiddenScroll);
+                    View fade = activeBottomFoldersFadeRef.get();
+                    if (wantFade && fade != null && fade.getVisibility() == View.VISIBLE) {
+                        android.view.ViewParent vp = filterTabs.getParent();
+                        if (vp instanceof View) {
+                            View root = filterTabs.getRootView();
+                            int screenH = (root != null && root.getHeight() > 0)
+                                ? root.getHeight()
+                                : c.getResources().getDisplayMetrics().heightPixels;
+                            int navH = getNavBarInsetPx(c, filterTabs);
+                            int fadeH = navH + dp(c, 108);
+                            ((View) vp).getLocationInWindow(tmpBottomLocB);
+                            float wantFadeTy = (screenH - fadeH) - tmpBottomLocB[1];
+                            if (Math.abs(fade.getTranslationY() - wantFadeTy) > 0.5f) {
+                                fade.setTranslationY(wantFadeTy);
+                            }
+                        }
                     }
                 } catch (Throwable ignored) {}
                 return true;
@@ -3879,6 +4007,7 @@ public final class VortexGramChatList {
                 if (bottomFoldersTyAnimator == null || !bottomFoldersTyAnimator.isRunning()) {
                     setBottomFoldersTranslationYDirect(filterTabs, wantTy);
                 }
+                syncBottomFoldersFadeView(ctx, filterTabs, mode == BOTTOM_BAR_HIDDEN || hiddenScroll, false);
                 if (mode != lastLoggedBottomFoldersMode || dbg[4] != lastLoggedBottomFoldersTargetTop) {
                     lastLoggedBottomFoldersMode = mode;
                     lastLoggedBottomFoldersTargetTop = dbg[4];
@@ -3893,6 +4022,7 @@ public final class VortexGramChatList {
                     bottomFoldersTyAnimator.cancel();
                     bottomFoldersTyAnimator = null;
                 }
+                syncBottomFoldersFadeView(ctx, filterTabs, false, false);
                 currentBottomFoldersTy = 0f;
                 lastLoggedBottomFoldersMode = -1;
                 lastLoggedBottomFoldersTargetTop = -1;
@@ -3914,6 +4044,7 @@ public final class VortexGramChatList {
             if (ctx == null || !VortexGramPrefs.isFoldersAtBottomEnabled(ctx)) return;
             View filterTabs = getFieldAs(dlg, fDlgFilterTabsField, View.class);
             if (filterTabs == null || filterTabs.getVisibility() != View.VISIBLE) return;
+            syncBottomFoldersFadeView(ctx, filterTabs, hide, true);
             float targetY = computeTargetBottomFoldersTy(ctx, filterTabs, hide, null);
             if (bottomFoldersTyAnimator != null) {
                 bottomFoldersTyAnimator.cancel();
