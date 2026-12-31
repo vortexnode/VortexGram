@@ -91,7 +91,7 @@ internal val TELEGRAM_COMPAT = Compatibility(
 )
 
 private val vortexGramResourcePatch = resourcePatch(
-    description = "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof",
+    description = "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: Material You (Monet), AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
 
@@ -219,7 +219,7 @@ private val vortexGramResourcePatch = resourcePatch(
 @Suppress("unused")
 val vortexGramCorePatch = bytecodePatch(
     name = "VortexGram Core",
-    description = "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof",
+    description = "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: Material You (Monet), AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof",
 ) {
     compatibleWith(TELEGRAM_COMPAT)
     extendWith("extensions/vortexgram.rve")
@@ -1067,7 +1067,7 @@ val vortexGramCorePatch = bytecodePatch(
                     invoke-static {v0, v1, v2, v3, v4}, $HOOKS_CLASS->registerThemeAccess(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
                     """.trimIndent(),
                 )
-                // Hook Theme.getColor(boolean[], int, boolean) -> x0
+                // Hook Theme.getColor(boolean[], int, boolean) -> x0 (Material You + AMOLED Black)
                 themeMutable.methods.firstOrNull {
                     it.name == themeGetColorMethod &&
                         it.parameters.size == 3 &&
@@ -1080,27 +1080,25 @@ val vortexGramCorePatch = bytecodePatch(
                     """
                     invoke-static {}, $themeType->$themeIsDarkMethod()Z
                     move-result v0
-                    if-eqz v0, :vg_amoled_skip
-                    invoke-static {p1}, $HOOKS_CLASS->getAmoledColor(I)I
+                    invoke-static {p1, v0}, $HOOKS_CLASS->getThemeOverrideColor(IZ)I
                     move-result v0
-                    if-eqz v0, :vg_amoled_skip
+                    if-eqz v0, :vg_theme_skip
                     return v0
-                    :vg_amoled_skip
+                    :vg_theme_skip
                     nop
                     """.trimIndent(),
                 )
-                // Hook Theme.getColor(int, ResourcesProvider) -> w0 (covers ChatActivity top/bottom bars & sheets)
+                // Hook Theme.getColor(int, ResourcesProvider) -> w0 (Material You + AMOLED Black, provider-aware)
                 themeGetColorProvider?.addInstructions(
                     0,
                     """
                     invoke-static {}, $themeType->$themeIsDarkMethod()Z
                     move-result v0
-                    if-eqz v0, :vg_amoled_w0_skip
-                    invoke-static {p0}, $HOOKS_CLASS->getAmoledColor(I)I
+                    invoke-static {p0, p1, v0}, $HOOKS_CLASS->getThemeOverrideColorForProvider(ILjava/lang/Object;Z)I
                     move-result v0
-                    if-eqz v0, :vg_amoled_w0_skip
+                    if-eqz v0, :vg_theme_w0_skip
                     return v0
-                    :vg_amoled_w0_skip
+                    :vg_theme_w0_skip
                     nop
                     """.trimIndent(),
                 )

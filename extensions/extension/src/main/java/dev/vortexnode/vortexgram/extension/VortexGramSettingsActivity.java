@@ -633,6 +633,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CORE_SETTINGS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MATERIAL_YOU_092)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B6_APPEARANCE)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STICKERS_STAGE4)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063)
@@ -1096,6 +1097,23 @@ public class VortexGramSettingsActivity extends Activity {
 
         body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_visual")));
         LinearLayout visualCard = VortexGramOneUi.createCard(this);
+        String monetSub = VortexGramMonet.isSystemMonetActive(this)
+            ? VortexGramLocales.t(this, "material_you_sub")
+            : VortexGramLocales.t(this, "material_you_sub_inactive");
+        visualCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "material_you"),
+            monetSub,
+            VortexGramPrefs.isMaterialYou(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MATERIAL_YOU_092),
+            checked -> {
+                VortexGramPrefs.setMaterialYou(this, checked);
+                VortexGramMonet.invalidate();
+                VortexGramLogManager.i(this, "material_you=" + checked + " monet_sys=" + VortexGramMonet.isSystemMonetActive(this));
+                markRestartNeeded();
+            }
+        ));
+        visualCard.addView(VortexGramOneUi.createDivider(this));
         visualCard.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "amoled_black"),
@@ -1104,6 +1122,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED),
             checked -> {
                 VortexGramPrefs.setAmoledBlack(this, checked);
+                VortexGramMonet.invalidate();
                 VortexGramLogManager.i(this, "amoled=" + checked);
                 markRestartNeeded();
             }
@@ -3221,6 +3240,7 @@ public class VortexGramSettingsActivity extends Activity {
         String[][] items = new String[][] {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "app_icon"), "app icon launcher color иконка приложения значок лаунчер цвет" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "notif_icon"), "notification icon status bar значок уведомлений статус бар" },
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "material_you"), "material you monet dynamic system colors palette цвета системы палитра обоев" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },

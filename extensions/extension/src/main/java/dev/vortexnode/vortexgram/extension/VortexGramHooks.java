@@ -157,71 +157,7 @@ public final class VortexGramHooks {
     private static volatile Method cachedThemeKeyLookup;
     private static volatile Method cachedThemeGetColor;
     private static volatile Method cachedThemeIsDark;
-    private static volatile SparseIntArray amoledColorMap;
-    private static volatile boolean amoledMapReady = false;
-    private static volatile android.graphics.drawable.ColorDrawable amoledWallpaperDrawable;
 
-    private static final String[] AMOLED_PURE_BLACK_KEYS = new String[] {
-        "windowBackgroundWhite",
-        "windowBackgroundGray",
-        "actionBarDefault",
-        "actionBarActionModeDefault",
-        "actionBarActionModeDefaultTop",
-        "actionBarDefaultArchived",
-        "actionBarBrowser",
-        "dialogBackground",
-        "dialogTopBackground",
-        "chat_messagePanelBackground",
-        "chat_topPanelBackground",
-        "chat_emojiPanelBackground",
-        "chat_stickersHintPanel",
-        "chat_wallpaper",
-        "chat_wallpaper_gradient_to",
-        "key_chat_wallpaper_gradient_to2",
-        "key_chat_wallpaper_gradient_to3",
-        "chat_compact_background",
-        "chat_compact_backgroundGradient",
-        "chat_compact_fadeEdge",
-        "chat_compact_fadeMiddle",
-        "chats_menuBackground",
-        "chats_menuTopBackground",
-        "chats_menuTopBackgroundCats",
-        "glass_targetMainTopPanel",
-        "glass_targetMainTabs",
-        "inappPlayerBackground",
-        "iv_background",
-        "iv_navigationBackground",
-        "player_background",
-        "profile_actionBackground",
-        "voipgroup_actionBar",
-        "voipgroup_actionBarUnscrolled",
-        "voipgroup_dialogBackground",
-        "voipgroup_listViewBackground",
-        "voipgroup_listViewBackgroundUnscrolled"
-    };
-
-    private static final String[] AMOLED_DEEP_GRAY_KEYS = new String[] {
-        "dialogBackgroundGray",
-        "graySection",
-        "actionBarDefaultSubmenuBackground",
-        "chat_goDownButton",
-        "chat_serviceBackground",
-        "chat_serviceBackgroundSelected",
-        "chat_emojiSearchBackground",
-        "dialogSearchBackground",
-        "voipgroup_searchBackground",
-        "undo_background",
-        "iv_backgroundGray"
-    };
-
-    private static final String[] AMOLED_DIVIDER_KEYS = new String[] {
-        "actionBarDefaultSubmenuSeparator",
-        "divider",
-        "dialogGrayLine",
-        "dialogShadowLine",
-        "chat_emojiPanelShadowLine",
-        "windowBackgroundGrayShadow"
-    };
 
     private static volatile boolean localPremiumPatched = false;
 
@@ -234,6 +170,7 @@ public final class VortexGramHooks {
             VortexGramLogManager.i(ctx, "onApplicationCreate hook active");
             registerActivityTracker(ctx);
             VortexLockPlayerActivity.syncReceiverState(ctx);
+            VortexGramMonet.checkAndRefreshIfNeeded(ctx);
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "onApplicationCreate failed", t);
         }
@@ -457,11 +394,6 @@ public final class VortexGramHooks {
         return false;
     }
 
-    public static void registerThemeKeyClass(String className, String methodName) {
-        themeKeyClassName = className;
-        themeKeyMethodName = methodName;
-    }
-
     public static void registerThemeAccess(
             String keyClassName,
             String keyMethodName,
@@ -473,22 +405,11 @@ public final class VortexGramHooks {
         themeClassName = tClassName;
         themeGetColorMethodName = getColorMethod;
         themeIsDarkMethodName = isDarkMethod;
+        VortexGramMonet.registerThemeKeyClass(keyClassName, keyMethodName);
     }
 
     public static android.graphics.drawable.Drawable getAmoledWallpaperDrawable() {
-        try {
-            Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx == null || !VortexGramPrefs.isAmoledBlack(ctx)) {
-                return null;
-            }
-            android.graphics.drawable.ColorDrawable d = amoledWallpaperDrawable;
-            if (d == null) {
-                d = new android.graphics.drawable.ColorDrawable(0xFF000000);
-                amoledWallpaperDrawable = d;
-            }
-            return d;
-        } catch (Throwable ignored) {}
-        return null;
+        return VortexGramMonet.getAmoledWallpaperDrawable();
     }
 
     public static Boolean getTelegramThemeDarkOrNull(Context ctx) {
@@ -545,62 +466,12 @@ public final class VortexGramHooks {
         return fallback;
     }
 
-    public static int getAmoledColor(int key) {
-        try {
-            Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx == null || !VortexGramPrefs.isAmoledBlack(ctx)) {
-                return 0;
-            }
-            SparseIntArray map = amoledColorMap;
-            if (!amoledMapReady) {
-                map = initAmoledColorMap(ctx);
-            }
-            if (map != null) {
-                return map.get(key, 0);
-            }
-        } catch (Throwable ignored) {}
-        return 0;
+    public static int getThemeOverrideColor(int key, boolean isDark) {
+        return VortexGramMonet.getThemeOverrideColor(key, isDark);
     }
 
-    private static synchronized SparseIntArray initAmoledColorMap(Context ctx) {
-        if (amoledMapReady) return amoledColorMap;
-        SparseIntArray map = new SparseIntArray(64);
-        try {
-            String clsName = themeKeyClassName;
-            String mName = themeKeyMethodName;
-            if (clsName != null && mName != null) {
-                Class<?> cls = Class.forName(clsName, false, ctx.getClassLoader());
-                Method lookup = cls.getMethod(mName, String.class);
-                for (String k : AMOLED_PURE_BLACK_KEYS) {
-                    Object res = lookup.invoke(null, k);
-                    if (res instanceof Integer) {
-                        int id = (Integer) res;
-                        if (id >= 0) map.put(id, 0xFF000000);
-                    }
-                }
-                for (String k : AMOLED_DEEP_GRAY_KEYS) {
-                    Object res = lookup.invoke(null, k);
-                    if (res instanceof Integer) {
-                        int id = (Integer) res;
-                        if (id >= 0) map.put(id, 0xFF0E0E0E);
-                    }
-                }
-                for (String k : AMOLED_DIVIDER_KEYS) {
-                    Object res = lookup.invoke(null, k);
-                    if (res instanceof Integer) {
-                        int id = (Integer) res;
-                        if (id >= 0) map.put(id, 0xFF1A1A1A);
-                    }
-                }
-            }
-            amoledColorMap = map;
-            amoledMapReady = true;
-            VortexGramLogManager.recordAmoledActive(ctx, map.size());
-        } catch (Throwable t) {
-            amoledMapReady = true;
-            VortexGramLogManager.e(ctx, "initAmoledColorMap failed", t);
-        }
-        return amoledColorMap;
+    public static int getThemeOverrideColorForProvider(int key, Object provider, boolean isDark) {
+        return VortexGramMonet.getThemeOverrideColorForProvider(key, provider, isDark);
     }
 
     public static boolean shouldDisableChatSwipe() {
@@ -3543,6 +3414,7 @@ public final class VortexGramHooks {
             @Override
             public void onActivityResumed(Activity activity) {
                 sCurrentActivityRef = new WeakReference<>(activity);
+                VortexGramMonet.checkAndRefreshIfNeeded(activity);
             }
             @Override
             public void onActivityPaused(Activity activity) {}

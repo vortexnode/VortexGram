@@ -5,7 +5,7 @@
   "patches": [
     {
       "name": "VortexGram Core",
-      "description": "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof"
+      "description": "Core VortexGram foundation & One UI 8 settings:\n• Dedicated VortexGram Settings (20 locales, live search, JSON backup & restore)\n• Cleanup: hide ads, sponsored posts, stories, upsells, analytics & auto-updates\n• Appearance: Material You (Monet), AMOLED Black theme, exact counters, timestamps with seconds, full floating date, sticker sizing & hide sticker time\n• Chats: per-chat hide/show pinned (3-dots menu), back-button jump history, long-post folding, send confirmations, normal plain-text paste, open links without confirm & URL tracker stripping\n• Navigation & Privacy: hide phone number, show Peer ID & DC in profiles, cyclic folder swipe, call confirmation & hide keyboard on scroll\n• Built-in About updater, diagnostic logs & official signature spoof"
     },
     {
       "name": "Extended Message Actions",
@@ -32,5 +32,5 @@
       "description": "Side-by-side install alongside official Telegram (enabled by default):\n• Changes package name & app display name (dev.vortexnode.gram / VortexGram)\n• Rewrites permissions, FileProvider authorities, deep links & internal content:// URIs\n• Preserves Firebase push notifications (FCM) & full isolation from stock Telegram"
     }
   ],
-  "version": "0.1.0-test90-fix5"
+  "version": "0.1.0-test92"
 }

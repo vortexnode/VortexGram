@@ -121,7 +121,7 @@ public final class VortexGramOneUi {
 
     public static int getAccentColor(Context ctx) {
         boolean dark = isDark(ctx);
-        if (Build.VERSION.SDK_INT >= 31) {
+        if (VortexGramMonet.isSystemMonetActive(ctx)) {
             try {
                 int resId = dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600;
                 return ctx.getResources().getColor(resId, ctx.getTheme());

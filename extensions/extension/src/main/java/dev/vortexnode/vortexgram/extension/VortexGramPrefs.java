@@ -26,6 +26,7 @@ public final class VortexGramPrefs {
     public static final String KEY_HIDE_PHONE_NUMBER = "vg_hide_phone_number";
     public static final String KEY_AUTO_EXPAND_QUOTES = "vg_auto_expand_quotes";
     public static final String KEY_AMOLED_BLACK = "vg_amoled_black";
+    public static final String KEY_MATERIAL_YOU = "vg_material_you";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
     public static final String KEY_DISABLE_PULL_TO_ARCHIVE = "vg_disable_pull_to_archive";
@@ -152,6 +153,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_READABILITY = "feat_readability_011";
     public static final String FEATURE_CHAT_ERGONOMICS = "feat_chat_ergonomics_011";
     public static final String FEATURE_AMOLED = "feat_amoled_012";
+    public static final String FEATURE_MATERIAL_YOU_092 = "feat_material_you_092";
     public static final String FEATURE_SWIPE_NEXT = "feat_swipe_next_012";
     public static final String FEATURE_LOCAL_PREMIUM = "feat_local_premium_014";
     public static final String FEATURE_FORWARD_NO_AUTHOR = "feat_forward_no_author_015";
@@ -204,6 +206,7 @@ public final class VortexGramPrefs {
         FEATURE_READABILITY,
         FEATURE_CHAT_ERGONOMICS,
         FEATURE_AMOLED,
+        FEATURE_MATERIAL_YOU_092,
         FEATURE_SWIPE_NEXT,
         FEATURE_LOCAL_PREMIUM,
         FEATURE_FORWARD_NO_AUTHOR,
@@ -420,6 +423,13 @@ public final class VortexGramPrefs {
     }
     public static void setAmoledBlack(Context ctx, boolean v) {
         prefs(ctx).edit().putBoolean(KEY_AMOLED_BLACK, v).apply();
+    }
+
+    public static boolean isMaterialYou(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_MATERIAL_YOU, false);
+    }
+    public static void setMaterialYou(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_MATERIAL_YOU, v).apply();
     }
 
     public static boolean isDisableChatSwipe(Context ctx) {
