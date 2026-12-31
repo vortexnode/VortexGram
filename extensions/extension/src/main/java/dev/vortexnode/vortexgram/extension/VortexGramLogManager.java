@@ -583,8 +583,8 @@ public final class VortexGramLogManager {
             + " | in_app_codes=" + VortexGramPrefs.isPreferInAppLoginCodes(ctx)
             + " | ext_msg_actions_patch=" + VortexGramHooks.isExtendedMessageActionsPatched()
             + " | msg_menu_bridge=" + VortexGramMessageMenu.getBridgeStatus()
-            + " | quick_share=" + VortexGramPrefs.isQuickShareButtonEnabled(ctx)
-            + " | quick_style=" + (VortexGramPrefs.getQuickActionsStyle(ctx) == VortexGramPrefs.QUICK_STYLE_CAPSULE ? "capsule" : "smart")
+            + " | smart_icon=" + (VortexGramPrefs.getSmartBtnIcon(ctx) == VortexGramPrefs.SMART_ICON_OUTLINE_ARROW ? "outline" : "solid")
+            + " | smart_glass=" + (VortexGramPrefs.getSmartBtnSurface(ctx) == VortexGramPrefs.SMART_SURFACE_MONET_GLASS ? "monet" : "neutral")
             + " | ext_share_menu=" + VortexGramPrefs.isExtendedShareMenuEnabled(ctx)
             + " | collapse_long_posts=" + VortexGramPrefs.isCollapseLongPostsEnabled(ctx)
             + "(" + VortexGramPrefs.getCollapseLongPostsLines(ctx) + ")"

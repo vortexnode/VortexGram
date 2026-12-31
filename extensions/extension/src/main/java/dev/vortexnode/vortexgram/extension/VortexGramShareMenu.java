@@ -157,9 +157,10 @@ public final class VortexGramShareMenu {
             int liveAccent = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteBlueButton", fallbackAccent);
             accent = 0xFF000000 | (liveAccent & 0x00FFFFFF);
             if (amoled) {
-                bg = 0xFF000000;
-                chipBgOn = blendRgb(bg, accent, 0.24f);
-                chipBgOff = 0xFF161616;
+                int sheetBg = VortexGramHooks.getTelegramThemeColor(ctx, "dialogBackground", 0xFF1C1C1E);
+                bg = ((sheetBg & 0x00FFFFFF) == 0x000000) ? 0xFF1C1C1E : sheetBg;
+                chipBgOn = blendRgb(bg, accent, 0.26f);
+                chipBgOff = blendRgb(bg, 0xFFFFFFFF, 0.08f);
                 textPrimary = 0xFFFFFFFF;
                 textMuted = 0xFF8E8E93;
                 divider = 0x1FFFFFFF;

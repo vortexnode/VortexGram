@@ -1898,32 +1898,30 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_CHATS),
                 checked -> {
                     VortexGramPrefs.setQuickSaveButtonEnabled(this, checked);
-                    VortexGramLogManager.i(this, "quick_save_button=" + checked);
+                    VortexGramLogManager.i(this, "smart_action_button=" + checked);
                 }
             ));
             msgCard.addView(VortexGramOneUi.createDivider(this));
-            msgCard.addView(VortexGramOneUi.createSwitchRow(
-                this,
-                VortexGramLocales.t(this, "quick_share_button"),
-                VortexGramLocales.t(this, "quick_share_button_sub"),
-                VortexGramPrefs.isQuickShareButtonEnabled(this),
-                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QUICK_SHARE),
-                checked -> {
-                    VortexGramPrefs.setQuickShareButtonEnabled(this, checked);
-                    VortexGramLogManager.i(this, "quick_share_button=" + checked);
-                }
-            ));
-            msgCard.addView(VortexGramOneUi.createDivider(this));
-            int qaStyle = VortexGramPrefs.getQuickActionsStyle(this);
-            String qaSub = qaStyle == VortexGramPrefs.QUICK_STYLE_CAPSULE
-                ? VortexGramLocales.t(this, "quick_actions_style_capsule") + " · " + VortexGramLocales.t(this, "quick_actions_style_capsule_sub")
-                : VortexGramLocales.t(this, "quick_actions_style_smart") + " · " + VortexGramLocales.t(this, "quick_actions_style_smart_sub");
+            String smartIconSub = VortexGramPrefs.getSmartBtnIcon(this) == VortexGramPrefs.SMART_ICON_OUTLINE_ARROW
+                ? VortexGramLocales.t(this, "smart_btn_icon_outline")
+                : VortexGramLocales.t(this, "smart_btn_icon_solid");
             msgCard.addView(VortexGramOneUi.createActionRow(
                 this,
-                VortexGramLocales.t(this, "quick_actions_style"),
-                qaSub,
+                VortexGramLocales.t(this, "smart_btn_icon"),
+                smartIconSub,
                 false,
-                v -> showQuickActionsStyleDialog()
+                v -> showSmartBtnIconDialog()
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
+            String smartGlassSub = VortexGramPrefs.getSmartBtnSurface(this) == VortexGramPrefs.SMART_SURFACE_MONET_GLASS
+                ? VortexGramLocales.t(this, "smart_btn_surface_monet")
+                : VortexGramLocales.t(this, "smart_btn_surface_neutral");
+            msgCard.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "smart_btn_surface"),
+                smartGlassSub,
+                false,
+                v -> showSmartBtnSurfaceDialog()
             ));
             msgCard.addView(VortexGramOneUi.createDivider(this));
             msgCard.addView(VortexGramOneUi.createSwitchRow(
@@ -3441,9 +3439,9 @@ public class VortexGramSettingsActivity extends Activity {
 
         if (VortexGramHooks.isExtendedMessageActionsPatched()) {
             String[][] extMsgItems = new String[][] {
-                { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
-                { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
-                { PAGE_CHATS, VortexGramLocales.t(this, "quick_actions_style"), "quick actions style smart capsule button cloud share стиль кнопок умная капсула облачко" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "smart action button quick save share cloud saved messages forward умная кнопка избранное облачко поделиться" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "smart_btn_icon"), "smart button icon cloud arrow solid outline иконка умной кнопки облачко стрелка" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "smart_btn_surface"), "smart button glass liquid monet surface color стекло цвет кнопки жидкое" },
                 { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "page_message_menu"), "message menu context actions copy part photo details json меню сообщения контекстное" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_part"), "copy part selection text fragment копировать часть текста фрагмент" },
@@ -3527,18 +3525,38 @@ public class VortexGramSettingsActivity extends Activity {
         return VortexGramLocales.t(this, "cl_folder_style_both");
     }
 
-    private void showQuickActionsStyleDialog() {
+    private void showSmartBtnIconDialog() {
         final String[] labels = {
-            VortexGramLocales.t(this, "quick_actions_style_smart") + "\n" + VortexGramLocales.t(this, "quick_actions_style_smart_sub"),
-            VortexGramLocales.t(this, "quick_actions_style_capsule") + "\n" + VortexGramLocales.t(this, "quick_actions_style_capsule_sub")
+            VortexGramLocales.t(this, "smart_btn_icon_solid"),
+            VortexGramLocales.t(this, "smart_btn_icon_outline")
         };
-        int cur = VortexGramPrefs.getQuickActionsStyle(this);
+        int cur = VortexGramPrefs.getSmartBtnIcon(this);
         new AlertDialog.Builder(this)
-            .setTitle(VortexGramLocales.t(this, "quick_actions_style"))
+            .setTitle(VortexGramLocales.t(this, "smart_btn_icon"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
-                if (which == VortexGramPrefs.QUICK_STYLE_SMART || which == VortexGramPrefs.QUICK_STYLE_CAPSULE) {
-                    VortexGramPrefs.setQuickActionsStyle(this, which);
-                    VortexGramLogManager.i(this, "quick_actions_style=" + (which == VortexGramPrefs.QUICK_STYLE_CAPSULE ? "capsule" : "smart"));
+                if (which == VortexGramPrefs.SMART_ICON_SOLID_CUTOUT || which == VortexGramPrefs.SMART_ICON_OUTLINE_ARROW) {
+                    VortexGramPrefs.setSmartBtnIcon(this, which);
+                    VortexGramLogManager.i(this, "smart_btn_icon=" + (which == VortexGramPrefs.SMART_ICON_OUTLINE_ARROW ? "outline" : "solid"));
+                    d.dismiss();
+                    showPage(PAGE_CHATS, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
+    }
+
+    private void showSmartBtnSurfaceDialog() {
+        final String[] labels = {
+            VortexGramLocales.t(this, "smart_btn_surface_neutral"),
+            VortexGramLocales.t(this, "smart_btn_surface_monet")
+        };
+        int cur = VortexGramPrefs.getSmartBtnSurface(this);
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "smart_btn_surface"))
+            .setSingleChoiceItems(labels, cur, (d, which) -> {
+                if (which == VortexGramPrefs.SMART_SURFACE_LIQUID_GLASS || which == VortexGramPrefs.SMART_SURFACE_MONET_GLASS) {
+                    VortexGramPrefs.setSmartBtnSurface(this, which);
+                    VortexGramLogManager.i(this, "smart_btn_surface=" + (which == VortexGramPrefs.SMART_SURFACE_MONET_GLASS ? "monet" : "neutral"));
                     d.dismiss();
                     showPage(PAGE_CHATS, false, false);
                 }

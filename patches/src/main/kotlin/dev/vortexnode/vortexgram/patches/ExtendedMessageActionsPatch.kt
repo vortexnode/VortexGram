@@ -783,14 +783,9 @@ val extendedMessageActionsPatch = bytecodePatch(
                 }
                 if (shareIconIdx < 0) continue
 
-                var thisReg = -1
+                var drawableReg = -1
                 var canvasReg = -1
                 var drawIdx = -1
-                // Next instruction calls g2(String)Drawable on thisReg
-                if (shareIconIdx + 1 < insns.size) {
-                    val fiThis = insns[shareIconIdx + 1] as? FiveRegisterInstruction
-                    if (fiThis != null) thisReg = fiThis.registerC
-                }
                 // Find float fields l9 (shareX) and m9 (shareY) + Drawable.draw(Canvas) right after setBounds
                 val floatFields = mutableListOf<String>()
                 for (k in shareIconIdx + 1 until minOf(shareIconIdx + 35, insns.size)) {
@@ -804,7 +799,10 @@ val extendedMessageActionsPatch = bytecodePatch(
                         rk.parameterTypes == listOf("Landroid/graphics/Canvas;")
                     ) {
                         val fiDraw = insns[k] as? FiveRegisterInstruction
-                        if (fiDraw != null) canvasReg = fiDraw.registerD
+                        if (fiDraw != null) {
+                            drawableReg = fiDraw.registerC
+                            canvasReg = fiDraw.registerD
+                        }
                         drawIdx = k
                         break
                     }
@@ -844,18 +842,24 @@ val extendedMessageActionsPatch = bytecodePatch(
                         }
                     }
                 }
-                // Insert overlay hook AFTER Drawable.draw(Canvas) FIRST (drawIdx + 1 > shareIconIdx),
-                // using p0..p1 because v0 is overwritten with float m9 right before Drawable.draw!
-                if (drawIdx > shareIconIdx) {
+                // Replace native Drawable.draw(Canvas) with our Smart Action Button renderer.
+                // Uses p0..p1 (v0 is overwritten by float m9 right before Drawable.draw) and
+                // dead scratch reg v2 (only read by qd0.r right before drawIdx, then method returns).
+                if (drawIdx > shareIconIdx && drawableReg in 0..15 && canvasReg in 0..15) {
+                    val scratchReg = if (drawableReg != 2 && canvasReg != 2) 2 else if (drawableReg != 3 && canvasReg != 3) 3 else 0
+                    m.replaceInstruction(
+                        drawIdx,
+                        "invoke-static/range {p0 .. p1}, $HOOKS_CLASS->drawSmartActionButton(Landroid/view/View;Landroid/graphics/Canvas;)Z",
+                    )
                     m.addInstructions(
                         drawIdx + 1,
-                        "invoke-static/range {p0 .. p1}, $HOOKS_CLASS->drawQuickSaveOverlay(Landroid/view/View;Landroid/graphics/Canvas;)V",
-                    )
-                }
-                if (thisReg in 0..15 && canvasReg in 0..15) {
-                    m.addInstructions(
-                        shareIconIdx,
-                        "invoke-static {v$thisReg, v$canvasReg}, $HOOKS_CLASS->drawQuickSaveButton(Landroid/view/View;Landroid/graphics/Canvas;)V",
+                        """
+                        move-result v$scratchReg
+                        if-nez v$scratchReg, :vg_skip_native_share
+                        invoke-virtual {v$drawableReg, v$canvasReg}, Landroid/graphics/drawable/Drawable;->draw(Landroid/graphics/Canvas;)V
+                        :vg_skip_native_share
+                        nop
+                        """.trimIndent(),
                     )
                 }
                 // Structural resolution for Quick Share button (ChatMessageCell.drawShareButton byte field)

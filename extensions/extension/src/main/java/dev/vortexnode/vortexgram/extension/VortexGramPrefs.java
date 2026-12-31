@@ -70,9 +70,12 @@ public final class VortexGramPrefs {
     public static final String KEY_CONFIRM_SEND_VIDEO_NOTE = "vg_confirm_send_video_note";
     public static final String KEY_CONFIRM_SEND_PHOTO = "vg_confirm_send_photo";
     public static final String KEY_QUICK_SHARE_BUTTON = "vg_quick_share_button";
-    public static final String KEY_QUICK_ACTIONS_STYLE = "vg_quick_actions_style";
-    public static final int QUICK_STYLE_SMART = 0;
-    public static final int QUICK_STYLE_CAPSULE = 1;
+    public static final String KEY_SMART_BTN_ICON = "vg_smart_btn_icon";
+    public static final int SMART_ICON_SOLID_CUTOUT = 0;
+    public static final int SMART_ICON_OUTLINE_ARROW = 1;
+    public static final String KEY_SMART_BTN_SURFACE = "vg_smart_btn_surface";
+    public static final int SMART_SURFACE_LIQUID_GLASS = 0;
+    public static final int SMART_SURFACE_MONET_GLASS = 1;
     public static final String KEY_EXTENDED_SHARE_MENU = "vg_extended_share_menu";
     public static final String KEY_COLLAPSE_LONG_POSTS = "vg_collapse_long_posts";
     public static final String KEY_COLLAPSE_LONG_POSTS_LINES = "vg_collapse_long_posts_lines";
@@ -893,25 +896,35 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isQuickShareButtonEnabled(Context ctx) {
-        SharedPreferences p = prefs(ctx);
-        return p != null && p.getBoolean(KEY_QUICK_SHARE_BUTTON, false);
+        return isQuickSaveButtonEnabled(ctx);
     }
 
     public static void setQuickShareButtonEnabled(Context ctx, boolean enabled) {
-        SharedPreferences p = prefs(ctx);
-        if (p != null) p.edit().putBoolean(KEY_QUICK_SHARE_BUTTON, enabled).apply();
+        setQuickSaveButtonEnabled(ctx, enabled);
     }
 
-    public static int getQuickActionsStyle(Context ctx) {
+    public static int getSmartBtnIcon(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        int v = p != null ? p.getInt(KEY_QUICK_ACTIONS_STYLE, QUICK_STYLE_SMART) : QUICK_STYLE_SMART;
-        return (v == QUICK_STYLE_CAPSULE) ? QUICK_STYLE_CAPSULE : QUICK_STYLE_SMART;
+        int v = p != null ? p.getInt(KEY_SMART_BTN_ICON, SMART_ICON_SOLID_CUTOUT) : SMART_ICON_SOLID_CUTOUT;
+        return (v == SMART_ICON_OUTLINE_ARROW) ? SMART_ICON_OUTLINE_ARROW : SMART_ICON_SOLID_CUTOUT;
     }
 
-    public static void setQuickActionsStyle(Context ctx, int style) {
+    public static void setSmartBtnIcon(Context ctx, int icon) {
         SharedPreferences p = prefs(ctx);
-        int clamped = (style == QUICK_STYLE_CAPSULE) ? QUICK_STYLE_CAPSULE : QUICK_STYLE_SMART;
-        if (p != null) p.edit().putInt(KEY_QUICK_ACTIONS_STYLE, clamped).apply();
+        int clamped = (icon == SMART_ICON_OUTLINE_ARROW) ? SMART_ICON_OUTLINE_ARROW : SMART_ICON_SOLID_CUTOUT;
+        if (p != null) p.edit().putInt(KEY_SMART_BTN_ICON, clamped).apply();
+    }
+
+    public static int getSmartBtnSurface(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = p != null ? p.getInt(KEY_SMART_BTN_SURFACE, SMART_SURFACE_LIQUID_GLASS) : SMART_SURFACE_LIQUID_GLASS;
+        return (v == SMART_SURFACE_MONET_GLASS) ? SMART_SURFACE_MONET_GLASS : SMART_SURFACE_LIQUID_GLASS;
+    }
+
+    public static void setSmartBtnSurface(Context ctx, int surface) {
+        SharedPreferences p = prefs(ctx);
+        int clamped = (surface == SMART_SURFACE_MONET_GLASS) ? SMART_SURFACE_MONET_GLASS : SMART_SURFACE_LIQUID_GLASS;
+        if (p != null) p.edit().putInt(KEY_SMART_BTN_SURFACE, clamped).apply();
     }
 
     public static boolean isExtendedShareMenuEnabled(Context ctx) {
