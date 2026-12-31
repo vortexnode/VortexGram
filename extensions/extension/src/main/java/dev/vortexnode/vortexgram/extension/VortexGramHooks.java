@@ -3317,8 +3317,7 @@ public final class VortexGramHooks {
     private static volatile WeakReference<Activity> sCurrentActivityRef;
     private static volatile WeakReference<Activity> sLastLaunchActivityRef;
     private static final AtomicBoolean sActivityTrackerRegistered = new AtomicBoolean(false);
-    private static final String TAG_NAVBAR_SCRIM = "vortexgram_navbar_scrim";
-    private static volatile boolean sNavBarSystemWasApplied = false;
+    private static final String TAG_NAVBAR_SCRIM = "vortexgram_navbar_btn_backdrop";
 
     private static final Set<Object> sApprovedSendParams =
         Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>()));
@@ -3474,92 +3473,59 @@ public final class VortexGramHooks {
             if (!(decor instanceof ViewGroup)) return;
             final ViewGroup decorGroup = (ViewGroup) decor;
 
-            final int mode = VortexGramPrefs.getNavBarContrastMode(activity);
+            final boolean enabled = VortexGramPrefs.isNavBarButtonBackdrop(activity);
             View existing = decorGroup.findViewWithTag(TAG_NAVBAR_SCRIM);
 
-            if (mode == VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM) {
-                if (existing != null && existing.getParent() instanceof ViewGroup) {
-                    ((ViewGroup) existing.getParent()).removeView(existing);
-                }
-                if (Build.VERSION.SDK_INT >= 29) {
-                    sNavBarSystemWasApplied = true;
-                    window.setNavigationBarContrastEnforced(true);
-                    decor.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                if (!activity.isFinishing()
-                                        && VortexGramPrefs.getNavBarContrastMode(activity) == VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM) {
-                                    window.setNavigationBarContrastEnforced(true);
-                                }
-                            } catch (Throwable ignored) {}
-                        }
-                    }, 250L);
-                    decor.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                if (!activity.isFinishing()
-                                        && VortexGramPrefs.getNavBarContrastMode(activity) == VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM) {
-                                    window.setNavigationBarContrastEnforced(true);
-                                }
-                            } catch (Throwable ignored) {}
-                        }
-                    }, 650L);
-                }
-            } else if (mode == VortexGramPrefs.NAVBAR_CONTRAST_THEMED) {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    window.setNavigationBarContrastEnforced(false);
-                }
-                NavBarScrimView scrim;
-                if (existing instanceof NavBarScrimView) {
-                    scrim = (NavBarScrimView) existing;
+            if (enabled) {
+                NavBarButtonBackdropView backdrop;
+                if (existing instanceof NavBarButtonBackdropView) {
+                    backdrop = (NavBarButtonBackdropView) existing;
                 } else {
                     if (existing != null && existing.getParent() instanceof ViewGroup) {
                         ((ViewGroup) existing.getParent()).removeView(existing);
                     }
-                    scrim = new NavBarScrimView(activity);
-                    scrim.setTag(TAG_NAVBAR_SCRIM);
+                    backdrop = new NavBarButtonBackdropView(activity);
+                    backdrop.setTag(TAG_NAVBAR_SCRIM);
                     FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         0,
                         Gravity.BOTTOM
                     );
-                    decorGroup.addView(scrim, lp);
+                    decorGroup.addView(backdrop, lp);
                 }
-                scrim.refreshColors(activity);
-                scrim.bringToFront();
+                backdrop.refreshColors(activity);
+                backdrop.bringToFront();
                 if (Build.VERSION.SDK_INT >= 23) {
-                    scrim.updateFromInsets(decor.getRootWindowInsets());
+                    backdrop.updateFromInsets(decor.getRootWindowInsets());
                 }
-                scrim.requestApplyInsets();
+                backdrop.requestApplyInsets();
             } else {
                 if (existing != null && existing.getParent() instanceof ViewGroup) {
                     ((ViewGroup) existing.getParent()).removeView(existing);
-                }
-                if (sNavBarSystemWasApplied && Build.VERSION.SDK_INT >= 29) {
-                    window.setNavigationBarContrastEnforced(false);
                 }
             }
         } catch (Throwable ignored) {}
     }
 
-    private static final class NavBarScrimView extends View {
-        private final Paint mBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int mBaseRgb = 0xFFFFFF;
-        private boolean mIsDark = false;
-        private int mLastShaderHeight = -1;
+    private static final class NavBarButtonBackdropView extends View {
+        private static final float[] BUTTON_CENTERS = new float[] { 0.225f, 0.50f, 0.775f };
+        private final Paint mFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF mRect = new RectF();
+        private final float mDensity;
+        private int mInsetBottom = 0;
 
-        NavBarScrimView(Context ctx) {
+        NavBarButtonBackdropView(Context ctx) {
             super(ctx);
+            mDensity = ctx.getResources().getDisplayMetrics().density;
             setClickable(false);
             setFocusable(false);
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            float dp = ctx.getResources().getDisplayMetrics().density;
             if (Build.VERSION.SDK_INT >= 21) {
-                setElevation(dp * 64f);
+                setElevation(mDensity * 64f);
             }
+            mStrokePaint.setStyle(Paint.Style.STROKE);
+            mStrokePaint.setStrokeWidth(Math.max(1f, mDensity * 0.9f));
             refreshColors(ctx);
             setOnApplyWindowInsetsListener(new OnApplyWindowInsetsListener() {
                 @Override
@@ -3572,35 +3538,39 @@ public final class VortexGramHooks {
 
         void refreshColors(Context ctx) {
             boolean dark = VortexGramOneUi.isDark(ctx);
-            int baseColor;
+            int fillRgb;
+            int strokeColor;
             if (dark) {
                 if (VortexGramPrefs.isAmoledBlack(ctx)) {
-                    baseColor = 0xFF000000;
+                    fillRgb = 0x0A0A0D;
                 } else if (Build.VERSION.SDK_INT >= 31 && VortexGramMonet.isSystemMonetActive(ctx)) {
                     try {
-                        baseColor = ctx.getColor(android.R.color.system_neutral1_900);
+                        fillRgb = ctx.getColor(android.R.color.system_neutral1_900) & 0x00FFFFFF;
                     } catch (Throwable ignored) {
-                        baseColor = 0xFF141418;
+                        fillRgb = 0x16161C;
                     }
                 } else {
-                    baseColor = 0xFF141418;
+                    fillRgb = 0x16161C;
                 }
+                mFillPaint.setColor((0xD6 << 24) | fillRgb);
+                strokeColor = 0x2EFFFFFF;
             } else {
                 if (Build.VERSION.SDK_INT >= 31 && VortexGramMonet.isSystemMonetActive(ctx)) {
                     try {
-                        baseColor = ctx.getColor(android.R.color.system_neutral1_50);
+                        fillRgb = ctx.getColor(android.R.color.system_neutral1_10) & 0x00FFFFFF;
+                        int accentRgb = ctx.getColor(android.R.color.system_accent1_500) & 0x00FFFFFF;
+                        strokeColor = (0x36 << 24) | accentRgb;
                     } catch (Throwable ignored) {
-                        baseColor = 0xFFFFFFFF;
+                        fillRgb = 0xFFFFFF;
+                        strokeColor = 0x26000000;
                     }
                 } else {
-                    baseColor = 0xFFFFFFFF;
+                    fillRgb = 0xFFFFFF;
+                    strokeColor = 0x26000000;
                 }
+                mFillPaint.setColor((0xDE << 24) | fillRgb);
             }
-            mIsDark = dark;
-            mBaseRgb = baseColor & 0x00FFFFFF;
-            mLinePaint.setColor(dark ? 0x26FFFFFF : 0x22000000);
-            mLinePaint.setStrokeWidth(Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.75f));
-            mLastShaderHeight = -1;
+            mStrokePaint.setColor(strokeColor);
             invalidate();
         }
 
@@ -3615,7 +3585,9 @@ public final class VortexGramHooks {
                     bottom = insets.getSystemWindowInsetBottom();
                 }
             }
-            boolean show = bottom > 0 && !imeVisible;
+            mInsetBottom = bottom;
+            int minThreeButtonPx = Math.round(24f * mDensity);
+            boolean show = bottom >= minThreeButtonPx && !imeVisible;
             ViewGroup.LayoutParams lp = getLayoutParams();
             if (lp != null && lp.height != bottom) {
                 lp.height = bottom;
@@ -3625,30 +3597,30 @@ public final class VortexGramHooks {
             if (getVisibility() != targetVis) {
                 setVisibility(targetVis);
             }
+            invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             int w = getWidth();
             int h = getHeight();
-            if (w <= 0 || h <= 0) return;
-            if (mLastShaderHeight != h) {
-                int topAlpha = mIsDark ? 0xA8 : 0x9E;
-                int midAlpha = mIsDark ? 0xE2 : 0xDC;
-                int botAlpha = mIsDark ? 0xF5 : 0xF2;
-                int c0 = (topAlpha << 24) | mBaseRgb;
-                int c1 = (midAlpha << 24) | mBaseRgb;
-                int c2 = (botAlpha << 24) | mBaseRgb;
-                mBgPaint.setShader(new android.graphics.LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[] { c0, c1, c2 },
-                    new float[] { 0f, 0.35f, 1f },
-                    android.graphics.Shader.TileMode.CLAMP
-                ));
-                mLastShaderHeight = h;
+            if (w <= 0 || h <= 0 || mInsetBottom <= 0) return;
+            // Skip in landscape where 3-button nav bar moves to the side
+            if (w > getResources().getDisplayMetrics().heightPixels) return;
+
+            float padV = 6f * mDensity;
+            float capH = Math.min(30f * mDensity, Math.max(18f * mDensity, h - padV * 2f));
+            float capW = 54f * mDensity;
+            float radius = capH * 0.5f;
+            float top = (h - capH) * 0.5f;
+            float bottom = top + capH;
+
+            for (float frac : BUTTON_CENTERS) {
+                float cx = w * frac;
+                mRect.set(cx - capW * 0.5f, top, cx + capW * 0.5f, bottom);
+                canvas.drawRoundRect(mRect, radius, radius, mFillPaint);
+                canvas.drawRoundRect(mRect, radius, radius, mStrokePaint);
             }
-            canvas.drawRect(0f, 0f, w, h, mBgPaint);
-            canvas.drawLine(0f, 0.5f, w, 0.5f, mLinePaint);
         }
     }
 

@@ -123,7 +123,7 @@ public final class VortexGramOneUi {
         boolean dark = isDark(ctx);
         if (VortexGramMonet.isSystemMonetActive(ctx)) {
             try {
-                int resId = dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_600;
+                int resId = dark ? android.R.color.system_accent1_200 : android.R.color.system_accent1_400;
                 return ctx.getResources().getColor(resId, ctx.getTheme());
             } catch (Throwable ignored) {}
         }

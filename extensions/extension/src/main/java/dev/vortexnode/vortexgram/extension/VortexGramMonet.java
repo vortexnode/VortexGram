@@ -474,10 +474,10 @@ public final class VortexGramMonet {
                 putOne(lookup, darkMap, "key_chat_wallpaper_gradient_to2", darkGraySurface);
                 putOne(lookup, darkMap, "key_chat_wallpaper_gradient_to3", blend(darkMainSurface, a1_800, 0.16f));
 
-                // Dark Accents & Controls
+                // Dark Accents & Controls (vibrant One UI / SBrowserX match)
                 putAll(lookup, darkMap, MONET_ACCENT_KEYS, a1_200);
-                putAll(lookup, darkMap, MONET_ACCENT_CONTAINER_KEYS, a1_700);
-                putAll(lookup, darkMap, MONET_ACCENT_PRESSED_KEYS, a1_600);
+                putAll(lookup, darkMap, MONET_ACCENT_CONTAINER_KEYS, a1_500);
+                putAll(lookup, darkMap, MONET_ACCENT_PRESSED_KEYS, a1_400);
                 putAll(lookup, darkMap, MONET_ON_ACCENT_CONTAINER_KEYS, 0xFFFFFFFF);
                 putAll(lookup, darkMap, MONET_SELECTION_KEYS, withAlpha(a1_200, 0x33));
                 putOne(lookup, darkMap, "chats_unreadCounterMuted", n2_600);
@@ -521,7 +521,7 @@ public final class VortexGramMonet {
                 putOne(lookup, darkMap, "chat_outAudioCacheSeekbar", withAlpha(a1_200, 0x38));
                 putOne(lookup, darkMap, "chat_outLoader", a1_100);
                 putOne(lookup, darkMap, "chat_outFileProgress", a1_100);
-                putOne(lookup, darkMap, "chat_outContactBackground", a1_600);
+                putOne(lookup, darkMap, "chat_outContactBackground", a1_500);
                 putOne(lookup, darkMap, "chat_outReactionButtonTextSelected", 0xFFFFFFFF);
                 putOne(lookup, darkMap, "chat_compact_outBackground", darkOutBubble);
 
@@ -538,17 +538,19 @@ public final class VortexGramMonet {
                 putOne(lookup, lightMap, "key_chat_wallpaper_gradient_to2", blend(n1_50, a2_100, 0.25f));
                 putOne(lookup, lightMap, "key_chat_wallpaper_gradient_to3", blend(n2_50, a1_100, 0.25f));
 
-                // Light Accents & Controls
-                putAll(lookup, lightMap, MONET_ACCENT_KEYS, a1_600);
-                putAll(lookup, lightMap, MONET_ACCENT_CONTAINER_KEYS, a1_600);
-                putAll(lookup, lightMap, MONET_ACCENT_PRESSED_KEYS, a1_700);
+                // Light Accents & Controls (vibrant One UI / SBrowserX match instead of dusty a1_600)
+                int lightAccent = a1_500;
+                int lightContainer = blend(a1_400, a1_500, 0.30f);
+                putAll(lookup, lightMap, MONET_ACCENT_KEYS, lightAccent);
+                putAll(lookup, lightMap, MONET_ACCENT_CONTAINER_KEYS, lightContainer);
+                putAll(lookup, lightMap, MONET_ACCENT_PRESSED_KEYS, a1_600);
                 putAll(lookup, lightMap, MONET_ON_ACCENT_CONTAINER_KEYS, 0xFFFFFFFF);
-                putAll(lookup, lightMap, MONET_SELECTION_KEYS, withAlpha(a1_600, 0x26));
+                putAll(lookup, lightMap, MONET_SELECTION_KEYS, withAlpha(a1_400, 0x2B));
                 putOne(lookup, lightMap, "chats_unreadCounterMuted", n2_300);
                 putOne(lookup, lightMap, "chats_tabUnreadUnactiveBackground", n2_300);
-                putOne(lookup, lightMap, "chat_inAudioSeekbar", withAlpha(a1_600, 0x40));
-                putOne(lookup, lightMap, "chat_inVoiceSeekbar", withAlpha(a1_600, 0x40));
-                putOne(lookup, lightMap, "chat_inAudioCacheSeekbar", withAlpha(a1_600, 0x28));
+                putOne(lookup, lightMap, "chat_inAudioSeekbar", withAlpha(lightAccent, 0x40));
+                putOne(lookup, lightMap, "chat_inVoiceSeekbar", withAlpha(lightAccent, 0x40));
+                putOne(lookup, lightMap, "chat_inAudioCacheSeekbar", withAlpha(lightAccent, 0x28));
 
                 // Light Chat Bubbles
                 int lightOutBubble = a1_100;

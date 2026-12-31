@@ -1128,35 +1128,17 @@ public class VortexGramSettingsActivity extends Activity {
                 markRestartNeeded();
             }
         ));
-        final int navContrastMode = VortexGramPrefs.getNavBarContrastMode(this);
         visualCard.addView(VortexGramOneUi.createDivider(this));
         visualCard.addView(VortexGramOneUi.createSwitchRow(
             this,
-            VortexGramLocales.t(this, "navbar_contrast_sys"),
-            VortexGramLocales.t(this, "navbar_contrast_sys_sub"),
-            navContrastMode == VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM,
+            VortexGramLocales.t(this, "navbar_button_backdrop"),
+            VortexGramLocales.t(this, "navbar_button_backdrop_sub"),
+            VortexGramPrefs.isNavBarButtonBackdrop(this),
             false,
             checked -> {
-                int next = checked ? VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM : VortexGramPrefs.NAVBAR_CONTRAST_OFF;
-                VortexGramPrefs.setNavBarContrastMode(this, next);
-                VortexGramLogManager.i(this, "navbar_contrast=" + next);
+                VortexGramPrefs.setNavBarButtonBackdrop(this, checked);
+                VortexGramLogManager.i(this, "navbar_backdrop=" + checked);
                 VortexGramHooks.applyNavBarContrastToActive(this);
-                showPage(PAGE_APPEARANCE, false, false);
-            }
-        ));
-        visualCard.addView(VortexGramOneUi.createDivider(this));
-        visualCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
-            VortexGramLocales.t(this, "navbar_contrast_themed"),
-            VortexGramLocales.t(this, "navbar_contrast_themed_sub"),
-            navContrastMode == VortexGramPrefs.NAVBAR_CONTRAST_THEMED,
-            false,
-            checked -> {
-                int next = checked ? VortexGramPrefs.NAVBAR_CONTRAST_THEMED : VortexGramPrefs.NAVBAR_CONTRAST_OFF;
-                VortexGramPrefs.setNavBarContrastMode(this, next);
-                VortexGramLogManager.i(this, "navbar_contrast=" + next);
-                VortexGramHooks.applyNavBarContrastToActive(this);
-                showPage(PAGE_APPEARANCE, false, false);
             }
         ));
         visualCard.addView(VortexGramOneUi.createDivider(this));
@@ -3322,8 +3304,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "notif_icon"), "notification icon status bar значок уведомлений статус бар" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "material_you"), "material you monet dynamic system colors palette цвета системы палитра обоев" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
-            { PAGE_APPEARANCE, VortexGramLocales.t(this, "navbar_contrast_sys"), "navbar navigation bar contrast system scrim кнопки навигации навбар подложка контраст системный" },
-            { PAGE_APPEARANCE, VortexGramLocales.t(this, "navbar_contrast_themed"), "navbar navigation bar contrast themed backdrop monet кнопки навигации навбар матовая подложка тема" },
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "navbar_button_backdrop"), "navbar navigation bar buttons backdrop contrast кнопки навигации навбар подложка контраст" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "floating_date_full"), "floating date time scroll year month day hour minute плавающая дата время прокрутка год месяц день часы минуты" },

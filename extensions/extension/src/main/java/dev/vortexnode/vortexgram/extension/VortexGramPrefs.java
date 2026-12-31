@@ -26,10 +26,7 @@ public final class VortexGramPrefs {
     public static final String KEY_HIDE_PHONE_NUMBER = "vg_hide_phone_number";
     public static final String KEY_AUTO_EXPAND_QUOTES = "vg_auto_expand_quotes";
     public static final String KEY_AMOLED_BLACK = "vg_amoled_black";
-    public static final String KEY_NAVBAR_CONTRAST_MODE = "vg_navbar_contrast_mode";
-    public static final int NAVBAR_CONTRAST_OFF = 0;
-    public static final int NAVBAR_CONTRAST_SYSTEM = 1;
-    public static final int NAVBAR_CONTRAST_THEMED = 2;
+    public static final String KEY_NAVBAR_BUTTON_BACKDROP = "vg_navbar_button_backdrop";
     public static final String KEY_MATERIAL_YOU = "vg_material_you";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
@@ -431,14 +428,12 @@ public final class VortexGramPrefs {
         prefs(ctx).edit().putBoolean(KEY_AMOLED_BLACK, v).apply();
     }
 
-    public static int getNavBarContrastMode(Context ctx) {
-        int m = prefs(ctx).getInt(KEY_NAVBAR_CONTRAST_MODE, NAVBAR_CONTRAST_OFF);
-        return (m == NAVBAR_CONTRAST_SYSTEM || m == NAVBAR_CONTRAST_THEMED) ? m : NAVBAR_CONTRAST_OFF;
+    public static boolean isNavBarButtonBackdrop(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_NAVBAR_BUTTON_BACKDROP, false);
     }
 
-    public static void setNavBarContrastMode(Context ctx, int mode) {
-        int safe = (mode == NAVBAR_CONTRAST_SYSTEM || mode == NAVBAR_CONTRAST_THEMED) ? mode : NAVBAR_CONTRAST_OFF;
-        prefs(ctx).edit().putInt(KEY_NAVBAR_CONTRAST_MODE, safe).apply();
+    public static void setNavBarButtonBackdrop(Context ctx, boolean v) {
+        prefs(ctx).edit().putBoolean(KEY_NAVBAR_BUTTON_BACKDROP, v).apply();
     }
 
     public static boolean isMaterialYou(Context ctx) {

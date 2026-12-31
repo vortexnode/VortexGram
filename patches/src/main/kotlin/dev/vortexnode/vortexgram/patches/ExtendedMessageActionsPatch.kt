@@ -1204,6 +1204,49 @@ val extendedMessageActionsPatch = bytecodePatch(
                         }
                     }
 
+                    // 4a2. Fix ShareAlert SendButton (vv1 subclass with "AccDescrShareInChats"): pass H=true to super
+                    // so the paper-plane icon is white (#FFFFFF) over the Monet accent fill instead of accent-on-accent.
+                    for (f in saCls.fields) {
+                        if (!f.type.startsWith("L") || f.type.startsWith("Landroid/") || f.type.startsWith("Ljava/")) continue
+                        if (classDefByOrNull(f.type) == null) continue
+                        val btnCls = mutableClassDefBy(f.type)
+                        val isShareSendBtn = btnCls.methods.any { m ->
+                            m.name == "onInitializeAccessibilityNodeInfo" &&
+                                (m.implementation?.instructions?.any { ins ->
+                                    (ins as? ReferenceInstruction)?.reference?.let {
+                                        it is StringReference && it.string == "AccDescrShareInChats"
+                                    } == true
+                                } == true)
+                        }
+                        if (!isShareSendBtn) continue
+                        for (ctor in btnCls.methods) {
+                            if (ctor.name != "<init>") continue
+                            if (ctor.parameterTypes.size != 3) continue
+                            if (ctor.parameterTypes[0].toString() != saCls.type ||
+                                ctor.parameterTypes[1].toString() != "Landroid/content/Context;") continue
+                            val cInsns = ctor.implementation?.instructions?.toList() ?: continue
+                            for (i in 1 until cInsns.size) {
+                                val ins = cInsns[i]
+                                if (ins.opcode != Opcode.INVOKE_DIRECT) continue
+                                val mRef = (ins as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                                if (mRef.name != "<init>" || mRef.parameterTypes.size != 4) continue
+                                if (mRef.parameterTypes[0].toString() != "I" ||
+                                    mRef.parameterTypes[2].toString() != "Landroid/content/Context;" ||
+                                    mRef.parameterTypes[3].toString() != "Z") continue
+                                val five = ins as? FiveRegisterInstruction ?: continue
+                                val flagReg = five.registerG
+                                val prev = cInsns[i - 1]
+                                if (prev.opcode == Opcode.CONST_4 &&
+                                    (prev as? OneRegisterInstruction)?.registerA == flagReg &&
+                                    (prev as? NarrowLiteralInstruction)?.narrowLiteral == 0) {
+                                    ctor.replaceInstruction(i - 1, "const/4 v$flagReg, 0x1")
+                                    break
+                                }
+                            }
+                        }
+                        break
+                    }
+
                     // 4b. Patch ShareDialogsAdapter & ShareSearchAdapter onCreateViewHolder top spacer height
                     // so the position-0 spacer View natively includes our expanded headerFrame height.
                     val adapterTypes = mutableSetOf<String>()
