@@ -2491,10 +2491,20 @@ public final class VortexGramMediaTools {
         } catch (Throwable ignored) {}
     }
 
+    private static volatile long sLastPlayGifLogMs = 0L;
+
     public static boolean isPlayGifAsVideoEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            return ctx != null && VortexGramPrefs.isPlayGifAsVideoEnabled(ctx);
+            boolean enabled = ctx != null && VortexGramPrefs.isPlayGifAsVideoEnabled(ctx);
+            if (enabled) {
+                long now = System.currentTimeMillis();
+                if (now - sLastPlayGifLogMs > 2000L) {
+                    sLastPlayGifLogMs = now;
+                    VortexGramLogManager.d(ctx, "[MediaTools] PlayGifAsVideo: active");
+                }
+            }
+            return enabled;
         } catch (Throwable ignored) {
             return false;
         }
