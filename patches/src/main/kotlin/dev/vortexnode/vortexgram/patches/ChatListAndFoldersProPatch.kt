@@ -783,11 +783,12 @@ val chatListAndFoldersProPatch = bytecodePatch(
                                 move-object/from16 v$scratchReg, p0
                                 if-eqz p1, :vg_bp_probe
                                 invoke-static {v$scratchReg, v$curReg, v$firstReg}, $CHAT_LIST_HELPER_CLASS->handleFolderBackPressed(Ljava/lang/Object;II)I
+                                move-result v$scratchReg
                                 goto :vg_bp_res
                                 :vg_bp_probe
                                 invoke-static {v$scratchReg, v$curReg, v$firstReg}, $CHAT_LIST_HELPER_CLASS->probeFolderBackPressed(Ljava/lang/Object;II)I
-                                :vg_bp_res
                                 move-result v$scratchReg
+                                :vg_bp_res
                                 if-eqz v$scratchReg, :vg_orig_back_check
                                 if-lez v$scratchReg, :vg_allow_exit
                                 const/4 v$scratchReg, 0x0

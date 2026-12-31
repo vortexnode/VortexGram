@@ -156,6 +156,8 @@ def main() -> int:
                     errors.append(f"VortexGramChatList.java: missing required Stage 5.2a method {req_m}()")
             if "getFoldersMeta" not in kt_txt:
                 errors.append(f"{cl_patch.name}: missing getFoldersMeta injection")
+            if re.search(r':[A-Za-z0-9_]+\s*\n\s*move-result', kt_txt):
+                errors.append(f"{cl_patch.name}: ART VerifyError risk: branch label immediately before move-result*")
             if ".instructions.orEmpty()" in kt_txt:
                 errors.append(f"{cl_patch.name}: Iterable<Instruction> has no .orEmpty() (use ?: emptyList())")
             for bad_h in ("findMethodNoArgs(", "getFieldValue(", "findField("):
