@@ -683,6 +683,8 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var dfOrderField = ""
         var dfDialogsField = ""
         var dfIsDefaultMethod = ""
+        var dfIncludesDialogMethod = ""
+        var dfUnreadCountField = ""
         var filterTabsViewType = ""
         var addTabMethodName = ""
         var dlgUpdateTabsMethod = ""
@@ -863,6 +865,13 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
                             ref != null && ref.definingClass == dialogFilterType && ref.name == dfIdField
                         } == true
+                }?.name.orEmpty()
+                dfIncludesDialogMethod = dfCls.methods.firstOrNull { m ->
+                    m.parameters.size == 4 &&
+                        m.parameters[1].type == "J" &&
+                        m.parameters[2].type == "Lorg/telegram/tgnet/TLRPC${'$'}Dialog;" &&
+                        m.parameters[3].type == "Z" &&
+                        m.returnType == "Z"
                 }?.name.orEmpty()
                 val ctor = dfCls.methods.firstOrNull { it.name == "<init>" && it.parameters.isEmpty() }
                 var seenSparse = false
@@ -1140,6 +1149,13 @@ val chatListAndFoldersProPatch = bytecodePatch(
                                 ref != null && ref.definingClass == filterTabsViewType && ref.name == "getDefaultTabId"
                             } == true
                     }
+                    if (counterM != null && dialogFilterType.isNotEmpty()) {
+                        dfUnreadCountField = counterM.implementation?.instructions?.firstNotNullOfOrNull { insn ->
+                            if (insn.opcode != Opcode.IGET) return@firstNotNullOfOrNull null
+                            val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            if (ref != null && ref.definingClass == dialogFilterType && ref.type == "I") ref.name else null
+                        }.orEmpty()
+                    }
                     counterM?.addInstructions(
                         0,
                         """
@@ -1186,7 +1202,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 return-object v0
                 """.trimIndent(),
             )
-            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField"
+            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField"
             mutHelper.methods.firstOrNull {
                 it.name == "getFoldersMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
             }?.addInstructions(

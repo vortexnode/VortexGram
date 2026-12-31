@@ -172,12 +172,19 @@ public final class VortexGramChatList {
     private static volatile String fDlgUpdateTabsMethod = "";
     private static volatile String fDlgScrollToFilterMethod = "";
     private static volatile String fDelegateDialogsField = "";
+    private static volatile String fDfIncludesDialogMethod = "";
+    private static volatile String fDfUnreadCountField = "";
 
     private static final WeakHashMap<Object, Boolean> startFolderApplied = new WeakHashMap<>();
     private static volatile boolean folderTabsDirty = false;
     private static volatile Field cachedDlgUnreadCountField = null;
     private static volatile Field cachedDlgUnreadMarkField = null;
     private static volatile Field cachedDlgIdField = null;
+    private static volatile Field cachedDfUnreadCountField = null;
+    private static volatile Method cachedGetAccountInstMethod = null;
+    private static volatile Method cachedGetDialogsMethod = null;
+    private static volatile Method cachedIsMutedMethod = null;
+    private static volatile Method cachedIncludesDialogMethod = null;
 
     private static String getFoldersMeta() {
         String s = "";
@@ -231,6 +238,8 @@ public final class VortexGramChatList {
                 fDlgUpdateTabsMethod = fl[8];
                 fDlgScrollToFilterMethod = fl[9];
                 fDelegateDialogsField = fl[10];
+                if (fl.length >= 12) fDfIncludesDialogMethod = fl[11];
+                if (fl.length >= 13) fDfUnreadCountField = fl[12];
             }
         } catch (Throwable ignored) {}
     }
@@ -2265,50 +2274,129 @@ public final class VortexGramChatList {
             if (filters == null || tabId < 0 || tabId >= filters.size()) return -1;
 
             Object filter = filters.get(tabId);
+            if (filter == null) return -1;
             int filterId = getFilterId(filter);
-            ArrayList<?> dialogs = null;
-            if (filterId == 0) {
-                if (!fMsgGetDialogsMethod.isEmpty()) {
-                    Method getDlgs = findMethodInHierarchy(mc.getClass(), fMsgGetDialogsMethod, int.class);
-                    if (getDlgs != null) {
-                        Object res = getDlgs.invoke(mc, 0);
-                        if (res instanceof ArrayList) dialogs = (ArrayList<?>) res;
-                    }
-                }
-            } else {
-                if (!fDfDialogsField.isEmpty()) {
-                    Object res = getFieldRaw(filter, fDfDialogsField);
-                    if (res instanceof ArrayList) dialogs = (ArrayList<?>) res;
-                }
-            }
-            if (dialogs == null) return -1;
 
-            Method isMuted = findMethodInHierarchy(mc.getClass(), fMsgIsMutedMethod, long.class, long.class, Class.forName("org.telegram.tgnet.TLRPC$Chat"));
+            if (cachedIsMutedMethod == null) {
+                cachedIsMutedMethod = findMethodInHierarchy(mc.getClass(), fMsgIsMutedMethod, long.class, long.class, Class.forName("org.telegram.tgnet.TLRPC$Chat"));
+            }
+            Method isMuted = cachedIsMutedMethod;
             if (isMuted == null) return -1;
 
-            int count = 0;
-            for (int i = 0; i < dialogs.size(); i++) {
-                Object d = dialogs.get(i);
-                if (d == null) continue;
-                if (cachedDlgUnreadCountField == null) {
-                    cachedDlgUnreadCountField = findFieldInHierarchy(d.getClass(), "unread_count");
-                    cachedDlgUnreadMarkField = findFieldInHierarchy(d.getClass(), "unread_mark");
-                    cachedDlgIdField = findFieldInHierarchy(d.getClass(), "id");
+            if (filterId == 0) {
+                ArrayList<?> mainDialogs = getDialogsByFolderId(mc, 0);
+                if (mainDialogs == null) return -1;
+                return countUnmutedUnreadInList(mc, isMuted, mainDialogs, null, null, null);
+            }
+
+            // Fast-path: if stock total unread count for this folder is 0, unmuted count is guaranteed 0.
+            if (!fDfUnreadCountField.isEmpty()) {
+                if (cachedDfUnreadCountField == null) {
+                    cachedDfUnreadCountField = findFieldInHierarchy(filter.getClass(), fDfUnreadCountField);
                 }
-                if (cachedDlgUnreadCountField == null || cachedDlgIdField == null) return -1;
-                int unread = cachedDlgUnreadCountField.getInt(d);
-                boolean mark = cachedDlgUnreadMarkField != null && cachedDlgUnreadMarkField.getBoolean(d);
-                if (unread > 0 || mark) {
-                    long did = cachedDlgIdField.getLong(d);
-                    Object mutedObj = isMuted.invoke(mc, did, 0L, null);
-                    boolean muted = (mutedObj instanceof Boolean) && (Boolean) mutedObj;
-                    if (!muted) count++;
+                if (cachedDfUnreadCountField != null && cachedDfUnreadCountField.getInt(filter) == 0) {
+                    return 0;
                 }
             }
-            return count;
+
+            ArrayList<?> filterDialogs = null;
+            if (!fDfDialogsField.isEmpty()) {
+                Object res = getFieldRaw(filter, fDfDialogsField);
+                if (res instanceof ArrayList) filterDialogs = (ArrayList<?>) res;
+            }
+            if (filterDialogs != null && !filterDialogs.isEmpty()) {
+                return countUnmutedUnreadInList(mc, isMuted, filterDialogs, null, null, null);
+            }
+
+            // Cold-start fallback: Telegram lazily populates DialogFilter.dialogs only when a folder is visited.
+            // Scan already-loaded main (0) and archived (1) dialogs and test unread+unmuted chats with includesDialog.
+            if (!fDfIncludesDialogMethod.isEmpty()) {
+                if (cachedGetAccountInstMethod == null) {
+                    cachedGetAccountInstMethod = findMethodInHierarchy(dlg.getClass(), "getAccountInstance");
+                }
+                Object accInst = (cachedGetAccountInstMethod != null) ? cachedGetAccountInstMethod.invoke(dlg) : null;
+                if (accInst != null) {
+                    if (cachedIncludesDialogMethod == null) {
+                        cachedIncludesDialogMethod = findMethodInHierarchy(
+                            filter.getClass(),
+                            fDfIncludesDialogMethod,
+                            accInst.getClass(),
+                            long.class,
+                            Class.forName("org.telegram.tgnet.TLRPC$Dialog"),
+                            boolean.class
+                        );
+                    }
+                    if (cachedIncludesDialogMethod != null) {
+                        int count = 0;
+                        ArrayList<?> mainDialogs = getDialogsByFolderId(mc, 0);
+                        if (mainDialogs != null) {
+                            int c0 = countUnmutedUnreadInList(mc, isMuted, mainDialogs, filter, cachedIncludesDialogMethod, accInst);
+                            if (c0 < 0) return -1;
+                            count += c0;
+                        }
+                        ArrayList<?> archDialogs = getDialogsByFolderId(mc, 1);
+                        if (archDialogs != null && !archDialogs.isEmpty()) {
+                            int c1 = countUnmutedUnreadInList(mc, isMuted, archDialogs, filter, cachedIncludesDialogMethod, accInst);
+                            if (c1 > 0) count += c1;
+                        }
+                        return count;
+                    }
+                }
+            }
+            return (filterDialogs != null) ? 0 : -1;
         } catch (Throwable t) {
             return -1;
         }
+    }
+
+    private static ArrayList<?> getDialogsByFolderId(Object mc, int folderId) {
+        if (mc == null || fMsgGetDialogsMethod.isEmpty()) return null;
+        try {
+            if (cachedGetDialogsMethod == null) {
+                cachedGetDialogsMethod = findMethodInHierarchy(mc.getClass(), fMsgGetDialogsMethod, int.class);
+            }
+            if (cachedGetDialogsMethod != null) {
+                Object res = cachedGetDialogsMethod.invoke(mc, folderId);
+                if (res instanceof ArrayList) return (ArrayList<?>) res;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static int countUnmutedUnreadInList(
+            Object mc,
+            Method isMuted,
+            ArrayList<?> dialogs,
+            Object filter,
+            Method includesDialog,
+            Object accInst
+    ) throws Throwable {
+        int count = 0;
+        for (int i = 0; i < dialogs.size(); i++) {
+            Object d = dialogs.get(i);
+            if (d == null) continue;
+            if (cachedDlgUnreadCountField == null) {
+                cachedDlgUnreadCountField = findFieldInHierarchy(d.getClass(), "unread_count");
+                cachedDlgUnreadMarkField = findFieldInHierarchy(d.getClass(), "unread_mark");
+                cachedDlgIdField = findFieldInHierarchy(d.getClass(), "id");
+            }
+            if (cachedDlgUnreadCountField == null || cachedDlgIdField == null) return -1;
+            int unread = cachedDlgUnreadCountField.getInt(d);
+            boolean mark = cachedDlgUnreadMarkField != null && cachedDlgUnreadMarkField.getBoolean(d);
+            if (unread > 0 || mark) {
+                long did = cachedDlgIdField.getLong(d);
+                Object mutedObj = isMuted.invoke(mc, did, 0L, null);
+                boolean muted = (mutedObj instanceof Boolean) && (Boolean) mutedObj;
+                if (!muted) {
+                    if (filter != null && includesDialog != null && accInst != null) {
+                        Object incObj = includesDialog.invoke(filter, accInst, did, d, Boolean.FALSE);
+                        if (!(incObj instanceof Boolean) || !((Boolean) incObj)) continue;
+                    }
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     /**
