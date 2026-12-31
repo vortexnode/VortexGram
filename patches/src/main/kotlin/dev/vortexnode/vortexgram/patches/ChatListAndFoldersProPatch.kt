@@ -1073,6 +1073,48 @@ val chatListAndFoldersProPatch = bytecodePatch(
             }
         }
 
+        // 5b.6b Hook FilterTabsView$TabView.onDraw(Canvas)V right before drawRoundRect for unmuted counter tint
+        if (filterTabsViewType.isNotEmpty()) {
+            var tabViewDef: ClassDef? = null
+            classDefForEach { cls ->
+                if (tabViewDef != null) return@classDefForEach
+                if (cls.superclass != "Landroid/view/View;") return@classDefForEach
+                val hasParentTabs = cls.fields.any { it.type == filterTabsViewType }
+                if (!hasParentTabs) return@classDefForEach
+                val hasDrawRr = cls.methods.any { m ->
+                    m.name == "onDraw" && m.parameters.size == 1 &&
+                        m.parameters[0].type == "Landroid/graphics/Canvas;" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null && ref.definingClass == "Landroid/graphics/Canvas;" && ref.name == "drawRoundRect"
+                        } == true
+                }
+                if (hasDrawRr) tabViewDef = cls
+            }
+            if (tabViewDef != null) {
+                val mutTv = mutableClassDefBy(tabViewDef!!)
+                val onDrawM = mutTv.methods.firstOrNull {
+                    it.name == "onDraw" && it.parameters.size == 1 && it.parameters[0].type == "Landroid/graphics/Canvas;"
+                }
+                if (onDrawM != null) {
+                    val insns = onDrawM.implementation!!.instructions.toList()
+                    val rrIdx = insns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.definingClass == "Landroid/graphics/Canvas;" && ref.name == "drawRoundRect"
+                    }
+                    if (rrIdx > 0) {
+                        val paintReg = (insns[rrIdx] as? FiveRegisterInstruction)?.registerG
+                        if (paintReg != null && paintReg < 16) {
+                            onDrawM.addInstructions(
+                                rrIdx,
+                                "invoke-static {v0, v$paintReg}, $CHAT_LIST_HELPER_CLASS->tintUnmutedTabCounter(Landroid/view/View;Landroid/graphics/Paint;)V",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // 5b.7 Hook DialogsActivity$FilterTabsViewDelegate.getTabCounter(I)I (Lxe3;->p(I)I)
         if (dialogsDef != null && filterTabsViewType.isNotEmpty()) {
             val delegateIface = classDefByOrNull(filterTabsViewType)?.methods?.firstOrNull {

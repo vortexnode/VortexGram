@@ -2555,4 +2555,42 @@ public final class VortexGramChatList {
             return 0;
         }
     }
+
+    private static volatile int cachedActiveCounterColor = 0xFF64ADFF;
+
+    /**
+     * Stage 5.2a fix4: Hooked in FilterTabsView$TabView.onDraw(Canvas) right before drawRoundRect.
+     * In "Unmuted only" mode, softly tints inactive gray folder counter badges with the theme's accent
+     * color (68% accent + 32% inactive gray, preserving alpha) so unmuted badges stand out clearly while
+     * keeping the currently selected tab visually brighter.
+     */
+    public static void tintUnmutedTabCounter(View tabView, Paint counterPaint) {
+        if (tabView == null || counterPaint == null) return;
+        try {
+            Context ctx = tabView.getContext();
+            if (ctx == null || VortexGramPrefs.getFolderUnreadMode(ctx) != FOLDER_UNREAD_UNMUTED) return;
+            int color = counterPaint.getColor();
+            int alpha = counterPaint.getAlpha();
+            int r = (color >> 16) & 0xFF;
+            int g = (color >> 8) & 0xFF;
+            int b = color & 0xFF;
+            int maxC = Math.max(r, Math.max(g, b));
+            int minC = Math.min(r, Math.min(g, b));
+            int chroma = maxC - minC;
+            if (chroma >= 45) {
+                cachedActiveCounterColor = 0xFF000000 | (color & 0x00FFFFFF);
+                return;
+            }
+            if (chroma < 28) {
+                int acc = cachedActiveCounterColor;
+                int ar = (acc >> 16) & 0xFF;
+                int ag = (acc >> 8) & 0xFF;
+                int ab = acc & 0xFF;
+                int nr = (ar * 68 + r * 32) / 100;
+                int ng = (ag * 68 + g * 32) / 100;
+                int nb = (ab * 68 + b * 32) / 100;
+                counterPaint.setColor((alpha << 24) | (nr << 16) | (ng << 8) | nb);
+            }
+        } catch (Throwable ignored) {}
+    }
 }

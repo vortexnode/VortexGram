@@ -151,6 +151,7 @@ def main() -> int:
                 "filterFoldersForLongTap",
                 "handleFolderBackPressed",
                 "probeFolderBackPressed",
+                "tintUnmutedTabCounter",
             ):
                 if f"public static " not in java_txt or not re.search(rf"public static \S+ {req_m}\(", java_txt):
                     errors.append(f"VortexGramChatList.java: missing required Stage 5.2a method {req_m}()")
