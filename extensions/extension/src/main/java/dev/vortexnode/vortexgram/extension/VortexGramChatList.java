@@ -187,6 +187,7 @@ public final class VortexGramChatList {
     private static volatile String fMsgBlockedPeersField = "";
     private static volatile String fMsgLoadRemoteFiltersMethod = "";
     private static volatile String fPrivacyIsBlockedField = "";
+    private static volatile String fDfDialogsOnlyField = "";
 
     private static volatile boolean archiveColdLoadRequested = false;
     private static final WeakHashMap<Object, Boolean> fsaButtonAttached = new WeakHashMap<>();
@@ -267,6 +268,7 @@ public final class VortexGramChatList {
                 if (fl.length >= 21) fMsgBlockedPeersField = fl[20];
                 if (fl.length >= 22) fMsgLoadRemoteFiltersMethod = fl[21];
                 if (fl.length >= 23) fPrivacyIsBlockedField = fl[22];
+                if (fl.length >= 24) fDfDialogsOnlyField = fl[23];
             }
         } catch (Throwable ignored) {}
     }
@@ -2280,6 +2282,7 @@ public final class VortexGramChatList {
                 }
                 if (rawEmoji.length() > 0) return rawEmoji.toString();
                 if (isDefault) return "\uD83D\uDCAC";
+                if (title.toString().equals(VortexGramLocales.t(ctx, "cl_archive_tab_title"))) return "\uD83D\uDCE5";
                 return title;
             }
 
@@ -2666,13 +2669,14 @@ public final class VortexGramChatList {
         ensureMetaParsed();
         try {
             Context ctx = getFragmentContext(mainTabsActivity);
-            if (ctx == null || !VortexGramPrefs.isHideAllChatsEnabled(ctx)) return filters;
+            boolean hideAll = (ctx != null) && VortexGramPrefs.isHideAllChatsEnabled(ctx);
             ArrayList<Object> out = new ArrayList<>(filters.size());
             for (int i = 0; i < filters.size(); i++) {
                 Object f = filters.get(i);
-                if (getFilterId(f) != 0) {
-                    out.add(f);
-                }
+                int fid = getFilterId(f);
+                if (fid == ARCHIVE_VIRTUAL_FILTER_ID) continue;
+                if (hideAll && fid == 0) continue;
+                out.add(f);
             }
             return out.isEmpty() ? filters : out;
         } catch (Throwable ignored) {
@@ -2888,8 +2892,43 @@ public final class VortexGramChatList {
                         ucF.setInt(virtFilter, countAllUnreadInList(archDialogs));
                     }
                 }
+                populateFilterDialogLists(virtFilter, archDialogs);
             } catch (Throwable ignored) {}
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void populateFilterDialogLists(Object filter, ArrayList<?> archDialogs) {
+        if (filter == null) return;
+        ArrayList<Object> copy = (archDialogs != null) ? new ArrayList<>(archDialogs) : new ArrayList<>();
+        try {
+            if (!fDfDialogsField.isEmpty()) {
+                Field kF = findFieldInHierarchy(filter.getClass(), fDfDialogsField);
+                if (kF != null) {
+                    Object cur = kF.get(filter);
+                    if (cur instanceof ArrayList) {
+                        ArrayList<Object> list = (ArrayList<Object>) cur;
+                        list.clear();
+                        list.addAll(copy);
+                    } else {
+                        kF.set(filter, new ArrayList<>(copy));
+                    }
+                }
+            }
+            if (!fDfDialogsOnlyField.isEmpty()) {
+                Field lF = findFieldInHierarchy(filter.getClass(), fDfDialogsOnlyField);
+                if (lF != null) {
+                    Object cur = lF.get(filter);
+                    if (cur instanceof ArrayList) {
+                        ArrayList<Object> list = (ArrayList<Object>) cur;
+                        list.clear();
+                        list.addAll(copy);
+                    } else {
+                        lF.set(filter, new ArrayList<>(copy));
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static void triggerArchiveColdLoad(Object mc) {
@@ -2908,21 +2947,21 @@ public final class VortexGramChatList {
     }
 
     /**
-     * Hooked inside DialogsActivity.getDialogsArray(IIIZ) right when DialogFilter is non-null.
-     * For our local virtual Archive tab (id == 99999), returns live messagesController.getDialogs(1).
+     * Hooked inside DialogsActivity.getDialogsArray(IIIZ) right after reading filter.k / filter.l.
+     * For our local virtual Archive tab (id == 99999), syncs filter lists and returns live getDialogs(1).
      */
-    public static ArrayList<?> resolveVirtualArchiveDialogs(Object dialogsActivity, Object filter) {
-        if (dialogsActivity == null || filter == null) return null;
+    public static ArrayList<?> resolveVirtualArchiveDialogs(Object filter) {
+        if (filter == null) return null;
         ensureMetaParsed();
         try {
             if (getFilterId(filter) != ARCHIVE_VIRTUAL_FILTER_ID) return null;
-            Object mc = getMessagesControllerFromFragment(dialogsActivity);
-            if (mc == null) mc = getActiveMessagesController();
+            Object mc = getActiveMessagesController();
             ArrayList<?> arch = getDialogsByFolderId(mc, 1);
             if ((arch == null || arch.isEmpty()) && !archiveColdLoadRequested) {
                 archiveColdLoadRequested = true;
                 triggerArchiveColdLoad(mc);
             }
+            populateFilterDialogLists(filter, arch);
             return (arch != null) ? arch : new ArrayList<>();
         } catch (Throwable ignored) {
             return null;
@@ -2996,6 +3035,7 @@ public final class VortexGramChatList {
 
             Object opt = createNativeItemOptions(dlg, anchor);
             if (opt != null) {
+                applyTabScrimBackground(ctx, opt);
                 int readIcon = resolveTgDrawable(ctx, 0, "msg_markread", "msg_select");
                 int hideIcon = resolveTgDrawable(ctx, 0, "msg_archive_hide", "msg_delete", "msg_cancel");
                 addNativeItemOption(opt, readIcon, VortexGramLocales.t(ctx, "cl_mark_folder_read"), () -> {
@@ -3015,33 +3055,22 @@ public final class VortexGramChatList {
         }
     }
 
-    /**
-     * Hooked right before ItemOptions.show() in DialogsActivity$FilterTabsViewDelegate.onTabLongPressed(TabView)Z.
-     * Injects 1-tap "Mark all as read" into every real folder tab's context menu.
-     */
-    public static void onFolderTabLongPressMenu(Object delegate, Object tabViewObj, Object itemOptions) {
-        if (delegate == null || !(tabViewObj instanceof View) || itemOptions == null) return;
-        ensureMetaParsed();
+    private static void applyTabScrimBackground(Context ctx, Object itemOptions) {
+        if (ctx == null || itemOptions == null) return;
         try {
-            if (fDelegateDialogsField.isEmpty()) return;
-            Object dlg = getFieldRaw(delegate, fDelegateDialogsField);
-            if (dlg == null) return;
-            final Context ctx = getFragmentContext(dlg);
-            if (ctx == null) return;
-            final Object mc = getMessagesControllerFromFragment(dlg);
-            ArrayList<Object> filters = getFiltersList(mc);
-            int tabId = ((View) tabViewObj).getId();
-            if (filters == null || tabId < 0 || tabId >= filters.size()) return;
-            final Object filter = filters.get(tabId);
-            if (filter == null) return;
-
-            int readIcon = resolveTgDrawable(ctx, 0, "msg_markread", "msg_select");
-            addNativeItemOption(itemOptions, readIcon, VortexGramLocales.t(ctx, "cl_mark_folder_read"), () -> {
-                markFolderAllRead(ctx, dlg, mc, filter);
-            });
-        } catch (Throwable t) {
-            VortexGramLogManager.e(null, TAG + "onFolderTabLongPressMenu err", t);
-        }
+            int bgColor = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhite", 0xFFFFFFFF);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(bgColor);
+            bg.setCornerRadius(dp(ctx, 16));
+            for (Method m : itemOptions.getClass().getDeclaredMethods()) {
+                Class<?>[] p = m.getParameterTypes();
+                if (p.length == 1 && p[0] == Drawable.class) {
+                    m.setAccessible(true);
+                    m.invoke(itemOptions, bg);
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static void markFolderAllRead(final Context ctx, final Object dlg, final Object mc, final Object filter) {

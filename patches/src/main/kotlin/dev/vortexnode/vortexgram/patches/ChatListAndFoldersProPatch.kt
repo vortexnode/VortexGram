@@ -7,7 +7,6 @@ import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
-import com.android.tools.smali.dexlib2.iface.instruction.ThreeRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -711,6 +710,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var dfNameField = ""
         var dfOrderField = ""
         var dfDialogsField = ""
+        var dfDialogsOnlyField = ""
         var dfIsDefaultMethod = ""
         var dfIncludesDialogMethod = ""
         var dfUnreadCountField = ""
@@ -965,8 +965,12 @@ val chatListAndFoldersProPatch = bytecodePatch(
                         if (ref.type.contains("LongSparseIntArray")) {
                             seenSparse = true
                         } else if (seenSparse && ref.type == "Ljava/util/ArrayList;") {
-                            dfDialogsField = ref.name
-                            break
+                            if (dfDialogsField.isEmpty()) {
+                                dfDialogsField = ref.name
+                            } else {
+                                dfDialogsOnlyField = ref.name
+                                break
+                            }
                         }
                     }
                 }
@@ -1304,7 +1308,8 @@ val chatListAndFoldersProPatch = bytecodePatch(
         }
 
         // 5b.8 Stage 5.2b: DialogsActivity.getDialogsArray(IIIZ)ArrayList -> live Archive dialogs for virtual tab 99999
-        if (dialogsDef != null && dialogFilterType.isNotEmpty()) {
+        // Hook right AFTER iget-object (before return-object) so :cond_348/:cond_34f labels never jump over our hook!
+        if (dialogsDef != null && dialogFilterType.isNotEmpty() && dfDialogsField.isNotEmpty()) {
             val mutDlg = mutableClassDefBy(dialogsDef!!)
             val getDialogsArrM = mutDlg.methods.firstOrNull { m ->
                 m.parameters.map { it.type } == listOf("I", "I", "I", "Z") &&
@@ -1312,37 +1317,27 @@ val chatListAndFoldersProPatch = bytecodePatch(
             }
             if (getDialogsArrM != null) {
                 val insns = getDialogsArrM.implementation!!.instructions.toList()
-                val arrFilterType = "[$dialogFilterType"
-                for (i in 0 until insns.size - 5) {
-                    if (insns[i].opcode != Opcode.AGET_OBJECT) continue
-                    val prevHasFilterArr = (maxOf(0, i - 6) until i).any { k ->
-                        val fRef = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
-                        insns[k].opcode == Opcode.IGET_OBJECT && fRef != null && fRef.type == arrFilterType
-                    }
-                    if (!prevHasFilterArr) continue
-                    if (insns[i + 1].opcode != Opcode.IF_NEZ) continue
-                    val retIdx = ((i + 2) until minOf(insns.size - 1, i + 7)).firstOrNull { k ->
-                        insns[k].opcode == Opcode.RETURN_OBJECT
-                    } ?: continue
-                    val aget = insns[i] as ThreeRegisterInstruction
-                    val destReg = aget.registerA
-                    val arrReg = aget.registerB
-                    val idxReg = aget.registerC
-                    if (arrReg < 16 && idxReg < 16 && arrReg != idxReg) {
-                        getDialogsArrM.addInstructions(
-                            retIdx + 1,
-                            """
-                            move-object/from16 v$arrReg, p0
-                            move-object/from16 v$idxReg, v$destReg
-                            invoke-static {v$arrReg, v$idxReg}, $CHAT_LIST_HELPER_CLASS->resolveVirtualArchiveDialogs(Ljava/lang/Object;Ljava/lang/Object;)Ljava/util/ArrayList;
-                            move-result-object v$arrReg
-                            if-eqz v$arrReg, :vg_orig_arch_dlgs
-                            return-object v$arrReg
-                            :vg_orig_arch_dlgs
-                            """.trimIndent(),
-                        )
-                        break
-                    }
+                val targetFields = setOf(dfDialogsField, dfDialogsOnlyField).filter { it.isNotEmpty() }.toSet()
+                val matchIndices = insns.indices.filter { i ->
+                    if (i + 1 >= insns.size || insns[i].opcode != Opcode.IGET_OBJECT) return@filter false
+                    if (insns[i + 1].opcode != Opcode.RETURN_OBJECT) return@filter false
+                    val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                    fRef != null && fRef.definingClass == dialogFilterType && fRef.name in targetFields
+                }.reversed()
+                for (i in matchIndices) {
+                    val iget = insns[i] as TwoRegisterInstruction
+                    val filterReg = iget.registerB
+                    val lbl = "vg_orig_arch_dlgs_$i"
+                    getDialogsArrM.addInstructions(
+                        i + 1,
+                        """
+                        invoke-static/range {v$filterReg .. v$filterReg}, $CHAT_LIST_HELPER_CLASS->resolveVirtualArchiveDialogs(Ljava/lang/Object;)Ljava/util/ArrayList;
+                        move-result-object v0
+                        if-eqz v0, :$lbl
+                        return-object v0
+                        :$lbl
+                        """.trimIndent(),
+                    )
                 }
             }
         }
@@ -1371,28 +1366,6 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             } == true
                     }
                     if (longPressM != null) {
-                        val lpInsns = longPressM.implementation!!.instructions.toList()
-                        val showIdx = lpInsns.indexOfLast { insn ->
-                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                            ref != null && ref.definingClass == itemOptSmaliType &&
-                                ref.name == itemOptShowMethod && ref.parameterTypes.isEmpty()
-                        }
-                        if (showIdx >= 0) {
-                            val optReg = (lpInsns[showIdx] as? FiveRegisterInstruction)?.registerC
-                            if (optReg != null && optReg < 16) {
-                                val freeRegs = listOf(1, 2, 3).filter { it != optReg }
-                                val r1 = freeRegs[0]
-                                val r2 = freeRegs[1]
-                                longPressM.addInstructions(
-                                    showIdx,
-                                    """
-                                    move-object/from16 v$r1, p0
-                                    move-object/from16 v$r2, p1
-                                    invoke-static {v$r1, v$r2, v$optReg}, $CHAT_LIST_HELPER_CLASS->onFolderTabLongPressMenu(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V
-                                    """.trimIndent(),
-                                )
-                            }
-                        }
                         longPressM.addInstructions(
                             0,
                             """
@@ -1481,7 +1454,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 return-object v0
                 """.trimIndent(),
             )
-            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField"
+            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField|$dfDialogsOnlyField"
             mutHelper.methods.firstOrNull {
                 it.name == "getFoldersMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
             }?.addInstructions(
