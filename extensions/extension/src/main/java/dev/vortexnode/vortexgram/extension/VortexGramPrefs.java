@@ -143,6 +143,8 @@ public final class VortexGramPrefs {
     private static final String KEY_HIDE_ALL_CHATS = "vg_hide_all_chats";
     private static final String KEY_ARCHIVE_AS_TAB = "vg_archive_as_tab";
     private static final String KEY_FOLDER_UNREAD_MODE = "vg_folder_unread_mode";
+    private static final String KEY_FOLDERS_AT_BOTTOM = "vg_folders_at_bottom";
+    private static final String KEY_PLAY_GIF_AS_VIDEO = "vg_play_gif_as_video";
     private static final String KEY_CUSTOM_FOLDER_ORDER = "vg_custom_folder_order";
     private static final String KEY_LOG_EXPORT_TREE_URI = "vg_log_export_tree_uri";
     private static final String KEY_LAST_EMERGENCY_DUMP_MS = "vg_last_emergency_dump_ms";
@@ -1571,6 +1573,26 @@ public final class VortexGramPrefs {
     public static void setFolderUnreadMode(Context ctx, int mode) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putInt(KEY_FOLDER_UNREAD_MODE, Math.max(0, Math.min(2, mode))).apply();
+    }
+
+    public static boolean isFoldersAtBottomEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_FOLDERS_AT_BOTTOM, false);
+    }
+
+    public static void setFoldersAtBottomEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_FOLDERS_AT_BOTTOM, enabled).apply();
+    }
+
+    public static boolean isPlayGifAsVideoEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_PLAY_GIF_AS_VIDEO, false);
+    }
+
+    public static void setPlayGifAsVideoEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_PLAY_GIF_AS_VIDEO, enabled).apply();
     }
 
     public static String getCustomFolderOrder(Context ctx) {

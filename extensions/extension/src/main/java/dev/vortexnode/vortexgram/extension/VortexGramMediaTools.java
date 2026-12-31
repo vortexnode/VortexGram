@@ -2342,4 +2342,162 @@ public final class VortexGramMediaTools {
             return false;
         }
     }
+
+    // =========================================================================
+    // Stage 5.2b Part 2: Auto-preserve Caption on Photo Reorder & Play GIF as Video
+    // =========================================================================
+
+    private static volatile String reorderSelectedPhotosField = "";
+    private static volatile String reorderSelectedOrderField = "";
+    private static volatile String reorderCaptionField = "";
+    private static volatile String reorderEntitiesField = "";
+
+    private static Object pendingReorderOldFirstKey = null;
+    private static Object pendingReorderOldEntry = null;
+    private static CharSequence pendingReorderCaption = null;
+    private static Object pendingReorderEntities = null;
+
+    public static void registerPhotoReorderMeta(String meta) {
+        if (meta == null || meta.isEmpty()) return;
+        try {
+            String[] p = meta.split("\|", -1);
+            if (p.length >= 2) {
+                reorderSelectedPhotosField = p[0];
+                reorderSelectedOrderField = p[1];
+            }
+            if (p.length >= 4) {
+                reorderCaptionField = p[2];
+                reorderEntitiesField = p[3];
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static Field findFieldInClassHierarchy(Class<?> cls, String name) {
+        Class<?> c = cls;
+        while (c != null && c != Object.class) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
+                c = c.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static Field resolveCaptionField(Object entry) {
+        if (entry == null) return null;
+        if (!reorderCaptionField.isEmpty()) {
+            Field f = findFieldInClassHierarchy(entry.getClass(), reorderCaptionField);
+            if (f != null && CharSequence.class.isAssignableFrom(f.getType())) return f;
+        }
+        Class<?> c = entry.getClass();
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                if (f.getType() == CharSequence.class) {
+                    f.setAccessible(true);
+                    return f;
+                }
+            }
+            c = c.getSuperclass();
+        }
+        return null;
+    }
+
+    private static Field resolveEntitiesField(Object entry) {
+        if (entry == null) return null;
+        if (!reorderEntitiesField.isEmpty()) {
+            Field f = findFieldInClassHierarchy(entry.getClass(), reorderEntitiesField);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    @SuppressWarnings("rawtypes")
+    public static void onBeforeApplyPhotoReorder(Object photoLayout) {
+        pendingReorderOldFirstKey = null;
+        pendingReorderOldEntry = null;
+        pendingReorderCaption = null;
+        pendingReorderEntities = null;
+        if (photoLayout == null || reorderSelectedPhotosField.isEmpty() || reorderSelectedOrderField.isEmpty()) return;
+        try {
+            Class<?> plCls = photoLayout.getClass();
+            Field mapF = findFieldInClassHierarchy(plCls, reorderSelectedPhotosField);
+            Field ordF = findFieldInClassHierarchy(plCls, reorderSelectedOrderField);
+            if (mapF == null || ordF == null) return;
+            Object mapObj = mapF.get(null);
+            Object ordObj = ordF.get(null);
+            if (!(mapObj instanceof java.util.Map) || !(ordObj instanceof java.util.List)) return;
+            java.util.List ord = (java.util.List) ordObj;
+            if (ord.size() < 2) return;
+            Object firstKey = ord.get(0);
+            Object firstEntry = ((java.util.Map) mapObj).get(firstKey);
+            if (firstEntry == null) return;
+            Field capF = resolveCaptionField(firstEntry);
+            if (capF == null) return;
+            Object capObj = capF.get(firstEntry);
+            if (capObj instanceof CharSequence && ((CharSequence) capObj).length() > 0) {
+                pendingReorderOldFirstKey = firstKey;
+                pendingReorderOldEntry = firstEntry;
+                pendingReorderCaption = (CharSequence) capObj;
+                Field entF = resolveEntitiesField(firstEntry);
+                pendingReorderEntities = (entF != null) ? entF.get(firstEntry) : null;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    @SuppressWarnings("rawtypes")
+    public static void onAfterApplyPhotoReorder(Object photoLayout) {
+        Object oldKey = pendingReorderOldFirstKey;
+        Object oldEntry = pendingReorderOldEntry;
+        CharSequence oldCap = pendingReorderCaption;
+        Object oldEnt = pendingReorderEntities;
+        pendingReorderOldFirstKey = null;
+        pendingReorderOldEntry = null;
+        pendingReorderCaption = null;
+        pendingReorderEntities = null;
+        if (oldKey == null || oldEntry == null || oldCap == null || oldCap.length() == 0 || photoLayout == null) return;
+        try {
+            Class<?> plCls = photoLayout.getClass();
+            Field mapF = findFieldInClassHierarchy(plCls, reorderSelectedPhotosField);
+            Field ordF = findFieldInClassHierarchy(plCls, reorderSelectedOrderField);
+            if (mapF == null || ordF == null) return;
+            Object mapObj = mapF.get(null);
+            Object ordObj = ordF.get(null);
+            if (!(mapObj instanceof java.util.Map) || !(ordObj instanceof java.util.List)) return;
+            java.util.List ord = (java.util.List) ordObj;
+            if (ord.isEmpty()) return;
+            Object newFirstKey = ord.get(0);
+            if (oldKey.equals(newFirstKey)) return;
+            Object newFirstEntry = ((java.util.Map) mapObj).get(newFirstKey);
+            if (newFirstEntry == null || newFirstEntry == oldEntry) return;
+            Field capF = resolveCaptionField(newFirstEntry);
+            if (capF == null) return;
+            Object existingCap = capF.get(newFirstEntry);
+            if (existingCap instanceof CharSequence && ((CharSequence) existingCap).length() > 0) return;
+
+            capF.set(newFirstEntry, oldCap);
+            capF.set(oldEntry, null);
+            Field entF = resolveEntitiesField(newFirstEntry);
+            if (entF != null && oldEnt != null) {
+                entF.set(newFirstEntry, oldEnt);
+                entF.set(oldEntry, null);
+            }
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.d(ctx, "[MediaTools] Preserved album caption across photo reorder");
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean isPlayGifAsVideoEnabled() {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            return ctx != null && VortexGramPrefs.isPlayGifAsVideoEnabled(ctx);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
 }

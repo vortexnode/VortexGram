@@ -25,7 +25,7 @@ private const val AUDIO_PLAYER_CLASS = "Ldev/vortexnode/vortexgram/extension/Vor
 @Suppress("unused")
 val mediaAndAudioEnhancerPatch = bytecodePatch(
     name = "Media & Audio Enhancer",
-    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Stop video prefetch on pause (cuts background video streaming traffic while paused), compact video speed & buffer HUD, configurable double-tap seek step (5/10/15/30 s)\n• Enhanced media send menu (unified long-press Send in gallery & editor: video note, uncompressed, spoiler; hides top duplicates)\n• Clear specific chat cache with size preview (in chat 3-dots menu & chat-list multi-select)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, smart faster downloads (>= 3 MB) & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist",
+    description = "Video player, voice & media controls (toggles start OFF):\n• Start fullscreen videos muted (Volume + unmutes, Volume - stays muted)\n• Auto-pause media (independent minimize & screen-lock toggles for Video, Video notes & Voice; skips PiP & music)\n• Stop video prefetch on pause (cuts background video streaming traffic while paused), compact video speed & buffer HUD, configurable double-tap seek step (5/10/15/30 s)\n• Enhanced media send menu (unified long-press Send in gallery & editor: video note, uncompressed, spoiler; hides top duplicates)\n• Clear specific chat cache with size preview (in chat 3-dots menu & chat-list multi-select)\n• Default video quality (Best / Auto / 1080p-360p), HD photo default, smart faster downloads (>= 3 MB) & download diagnostics\n• Rear camera for video notes, keep original filenames, hide camera tile, voice in full player, no auto-next voice & per-chat auto-download whitelist\n• Play GIFs in the full video player (seekbar, pause & speed) & auto-preserve album captions when reordering photos",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -3121,6 +3121,290 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             alertCoverViewFieldName,
         ).joinToString("|")
 
+        // 51. Stage 5.2b part 2: Auto-preserve album caption on photo reorder (PreviewGroupsView.applyReorder)
+        var reorderMeta = ""
+        val photoLayoutType = "Lorg/telegram/ui/Components/ChatAttachAlertPhotoLayout;"
+        var previewGroupsClsType = ""
+        var applyReorderMethodName = ""
+        classDefForEach { cls ->
+            if (previewGroupsClsType.isNotEmpty()) return@classDefForEach
+            for (m in cls.methods) {
+                if (m.parameters.size != 2 || m.parameters[0].type != photoLayoutType || m.parameters[1].type != "Z" || m.returnType != "V") continue
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                val hasMapClear = insns.any {
+                    val r = (it as? ReferenceInstruction)?.reference as? MethodReference
+                    r != null && r.definingClass == "Ljava/util/HashMap;" && r.name == "clear"
+                }
+                val hasListAddAll = insns.any {
+                    val r = (it as? ReferenceInstruction)?.reference as? MethodReference
+                    r != null && r.definingClass == "Ljava/util/ArrayList;" && r.name == "addAll"
+                }
+                if (hasMapClear && hasListAddAll) {
+                    previewGroupsClsType = cls.type
+                    applyReorderMethodName = m.name
+                    break
+                }
+            }
+        }
+        if (previewGroupsClsType.isNotEmpty() && applyReorderMethodName.isNotEmpty()) {
+            val mutPg = mutableClassDefBy(previewGroupsClsType)
+            val applyM = mutPg.methods.firstOrNull {
+                it.name == applyReorderMethodName && it.parameters.size == 2 &&
+                    it.parameters[0].type == photoLayoutType && it.parameters[1].type == "Z"
+            }
+            if (applyM != null) {
+                val insns = applyM.implementation!!.instructions.toList()
+                var selPhotosF = ""
+                var selOrderF = ""
+                var addAllIdx = -1
+                for (i in insns.indices) {
+                    val ref = (insns[i] as? ReferenceInstruction)?.reference
+                    if (insns[i].opcode == Opcode.SGET_OBJECT && ref is FieldReference && ref.definingClass == photoLayoutType) {
+                        if (ref.type == "Ljava/util/HashMap;" && selPhotosF.isEmpty()) selPhotosF = ref.name
+                        if (ref.type == "Ljava/util/ArrayList;" && selOrderF.isEmpty()) selOrderF = ref.name
+                    }
+                    if (addAllIdx < 0 && selOrderF.isNotEmpty() && ref is MethodReference &&
+                        ref.definingClass == "Ljava/util/ArrayList;" && ref.name == "addAll"
+                    ) {
+                        addAllIdx = i
+                    }
+                }
+                // Discover MediaEditState caption (CharSequence) & entities (ArrayList) fields from ChatAttachAlertPhotoLayout
+                var captionF = ""
+                var entitiesF = ""
+                val plClassDef = classDefByOrNull(photoLayoutType)
+                if (plClassDef != null) {
+                    for (m in plClassDef.methods) {
+                        if (captionF.isNotEmpty() && entitiesF.isNotEmpty()) break
+                        val mInsns = m.implementation?.instructions ?: continue
+                        for (insn in mInsns) {
+                            val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                            if (ref.definingClass == photoLayoutType || ref.definingClass.startsWith("Landroid/") || ref.definingClass.startsWith("Ljava/")) continue
+                            if (ref.type == "Ljava/lang/CharSequence;" && captionF.isEmpty()) {
+                                val ownerDef = classDefByOrNull(ref.definingClass)
+                                val hasEntitiesList = ownerDef?.instanceFields?.any { it.type == "Ljava/util/ArrayList;" } == true
+                                if (hasEntitiesList) {
+                                    captionF = ref.name
+                                    entitiesF = ownerDef!!.instanceFields.first { it.type == "Ljava/util/ArrayList;" }.name
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+                if (selPhotosF.isNotEmpty() && selOrderF.isNotEmpty() && addAllIdx >= 0) {
+                    reorderMeta = "$selPhotosF|$selOrderF|$captionF|$entitiesF"
+                    // Insert after addAll first (higher index), then at index 0
+                    applyM.addInstructions(
+                        addAllIdx + 1,
+                        "invoke-static/range {p1 .. p1}, $MEDIA_TOOLS_CLASS->onAfterApplyPhotoReorder(Ljava/lang/Object;)V",
+                    )
+                    applyM.addInstructions(
+                        0,
+                        "invoke-static/range {p1 .. p1}, $MEDIA_TOOLS_CLASS->onBeforeApplyPhotoReorder(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+        }
+
+        // 52. Stage 5.2b part 2: Play GIFs as video in PhotoViewer (seekbar, pause & speed controls)
+        val pvGifDef = classDefByOrNull("Lorg/telegram/ui/PhotoViewer;")
+        if (pvGifDef != null) {
+            val mutPv = mutableClassDefBy(pvGifDef)
+            // 52a. Discover preparePlayer(ArrayList, Uri, Z, Z, Lmk6;, Z, J)V
+            val prepM = mutPv.methods.firstOrNull { m ->
+                m.parameters.size == 7 &&
+                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[1].type == "Landroid/net/Uri;" &&
+                    m.parameters[2].type == "Z" &&
+                    m.parameters[3].type == "Z" &&
+                    m.parameters[5].type == "Z" &&
+                    m.parameters[6].type == "J" &&
+                    m.returnType == "V"
+            }
+            var msgObjType = ""
+            var msgIsGifMethod = ""
+            var msgIsVideoMethod = ""
+            var pvCurMsgField = ""
+            var checkVideoMethodName = ""
+
+            if (prepM != null) {
+                // Hook preparePlayer at index 0: if p6 (isGif) != 0 and isPlayGifAsVideoEnabled() -> clear p6 to 0
+                prepM.addInstructions(
+                    0,
+                    """
+                    if-eqz p6, :vg_keep_gif_flag
+                    invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
+                    move-result v0
+                    if-eqz v0, :vg_keep_gif_flag
+                    const/4 v0, 0x0
+                    move/16 p6, v0
+                    :vg_keep_gif_flag
+                    """.trimIndent(),
+                )
+
+                // 52b. Discover Y0(Z)V (calls preparePlayer right after checking S4.isGif())
+                val y0M = pvGifDef.methods.firstOrNull { m ->
+                    if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") return@firstOrNull false
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val prepIdx = insns.indexOfFirst {
+                        val r = (it as? ReferenceInstruction)?.reference as? MethodReference
+                        r != null && r.definingClass == "Lorg/telegram/ui/PhotoViewer;" && r.name == prepM.name && r.parameterTypes.size == 7
+                    }
+                    if (prepIdx < 0) return@firstOrNull false
+                    for (j in maxOf(0, prepIdx - 20) until prepIdx) {
+                        val r = (insns[j] as? ReferenceInstruction)?.reference
+                        if (insns[j].opcode == Opcode.IGET_OBJECT && r is FieldReference && r.definingClass == "Lorg/telegram/ui/PhotoViewer;") {
+                            pvCurMsgField = r.name
+                            msgObjType = r.type
+                        }
+                        if (r is MethodReference && r.definingClass == msgObjType && r.parameterTypes.isEmpty() && r.returnType == "Z") {
+                            msgIsGifMethod = r.name
+                        }
+                    }
+                    msgObjType.isNotEmpty() && msgIsGifMethod.isNotEmpty()
+                }
+                if (y0M != null) {
+                    checkVideoMethodName = y0M.name
+                }
+            }
+
+            // 52c. Hook P1(ZZZI)V right after vGif = msg.isGif() and vVid = msg.isVideo()
+            if (msgObjType.isNotEmpty() && msgIsGifMethod.isNotEmpty()) {
+                val p1M = mutPv.methods.firstOrNull { m ->
+                    if (m.parameters.map { it.type } != listOf("Z", "Z", "Z", "I") || m.returnType != "V") return@firstOrNull false
+                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    insns.indices.any { i ->
+                        if (i + 3 >= insns.size) return@any false
+                        val r1 = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        val r2 = (insns[i + 2] as? ReferenceInstruction)?.reference as? MethodReference
+                        r1 != null && r1.definingClass == msgObjType && r1.name == msgIsGifMethod &&
+                            insns[i + 1].opcode == Opcode.MOVE_RESULT &&
+                            r2 != null && r2.definingClass == msgObjType && r2.parameterTypes.isEmpty() && r2.returnType == "Z" &&
+                            insns[i + 3].opcode == Opcode.MOVE_RESULT
+                    }
+                }
+                if (p1M != null) {
+                    val insns = p1M.implementation!!.instructions.toList()
+                    for (i in insns.indices) {
+                        if (i + 3 >= insns.size) break
+                        val r1 = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        val r2 = (insns[i + 2] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (r1 != null && r1.definingClass == msgObjType && r1.name == msgIsGifMethod &&
+                            insns[i + 1].opcode == Opcode.MOVE_RESULT &&
+                            r2 != null && r2.definingClass == msgObjType && r2.parameterTypes.isEmpty() && r2.returnType == "Z" &&
+                            insns[i + 3].opcode == Opcode.MOVE_RESULT
+                        ) {
+                            msgIsVideoMethod = r2.name
+                            val gifReg = (insns[i + 1] as OneRegisterInstruction).registerA
+                            val vidReg = (insns[i + 3] as OneRegisterInstruction).registerA
+                            p1M.addInstructions(
+                                i + 4,
+                                """
+                                if-eqz v$gifReg, :vg_p1_keep_gif
+                                invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
+                                move-result v1
+                                if-eqz v1, :vg_p1_keep_gif
+                                const/4 v1, 0x0
+                                move/16 v$gifReg, v1
+                                const/4 v1, 0x1
+                                move/16 v$vidReg, v1
+                                :vg_p1_keep_gif
+                                """.trimIndent(),
+                            )
+                            break
+                        }
+                    }
+                }
+
+                // 52d. Hook N1(ImageReceiver, I, ...)V right after v = msg.isGif() so ImageReceiver doesn't hijack ExoPlayer
+                val n1M = mutPv.methods.firstOrNull { m ->
+                    m.parameters.size == 3 &&
+                        m.parameters[0].type == "Lorg/telegram/messenger/ImageReceiver;" &&
+                        m.parameters[1].type == "I" &&
+                        m.returnType == "V"
+                }
+                if (n1M != null) {
+                    val insns = n1M.implementation!!.instructions.toList()
+                    for (i in insns.indices) {
+                        if (i + 1 >= insns.size) break
+                        val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (r != null && r.definingClass == msgObjType && r.name == msgIsGifMethod &&
+                            insns[i + 1].opcode == Opcode.MOVE_RESULT
+                        ) {
+                            val gifReg = (insns[i + 1] as OneRegisterInstruction).registerA
+                            if (gifReg in 0..15) {
+                                n1M.addInstructions(
+                                    i + 2,
+                                    """
+                                    if-eqz v$gifReg, :vg_n1_keep_gif
+                                    invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
+                                    move-result v$gifReg
+                                    xor-int/lit8 v$gifReg, v$gifReg, 0x1
+                                    :vg_n1_keep_gif
+                                    """.trimIndent(),
+                                )
+                            }
+                            break
+                        }
+                    }
+                }
+
+                // 52e. Hook d1(openPhoto) right after S4.isVideo() before Y0(false) so GIFs auto-prepare VideoPlayer
+                if (msgIsVideoMethod.isNotEmpty() && pvCurMsgField.isNotEmpty() && checkVideoMethodName.isNotEmpty()) {
+                    val d1M = mutPv.methods.firstOrNull { m ->
+                        m.parameters.size == 9 && m.parameters[0].type == msgObjType && m.returnType == "V"
+                    }
+                    if (d1M != null) {
+                        val insns = d1M.implementation!!.instructions.toList()
+                        // Find S4 -> isVideo() right before Y0(false)
+                        val y0Idx = insns.indexOfFirst {
+                            val r = (it as? ReferenceInstruction)?.reference as? MethodReference
+                            r != null && r.definingClass == "Lorg/telegram/ui/PhotoViewer;" &&
+                                r.name == checkVideoMethodName && r.parameterTypes == listOf("Z")
+                        }
+                        if (y0Idx > 0) {
+                            for (i in (y0Idx - 1) downTo maxOf(0, y0Idx - 45)) {
+                                val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                                if (r != null && r.definingClass == msgObjType && r.name == msgIsVideoMethod &&
+                                    i + 1 < insns.size && insns[i + 1].opcode == Opcode.MOVE_RESULT
+                                ) {
+                                    val vidReg = (insns[i + 1] as OneRegisterInstruction).registerA
+                                    var pvObjReg = 0
+                                    for (k in (i - 1) downTo maxOf(0, i - 6)) {
+                                        val fr = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
+                                        if (insns[k].opcode == Opcode.IGET_OBJECT && fr != null &&
+                                            fr.definingClass == "Lorg/telegram/ui/PhotoViewer;" && fr.name == pvCurMsgField
+                                        ) {
+                                            pvObjReg = (insns[k] as TwoRegisterInstruction).registerB
+                                            break
+                                        }
+                                    }
+                                    if (vidReg in 0..15 && pvObjReg in 0..15) {
+                                        d1M.addInstructions(
+                                            i + 2,
+                                            """
+                                            if-nez v$vidReg, :vg_d1_is_vid
+                                            invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
+                                            move-result v$vidReg
+                                            if-eqz v$vidReg, :vg_d1_is_vid
+                                            iget-object v$vidReg, v$pvObjReg, Lorg/telegram/ui/PhotoViewer;->$pvCurMsgField:$msgObjType
+                                            if-eqz v$vidReg, :vg_d1_is_vid
+                                            invoke-virtual {v$vidReg}, $msgObjType->$msgIsGifMethod()Z
+                                            move-result v$vidReg
+                                            :vg_d1_is_vid
+                                            """.trimIndent(),
+                                        )
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
             it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
         }?.addInstructions(
@@ -3128,6 +3412,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             """
             const-string v0, "$packedStage3Bridge"
             invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerStage3Bridge(Ljava/lang/String;)V
+            const-string v0, "$reorderMeta"
+            invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerPhotoReorderMeta(Ljava/lang/String;)V
             const-string v0, "$packedAudioPlayerBridge"
             invoke-static {v0}, $AUDIO_PLAYER_CLASS->registerAudioPlayerBridge(Ljava/lang/String;)V
             """.trimIndent(),

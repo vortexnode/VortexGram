@@ -1440,6 +1440,19 @@ public class VortexGramSettingsActivity extends Activity {
                 v -> showFolderUnreadModeDialog()
             ));
             card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "cl_folders_at_bottom"),
+                VortexGramLocales.t(this, "cl_folders_at_bottom_sub"),
+                VortexGramPrefs.isFoldersAtBottomEnabled(this),
+                isNew52,
+                checked -> {
+                    VortexGramPrefs.setFoldersAtBottomEnabled(this, checked);
+                    VortexGramLogManager.i(this, "folders_at_bottom=" + checked);
+                    VortexGramChatList.refreshBottomFoldersLayout(this);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
         }
         card.addView(VortexGramOneUi.createSwitchRow(
             this,
@@ -2451,6 +2464,18 @@ public class VortexGramSettingsActivity extends Activity {
                 v -> showDoubleTapSeekDialog()
             ));
             card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "media_play_gif_as_video"),
+                VortexGramLocales.t(this, "media_play_gif_as_video_sub"),
+                VortexGramPrefs.isPlayGifAsVideoEnabled(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091),
+                checked -> {
+                    VortexGramPrefs.setPlayGifAsVideoEnabled(this, checked);
+                    VortexGramLogManager.i(this, "play_gif_as_video=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
         }
         card.addView(VortexGramOneUi.createSubNavRow(
             this,
@@ -3348,6 +3373,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_all_chats"), "hide all chats folder tab скрыть все чаты вкладка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_archive_as_tab"), "archive tab folder separate архив отдельная вкладка папка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_unread_mode"), "unread counter badge muted folders счетчики непрочитанные заглушенные папки" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folders_at_bottom"), "folder tabs bottom bar layout вкладки папок внизу экрана" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_gif"), "confirm gif animation send подтверждение гиф анимация" },
@@ -3452,6 +3478,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "pause_video_prefetch"), "pause video prefetch stop buffering traffic battery пауза видео предзагрузка буфер трафик" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "video_player_hud"), "video player hud speed buffer overlay индикатор скорость буфер видео плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "double_tap_seek_step"), "double tap seek step rewind forward 5 10 15 30 шаг перемотки двойной тап видео" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "media_play_gif_as_video"), "gif video player seekbar pause speed гиф видеоплеер перемотка пауза скорость" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_media"), "autopause pause background lock minimize автопауза сворачивание блокировка выход" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_video"), "autopause video pip viewer автопауза видео" },
                 { PAGE_AUTOPAUSE_MEDIA, VortexGramLocales.t(this, "autopause_round"), "autopause round video note кружок кружки видеосообщения автопауза" },

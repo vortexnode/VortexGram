@@ -5,6 +5,7 @@ import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -43,7 +44,8 @@ val chatListAndFoldersProPatch = bytecodePatch(
         "• Folder tab styles (Icons+Text / Icons only / Text only), Starting folder, Hide All Chats\n" +
         "• Folder unread counters (Standard / Unmuted only / Hidden)" +
         "\n• Virtual Archive as a separate local folder tab (isolated from Telegram servers)" +
-        "\n• 1-tap Mark all as read in folder tab menu, Create folders by type, Unblock all & Recalculate counters",
+        "\n• 1-tap Mark all as read in folder tab menu, Create folders by type, Unblock all & Recalculate counters" +
+        "\n• Folder tabs at the bottom of the screen (syncs with all 4 bottom-bar modes & removes top gap)",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -1422,6 +1424,172 @@ val chatListAndFoldersProPatch = bytecodePatch(
             )
         }
 
+        // 5b.11 Stage 5.2b part 2: Bottom Folder Tabs (DialogsActivity.p5, E2, N2 + DialogsRecyclerView.onMeasure)
+        var dlgFilterTabsField = ""
+        var dlgUpdateTabsPosMethod = ""
+        var dlgUpdateListPaddingMethod = ""
+        if (dialogsDef != null && filterTabsViewType.isNotEmpty()) {
+            val mutDlg = mutableClassDefBy(dialogsDef!!)
+            dlgFilterTabsField = dialogsDef!!.instanceFields.firstOrNull { f ->
+                f.type == filterTabsViewType || classDefByOrNull(f.type)?.superclass == filterTabsViewType
+            }?.name.orEmpty()
+
+            val tabsPosM = mutDlg.methods.firstOrNull { m ->
+                if (m.parameters.isNotEmpty() || m.returnType != "V") return@firstOrNull false
+                val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                val has43 = insns.any { (it as? NarrowLiteralInstruction)?.narrowLiteral == 0x422c0000 }
+                val hasBanner = insns.any {
+                    val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                    ref != null && ref.name == "getUnreadOnlyBannerHeight"
+                }
+                has43 && hasBanner
+            }
+            if (tabsPosM != null && dlgFilterTabsField.isNotEmpty()) {
+                dlgUpdateTabsPosMethod = tabsPosM.name
+                val insns = tabsPosM.implementation!!.instructions.toList()
+                var setTyIdx = -1
+                var mulOffsetIdx = -1
+                for (i in insns.indices) {
+                    val ref = (insns[i] as? ReferenceInstruction)?.reference
+                    if (setTyIdx < 0 && insns[i].opcode == Opcode.IGET_OBJECT && ref is FieldReference &&
+                        ref.definingClass == dialogsDef!!.type && ref.name == dlgFilterTabsField
+                    ) {
+                        for (j in (i + 1) until minOf(insns.size, i + 6)) {
+                            val mRef = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference
+                            if (mRef != null && mRef.name == "setTranslationY" && mRef.parameterTypes == listOf("F")) {
+                                setTyIdx = j
+                                break
+                            }
+                        }
+                    }
+                    if (mulOffsetIdx < 0 && ref is MethodReference && ref.name == "getUnreadOnlyBannerHeight") {
+                        for (j in (i + 1) until minOf(insns.size, i + 8)) {
+                            if (insns[j].opcode == Opcode.MUL_FLOAT_2ADDR) {
+                                mulOffsetIdx = j
+                                break
+                            }
+                        }
+                    }
+                }
+                if (mulOffsetIdx >= 0) {
+                    val mulReg = (insns[mulOffsetIdx] as TwoRegisterInstruction).registerA
+                    if (mulReg in 0..15) {
+                        tabsPosM.addInstructions(
+                            mulOffsetIdx + 1,
+                            """
+                            invoke-static {v$mulReg}, $CHAT_LIST_HELPER_CLASS->adjustTopTabsOffset(F)F
+                            move-result v$mulReg
+                            """.trimIndent(),
+                        )
+                    }
+                }
+                if (setTyIdx >= 0) {
+                    tabsPosM.addInstructions(
+                        setTyIdx + 1,
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->syncFilterTabsBottomPosition(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+
+            val listBottomPadM = mutDlg.methods.firstOrNull { m ->
+                if (m.parameters.isNotEmpty() || m.returnType != "I") return@firstOrNull false
+                m.implementation?.instructions?.any { insn ->
+                    val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    ref != null && ref.name == "getInputBubbleHeight"
+                } == true
+            }
+            if (listBottomPadM != null) {
+                val insns = listBottomPadM.implementation!!.instructions.toList()
+                val lastRetIdx = insns.indices.lastOrNull { insns[it].opcode == Opcode.RETURN } ?: -1
+                if (lastRetIdx >= 0) {
+                    val retReg = (insns[lastRetIdx] as OneRegisterInstruction).registerA
+                    val tmpReg = if (retReg == 0) 1 else 0
+                    if (retReg in 0..15 && tmpReg in 0..15) {
+                        listBottomPadM.addInstructions(
+                            lastRetIdx,
+                            """
+                            invoke-static {}, $CHAT_LIST_HELPER_CLASS->getExtraBottomFoldersPadding()I
+                            move-result v$tmpReg
+                            add-int/2addr v$retReg, v$tmpReg
+                            """.trimIndent(),
+                        )
+                    }
+                }
+
+                val updatePadM = mutDlg.methods.firstOrNull { m ->
+                    if (m.parameters.isNotEmpty() || m.returnType != "V") return@firstOrNull false
+                    val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+                    val callsE2 = mInsns.any {
+                        val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.definingClass == dialogsDef!!.type && ref.name == listBottomPadM.name && ref.parameterTypes.isEmpty()
+                    }
+                    val callsSetPad = mInsns.any {
+                        val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.name == "setPadding" && ref.parameterTypes.size == 4
+                    }
+                    callsE2 && callsSetPad
+                }
+                if (updatePadM != null) {
+                    dlgUpdateListPaddingMethod = updatePadM.name
+                }
+
+                var dlgRvDef: ClassDef? = null
+                classDefForEach { cls ->
+                    if (dlgRvDef != null) return@classDefForEach
+                    val onMeas = cls.methods.firstOrNull {
+                        it.name == "onMeasure" && it.parameters.size == 2 &&
+                            it.parameters[0].type == "I" && it.parameters[1].type == "I"
+                    } ?: return@classDefForEach
+                    val mInsns = onMeas.implementation?.instructions?.toList() ?: return@classDefForEach
+                    val hasBanner = mInsns.any {
+                        val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.name == "getUnreadOnlyBannerHeight"
+                    }
+                    val callsE2 = mInsns.any {
+                        val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                        ref != null && ref.definingClass == dialogsDef!!.type && ref.name == listBottomPadM.name
+                    }
+                    if (hasBanner && callsE2) {
+                        dlgRvDef = cls
+                    }
+                }
+                if (dlgRvDef != null) {
+                    val mutRv = mutableClassDefBy(dlgRvDef!!)
+                    val onMeas = mutRv.methods.firstOrNull {
+                        it.name == "onMeasure" && it.parameters.size == 2
+                    }
+                    if (onMeas != null) {
+                        val mInsns = onMeas.implementation!!.instructions.toList()
+                        var f2iIdx = -1
+                        for (i in mInsns.indices) {
+                            val ref = (mInsns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                            if (ref != null && ref.name == "getUnreadOnlyBannerHeight") {
+                                for (j in (i + 1) until minOf(mInsns.size, i + 8)) {
+                                    if (mInsns[j].opcode == Opcode.FLOAT_TO_INT) {
+                                        f2iIdx = j
+                                        break
+                                    }
+                                }
+                                break
+                            }
+                        }
+                        if (f2iIdx >= 0) {
+                            val padReg = (mInsns[f2iIdx] as TwoRegisterInstruction).registerA
+                            if (padReg in 0..15) {
+                                onMeas.addInstructions(
+                                    f2iIdx + 1,
+                                    """
+                                    invoke-static {v$padReg}, $CHAT_LIST_HELPER_CLASS->adjustRecyclerTopTabsPadding(I)I
+                                    move-result v$padReg
+                                    """.trimIndent(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
         //    and embed resolved R8 metadata directly in VortexGramChatList meta getters.
         val appLoaderDef = findApplicationLoaderDef()
@@ -1454,7 +1622,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 return-object v0
                 """.trimIndent(),
             )
-            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField|$dfDialogsOnlyField"
+            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField|$dfDialogsOnlyField|$dlgFilterTabsField|$dlgUpdateTabsPosMethod|$dlgUpdateListPaddingMethod"
             mutHelper.methods.firstOrNull {
                 it.name == "getFoldersMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
             }?.addInstructions(
