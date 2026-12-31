@@ -3389,9 +3389,12 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                                             move-result v$vidReg
                                             if-eqz v$vidReg, :vg_d1_is_vid
                                             iget-object v$vidReg, v$pvObjReg, Lorg/telegram/ui/PhotoViewer;->$pvCurMsgField:$msgObjType
-                                            if-eqz v$vidReg, :vg_d1_is_vid
+                                            if-eqz v$vidReg, :vg_d1_null
                                             invoke-virtual {v$vidReg}, $msgObjType->$msgIsGifMethod()Z
                                             move-result v$vidReg
+                                            goto :vg_d1_is_vid
+                                            :vg_d1_null
+                                            const/4 v$vidReg, 0x0
                                             :vg_d1_is_vid
                                             """.trimIndent(),
                                         )
