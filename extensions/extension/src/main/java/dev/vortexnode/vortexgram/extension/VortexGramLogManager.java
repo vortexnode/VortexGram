@@ -547,7 +547,6 @@ public final class VortexGramLogManager {
             + " | material_you=" + VortexGramPrefs.isMaterialYou(ctx)
             + " | monet_sys=" + VortexGramMonet.isSystemMonetActive(ctx)
             + " | amoled=" + VortexGramPrefs.isAmoledBlack(ctx)
-            + " | navbar_backdrop=" + VortexGramPrefs.isNavBarButtonBackdrop(ctx)
             + " | disable_chat_swipe=" + VortexGramPrefs.isDisableChatSwipe(ctx)
             + " | disable_next_channel=" + VortexGramPrefs.isDisableNextChannel(ctx)
             + " | disable_pull_to_archive=" + VortexGramPrefs.isDisablePullToArchive(ctx)

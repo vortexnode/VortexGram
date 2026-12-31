@@ -1131,19 +1131,6 @@ public class VortexGramSettingsActivity extends Activity {
         visualCard.addView(VortexGramOneUi.createDivider(this));
         visualCard.addView(VortexGramOneUi.createSwitchRow(
             this,
-            VortexGramLocales.t(this, "navbar_button_backdrop"),
-            VortexGramLocales.t(this, "navbar_button_backdrop_sub"),
-            VortexGramPrefs.isNavBarButtonBackdrop(this),
-            false,
-            checked -> {
-                VortexGramPrefs.setNavBarButtonBackdrop(this, checked);
-                VortexGramLogManager.i(this, "navbar_backdrop=" + checked);
-                VortexGramHooks.applyNavBarContrastToActive(this);
-            }
-        ));
-        visualCard.addView(VortexGramOneUi.createDivider(this));
-        visualCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
             VortexGramLocales.t(this, "exact_counters"),
             VortexGramLocales.t(this, "exact_counters_sub"),
             VortexGramPrefs.isExactCounters(this),
@@ -3304,7 +3291,6 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "notif_icon"), "notification icon status bar значок уведомлений статус бар" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "material_you"), "material you monet dynamic system colors palette цвета системы палитра обоев" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
-            { PAGE_APPEARANCE, VortexGramLocales.t(this, "navbar_button_backdrop"), "navbar navigation bar buttons backdrop contrast кнопки навигации навбар подложка контраст" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "floating_date_full"), "floating date time scroll year month day hour minute плавающая дата время прокрутка год месяц день часы минуты" },

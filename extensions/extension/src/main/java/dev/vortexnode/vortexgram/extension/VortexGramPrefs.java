@@ -26,7 +26,6 @@ public final class VortexGramPrefs {
     public static final String KEY_HIDE_PHONE_NUMBER = "vg_hide_phone_number";
     public static final String KEY_AUTO_EXPAND_QUOTES = "vg_auto_expand_quotes";
     public static final String KEY_AMOLED_BLACK = "vg_amoled_black";
-    public static final String KEY_NAVBAR_BUTTON_BACKDROP = "vg_navbar_button_backdrop";
     public static final String KEY_MATERIAL_YOU = "vg_material_you";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
@@ -426,14 +425,6 @@ public final class VortexGramPrefs {
     }
     public static void setAmoledBlack(Context ctx, boolean v) {
         prefs(ctx).edit().putBoolean(KEY_AMOLED_BLACK, v).apply();
-    }
-
-    public static boolean isNavBarButtonBackdrop(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_NAVBAR_BUTTON_BACKDROP, false);
-    }
-
-    public static void setNavBarButtonBackdrop(Context ctx, boolean v) {
-        prefs(ctx).edit().putBoolean(KEY_NAVBAR_BUTTON_BACKDROP, v).apply();
     }
 
     public static boolean isMaterialYou(Context ctx) {

@@ -263,8 +263,7 @@ public final class VortexGramMonet {
         "dialogFloatingButtonPressed",
         "profile_actionPressedBackground",
         "featuredStickers_addButtonPressed",
-        "chat_recordedVoiceDarkerBackground",
-        "chat_messagePanelVoicePressed"
+        "chat_recordedVoiceDarkerBackground"
     };
 
     private static final String[] MONET_ON_ACCENT_CONTAINER_KEYS = new String[] {
@@ -285,7 +284,8 @@ public final class VortexGramMonet {
         "chat_recordedVoicePlayPause",
         "chat_reactionServiceButtonTextSelected",
         "share_icon",
-        "share_linkText"
+        "share_linkText",
+        "chat_messagePanelVoicePressed"
     };
 
     private static final String[] MONET_SELECTION_KEYS = new String[] {

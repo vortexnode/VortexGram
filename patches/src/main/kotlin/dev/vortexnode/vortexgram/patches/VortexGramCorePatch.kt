@@ -456,6 +456,57 @@ val vortexGramCorePatch = bytecodePatch(
                 uItemSubField ?: "",
                 uItemViewTypeField ?: "",
             ).joinToString("|")
+            // Fix AndroidUtilities.setLightNavigationBar(View, boolean): prevent Telegram from flipping
+            // navigation bar buttons to white on bright/blue chat wallpapers in light theme.
+            var navBarLightClass: String? = null
+            var navBarLightMethod: String? = null
+            classDefForEach { cls ->
+                if (navBarLightClass != null) return@classDefForEach
+                for (m in cls.methods) {
+                    if ((m.accessFlags and 0x8) == 0) continue // static only
+                    if (m.returnType != "V" || m.parameterTypes.size != 2) continue
+                    if (m.parameterTypes[0].toString() != "Landroid/view/View;" ||
+                        m.parameterTypes[1].toString() != "Z") continue
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    if (insns.size > 35) continue
+                    var hasApi26 = false
+                    var hasFlag16 = false
+                    var hasGetVis = false
+                    var hasSetVis = false
+                    for (ins in insns) {
+                        if (ins.opcode == Opcode.CONST_16) {
+                            val lit = (ins as? NarrowLiteralInstruction)?.narrowLiteral
+                            if (lit == 0x1a) hasApi26 = true
+                            if (lit == 0x10) hasFlag16 = true
+                        }
+                        val mRef = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                        if (mRef != null && mRef.definingClass == "Landroid/view/View;") {
+                            if (mRef.name == "getSystemUiVisibility") hasGetVis = true
+                            if (mRef.name == "setSystemUiVisibility") hasSetVis = true
+                        }
+                    }
+                    if (hasApi26 && hasFlag16 && hasGetVis && hasSetVis) {
+                        navBarLightClass = cls.type
+                        navBarLightMethod = m.name
+                        return@classDefForEach
+                    }
+                }
+            }
+            if (navBarLightClass != null && navBarLightMethod != null) {
+                mutableClassDefBy(navBarLightClass!!).methods.firstOrNull {
+                    it.name == navBarLightMethod &&
+                        it.parameterTypes.size == 2 &&
+                        it.parameterTypes[0].toString() == "Landroid/view/View;" &&
+                        it.parameterTypes[1].toString() == "Z"
+                }?.addInstructions(
+                    0,
+                    """
+                    invoke-static/range {p0 .. p1}, $HOOKS_CLASS->resolveLightNavBar(Landroid/view/View;Z)Z
+                    move-result p1
+                    """.trimIndent(),
+                )
+            }
+
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
