@@ -114,7 +114,10 @@ public final class VortexGramMonet {
         "iv_background",
         "iv_navigationBackground",
         "player_background",
-        "chat_compact_background",
+        "chat_compact_background"
+    };
+
+    private static final String[] MONET_DARK_ONLY_MAIN_SURFACE_KEYS = new String[] {
         "voipgroup_actionBar",
         "voipgroup_actionBarUnscrolled",
         "voipgroup_dialogBackground",
@@ -128,14 +131,12 @@ public final class VortexGramMonet {
         "graySection",
         "iv_backgroundGray",
         "chat_emojiSearchBackground",
-        "dialogSearchBackground",
-        "voipgroup_searchBackground"
+        "dialogSearchBackground"
     };
 
     private static final String[] MONET_ELEVATED_SURFACE_KEYS = new String[] {
         "actionBarDefaultSubmenuBackground",
-        "chat_goDownButton",
-        "undo_background"
+        "chat_goDownButton"
     };
 
     private static final String[] MONET_ACCENT_KEYS = new String[] {
@@ -239,7 +240,6 @@ public final class VortexGramMonet {
         "featuredStickers_addButton2",
         "featuredStickers_addedIcon",
         "featuredStickers_unread",
-        "undo_cancelColor",
         "groupcreate_cursor"
     };
 
@@ -464,8 +464,12 @@ public final class VortexGramMonet {
                 int darkDivider = blend(n2_800, n1_900, 0.45f);
 
                 putAll(lookup, darkMap, MONET_MAIN_SURFACE_KEYS, darkMainSurface);
+                putAll(lookup, darkMap, MONET_DARK_ONLY_MAIN_SURFACE_KEYS, darkMainSurface);
                 putAll(lookup, darkMap, MONET_GRAY_SURFACE_KEYS, darkGraySurface);
+                putOne(lookup, darkMap, "voipgroup_searchBackground", darkGraySurface);
                 putAll(lookup, darkMap, MONET_ELEVATED_SURFACE_KEYS, darkElevated);
+                putOne(lookup, darkMap, "undo_background", darkElevated);
+                putOne(lookup, darkMap, "undo_cancelColor", a1_200);
                 putAll(lookup, darkMap, AMOLED_DIVIDER_KEYS, darkDivider);
 
                 putOne(lookup, darkMap, "chat_serviceBackground", withAlpha(darkElevated, 0xCC));
@@ -531,6 +535,9 @@ public final class VortexGramMonet {
                 putAll(lookup, lightMap, MONET_GRAY_SURFACE_KEYS, n2_50);
                 putAll(lookup, lightMap, MONET_ELEVATED_SURFACE_KEYS, n1_0);
                 putAll(lookup, lightMap, AMOLED_DIVIDER_KEYS, n2_100);
+                // Bulletins / UndoView always render white undo_infoColor text even in light theme.
+                putOne(lookup, lightMap, "undo_background", withAlpha(blend(n1_900, n1_800, 0.35f), 0xEE));
+                putOne(lookup, lightMap, "undo_cancelColor", a1_200);
 
                 putOne(lookup, lightMap, "chat_serviceBackground", withAlpha(a2_700, 0xAA));
                 putOne(lookup, lightMap, "chat_serviceBackgroundSelected", withAlpha(a1_700, 0xCC));
