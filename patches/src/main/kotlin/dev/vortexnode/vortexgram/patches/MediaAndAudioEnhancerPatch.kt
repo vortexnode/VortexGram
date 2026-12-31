@@ -3189,324 +3189,192 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         }
 
         // 52. Stage 5.2b part 2: Play GIFs as video in PhotoViewer (seekbar, pause & speed controls)
-        var hookedGifT1 = false
-        var hookedGifP1 = false
-        var hookedGifL1 = false
-        var hookedGifN1 = false
-        var hookedGifD1 = false
-        var hookedGifA2 = false
+        // Redirect PhotoViewer's MessageObject.isVideo / isVideoMessage / isVideoDocument calls to
+        // VortexGramMediaTools.isVideoOrGifObj/Msg/Doc so MP4 GIFs (isNewGif) use the full VideoPlayer
+        // inside PhotoViewer without affecting ChatActivity bubbles or the GIFs panel.
+        var gifMsgObjType = ""
+        var gifIsVideoObjMethod = ""
+        var gifIsVideoMsgMethod = ""
+        var gifIsVideoDocMethod = ""
+        var gifIsNewGifObjMethod = ""
+        var gifIsNewGifDocMethod = ""
+        var gifGetMediaMethod = ""
+        var gifObjHits = 0
+        var gifMsgHits = 0
+        var gifDocHits = 0
+
         val pvGifDef = classDefByOrNull("Lorg/telegram/ui/PhotoViewer;")
         if (pvGifDef != null) {
             val mutPv = mutableClassDefBy(pvGifDef)
-            // 52a. Discover preparePlayer(ArrayList, Uri, Z, Z, Lmk6;, Z, J)V
-            val prepM = mutPv.methods.firstOrNull { m ->
-                m.parameters.size == 7 &&
-                    m.parameters[0].type == "Ljava/util/ArrayList;" &&
-                    m.parameters[1].type == "Landroid/net/Uri;" &&
-                    m.parameters[2].type == "Z" &&
-                    m.parameters[3].type == "Z" &&
-                    m.parameters[5].type == "Z" &&
-                    m.parameters[6].type == "J" &&
+            // 52a. Discover MessageObject class (Lw07;) from PhotoViewer.openPhoto (9 params, returns V)
+            val openPhotoM = pvGifDef.methods.firstOrNull { m ->
+                m.parameters.size == 9 &&
+                    m.parameters[1].type == "Lorg/telegram/tgnet/TLRPC\$FileLocation;" &&
+                    m.parameters[4].type == "Ljava/util/ArrayList;" &&
+                    m.parameters[7].type == "I" &&
                     m.returnType == "V"
             }
-            var msgObjType = ""
-            var msgIsGifMethod = ""
-            var msgIsVideoMethod = ""
-            var msgIsVideoStaticMethod = ""
-            var pvCurMsgField = ""
-            var checkVideoMethodName = ""
-
-            if (prepM != null) {
-                // Hook preparePlayer at index 0: if p6 (isGif) != 0 and isPlayGifAsVideoEnabled() -> clear p6 to 0
-                prepM.addInstructions(
-                    0,
-                    """
-                    if-eqz p6, :vg_keep_gif_flag
-                    invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
-                    move-result v0
-                    if-eqz v0, :vg_keep_gif_flag
-                    const/4 v0, 0x0
-                    move/16 p6, v0
-                    :vg_keep_gif_flag
-                    """.trimIndent(),
-                )
-                hookedGifT1 = true
-
-                // 52b. Discover Y0(Z)V (calls preparePlayer right after checking S4.isGif())
-                val y0M = pvGifDef.methods.firstOrNull { m ->
-                    if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") return@firstOrNull false
-                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
-                    val prepIdx = insns.indexOfFirst {
-                        val r = (it as? ReferenceInstruction)?.reference as? MethodReference
-                        r != null && r.definingClass == "Lorg/telegram/ui/PhotoViewer;" && r.name == prepM.name && r.parameterTypes.size == 7
-                    }
-                    if (prepIdx < 0) return@firstOrNull false
-                    for (j in maxOf(0, prepIdx - 20) until prepIdx) {
-                        val r = (insns[j] as? ReferenceInstruction)?.reference
-                        if (insns[j].opcode == Opcode.IGET_OBJECT && r is FieldReference && r.definingClass == "Lorg/telegram/ui/PhotoViewer;") {
-                            pvCurMsgField = r.name
-                            msgObjType = r.type
-                        }
-                        if (r is MethodReference && r.definingClass == msgObjType && r.parameterTypes.isEmpty() && r.returnType == "Z") {
-                            msgIsGifMethod = r.name
-                        }
-                    }
-                    msgObjType.isNotEmpty() && msgIsGifMethod.isNotEmpty()
-                }
-                if (y0M != null) {
-                    checkVideoMethodName = y0M.name
-                }
+            if (openPhotoM != null) {
+                gifMsgObjType = openPhotoM.parameters[0].type
             }
 
-            // 52c. Hook P1(ZZZI)V right after vGif = msg.isGif() and vVid = msg.isVideo()
-            if (msgObjType.isNotEmpty() && msgIsGifMethod.isNotEmpty()) {
-                val p1M = mutPv.methods.firstOrNull { m ->
-                    if (m.parameters.map { it.type } != listOf("Z", "Z", "Z", "I") || m.returnType != "V") return@firstOrNull false
-                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
-                    insns.indices.any { i ->
-                        if (i + 3 >= insns.size) return@any false
-                        val r1 = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                        val r2 = (insns[i + 2] as? ReferenceInstruction)?.reference as? MethodReference
-                        r1 != null && r1.definingClass == msgObjType && r1.name == msgIsGifMethod &&
-                            insns[i + 1].opcode == Opcode.MOVE_RESULT &&
-                            r2 != null && r2.definingClass == msgObjType && r2.parameterTypes.isEmpty() && r2.returnType == "Z" &&
-                            insns[i + 3].opcode == Opcode.MOVE_RESULT
-                    }
-                }
-                if (p1M != null) {
-                    val insns = p1M.implementation!!.instructions.toList()
-                    for (i in insns.indices) {
-                        if (i + 3 >= insns.size) break
-                        val r1 = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                        val r2 = (insns[i + 2] as? ReferenceInstruction)?.reference as? MethodReference
-                        if (r1 != null && r1.definingClass == msgObjType && r1.name == msgIsGifMethod &&
-                            insns[i + 1].opcode == Opcode.MOVE_RESULT &&
-                            r2 != null && r2.definingClass == msgObjType && r2.parameterTypes.isEmpty() && r2.returnType == "Z" &&
-                            insns[i + 3].opcode == Opcode.MOVE_RESULT
-                        ) {
-                            msgIsVideoMethod = r2.name
-                            val gifReg = (insns[i + 1] as OneRegisterInstruction).registerA
-                            val vidReg = (insns[i + 3] as OneRegisterInstruction).registerA
-                            p1M.addInstructions(
-                                i + 4,
-                                """
-                                if-eqz v$gifReg, :vg_p1_keep_gif
-                                invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
-                                move-result v1
-                                if-eqz v1, :vg_p1_keep_gif
-                                const/4 v1, 0x0
-                                move/16 v$gifReg, v1
-                                const/4 v1, 0x1
-                                move/16 v$vidReg, v1
-                                :vg_p1_keep_gif
-                                """.trimIndent(),
-                            )
-                            hookedGifP1 = true
-                            break
-                        }
-                    }
-                }
-
-                // 52f. Hook L1(ZZZI)V (setImageIndex) right after vGif = msg.isGif() and vVid = isVideoMessage(msg.messageOwner)
-                // Otherwise L1 hides videoPlayerControlFrameLayout (s0), q0, and A0 for GIFs.
-                val l1M = mutPv.methods.firstOrNull { m ->
-                    if (m.parameters.map { it.type } != listOf("Z", "Z", "Z", "I") || m.returnType != "V") return@firstOrNull false
-                    if (p1M != null && m.name == p1M.name) return@firstOrNull false
-                    val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
-                    insns.indices.any { i ->
-                        if (i + 4 >= insns.size) return@any false
-                        val r1 = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                        val r2 = (insns[i + 3] as? ReferenceInstruction)?.reference as? MethodReference
-                        r1 != null && r1.definingClass == msgObjType && r1.name == msgIsGifMethod &&
-                            insns[i + 1].opcode == Opcode.MOVE_RESULT &&
-                            insns[i + 2].opcode == Opcode.IGET_OBJECT &&
-                            insns[i + 3].opcode == Opcode.INVOKE_STATIC &&
-                            r2 != null && r2.definingClass == msgObjType &&
-                            r2.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Message;") &&
-                            r2.returnType == "Z" &&
-                            insns[i + 4].opcode == Opcode.MOVE_RESULT
-                    }
-                }
-                if (l1M != null) {
-                    val insns = l1M.implementation!!.instructions.toList()
-                    for (i in insns.indices) {
-                        if (i + 4 >= insns.size) break
-                        val r1 = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                        val r2 = (insns[i + 3] as? ReferenceInstruction)?.reference as? MethodReference
-                        if (r1 != null && r1.definingClass == msgObjType && r1.name == msgIsGifMethod &&
-                            insns[i + 1].opcode == Opcode.MOVE_RESULT &&
-                            insns[i + 2].opcode == Opcode.IGET_OBJECT &&
-                            insns[i + 3].opcode == Opcode.INVOKE_STATIC &&
-                            r2 != null && r2.definingClass == msgObjType &&
-                            r2.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Message;") &&
-                            r2.returnType == "Z" &&
-                            insns[i + 4].opcode == Opcode.MOVE_RESULT
-                        ) {
-                            msgIsVideoStaticMethod = r2.name
-                            val gifReg = (insns[i + 1] as OneRegisterInstruction).registerA
-                            val vidReg = (insns[i + 4] as OneRegisterInstruction).registerA
-                            if (gifReg in 0..15 && vidReg in 0..15) {
-                                l1M.addInstructions(
-                                    i + 5,
-                                    """
-                                    if-eqz v$gifReg, :vg_l1_keep_gif
-                                    invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
-                                    move-result v$gifReg
-                                    if-eqz v$gifReg, :vg_l1_restore_gif
-                                    const/4 v$gifReg, 0x0
-                                    const/4 v$vidReg, 0x1
-                                    goto :vg_l1_keep_gif
-                                    :vg_l1_restore_gif
-                                    const/4 v$gifReg, 0x1
-                                    :vg_l1_keep_gif
-                                    """.trimIndent(),
-                                )
-                                hookedGifL1 = true
+            // 52b. Discover real isNewGif / isVideo methods inside MessageObject via structural fingerprints
+            val msgObjDef = if (gifMsgObjType.isNotEmpty()) classDefByOrNull(gifMsgObjType) else null
+            if (msgObjDef != null) {
+                for (m in msgObjDef.methods) {
+                    val isStatic = (m.accessFlags and AccessFlags.STATIC.value) != 0
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    if (isStatic && m.parameters.size == 1 &&
+                        m.parameters[0].type == "Lorg/telegram/tgnet/TLRPC\$Document;" &&
+                        m.returnType == "Z"
+                    ) {
+                        var hasMp4 = false
+                        var hasMkv = false
+                        var hasAnim = false
+                        var hasVidAttr = false
+                        var has1280 = false
+                        for (insn in insns) {
+                            val ref = (insn as? ReferenceInstruction)?.reference
+                            if (ref is StringReference) {
+                                if (ref.string == "video/mp4") hasMp4 = true
+                                if (ref.string == "video/x-matroska") hasMkv = true
                             }
-                            break
-                        }
-                    }
-                }
-
-                // 52d. Hook N1(ImageReceiver, I, ...)V right after v = msg.isGif() so ImageReceiver doesn't hijack ExoPlayer
-                val n1M = mutPv.methods.firstOrNull { m ->
-                    m.parameters.size == 3 &&
-                        m.parameters[0].type == "Lorg/telegram/messenger/ImageReceiver;" &&
-                        m.parameters[1].type == "I" &&
-                        m.returnType == "V"
-                }
-                if (n1M != null) {
-                    val insns = n1M.implementation!!.instructions.toList()
-                    for (i in insns.indices) {
-                        if (i + 1 >= insns.size) break
-                        val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                        if (r != null && r.definingClass == msgObjType && r.name == msgIsGifMethod &&
-                            insns[i + 1].opcode == Opcode.MOVE_RESULT
-                        ) {
-                            val gifReg = (insns[i + 1] as OneRegisterInstruction).registerA
-                            if (gifReg in 0..15) {
-                                n1M.addInstructions(
-                                    i + 2,
-                                    """
-                                    if-eqz v$gifReg, :vg_n1_keep_gif
-                                    invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
-                                    move-result v$gifReg
-                                    xor-int/lit8 v$gifReg, v$gifReg, 0x1
-                                    :vg_n1_keep_gif
-                                    """.trimIndent(),
-                                )
-                                hookedGifN1 = true
+                            if (ref is TypeReference) {
+                                if (ref.type == "Lorg/telegram/tgnet/TLRPC\$TL_documentAttributeAnimated;") hasAnim = true
+                                if (ref.type == "Lorg/telegram/tgnet/TLRPC\$TL_documentAttributeVideo;") hasVidAttr = true
                             }
-                            break
+                            if (insn is NarrowLiteralInstruction && insn.narrowLiteral == 0x500) {
+                                has1280 = true
+                            }
+                        }
+                        if (hasMp4 && hasAnim && hasVidAttr && has1280 && gifIsNewGifDocMethod.isEmpty()) {
+                            gifIsNewGifDocMethod = m.name
+                        }
+                        if (hasMkv && hasAnim && hasVidAttr && gifIsVideoDocMethod.isEmpty()) {
+                            gifIsVideoDocMethod = m.name
                         }
                     }
                 }
 
-                // 52e. Hook d1(openPhoto) right after S4.isVideo() before Y0(false) so GIFs auto-prepare VideoPlayer
-                if (msgIsVideoMethod.isNotEmpty() && pvCurMsgField.isNotEmpty() && checkVideoMethodName.isNotEmpty()) {
-                    val d1M = mutPv.methods.firstOrNull { m ->
-                        m.parameters.size == 9 && m.parameters[0].type == msgObjType && m.returnType == "V"
-                    }
-                    if (d1M != null) {
-                        val insns = d1M.implementation!!.instructions.toList()
-                        // Find S4 -> isVideo() right before Y0(false)
-                        val y0Idx = insns.indexOfFirst {
-                            val r = (it as? ReferenceInstruction)?.reference as? MethodReference
-                            r != null && r.definingClass == "Lorg/telegram/ui/PhotoViewer;" &&
-                                r.name == checkVideoMethodName && r.parameterTypes == listOf("Z")
+                if (gifIsNewGifDocMethod.isNotEmpty() && gifIsVideoDocMethod.isNotEmpty()) {
+                    for (m in msgObjDef.methods) {
+                        val isStatic = (m.accessFlags and AccessFlags.STATIC.value) != 0
+                        val insns = m.implementation?.instructions?.toList() ?: continue
+                        if (!isStatic && m.parameters.isEmpty() && m.returnType == "Z" && gifIsNewGifObjMethod.isEmpty()) {
+                            val callsNewGifDoc = insns.any {
+                                val r = (it as? ReferenceInstruction)?.reference as? MethodReference
+                                r != null && r.definingClass == gifMsgObjType && r.name == gifIsNewGifDocMethod &&
+                                    r.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Document;")
+                            }
+                            if (callsNewGifDoc) {
+                                gifIsNewGifObjMethod = m.name
+                            }
                         }
-                        if (y0Idx > 0) {
-                            for (i in (y0Idx - 1) downTo maxOf(0, y0Idx - 45)) {
-                                val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                                if (r != null && r.definingClass == msgObjType && r.name == msgIsVideoMethod &&
-                                    i + 1 < insns.size && insns[i + 1].opcode == Opcode.MOVE_RESULT
-                                ) {
-                                    val vidReg = (insns[i + 1] as OneRegisterInstruction).registerA
-                                    var pvObjReg = 0
-                                    for (k in (i - 1) downTo maxOf(0, i - 6)) {
-                                        val fr = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
-                                        if (insns[k].opcode == Opcode.IGET_OBJECT && fr != null &&
-                                            fr.definingClass == "Lorg/telegram/ui/PhotoViewer;" && fr.name == pvCurMsgField
-                                        ) {
-                                            pvObjReg = (insns[k] as TwoRegisterInstruction).registerB
-                                            break
-                                        }
+                        if (isStatic && m.parameters.size == 1 &&
+                            m.parameters[0].type == "Lorg/telegram/tgnet/TLRPC\$Message;" &&
+                            m.returnType == "Z" && gifIsVideoMsgMethod.isEmpty()
+                        ) {
+                            val callsVidDoc = insns.any {
+                                val r = (it as? ReferenceInstruction)?.reference as? MethodReference
+                                r != null && r.definingClass == gifMsgObjType && r.name == gifIsVideoDocMethod &&
+                                    r.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Document;")
+                            }
+                            if (callsVidDoc) {
+                                gifIsVideoMsgMethod = m.name
+                                // Also discover getMedia(TLRPC$Message)TLRPC$MessageMedia inside isVideoMessage
+                                for (insn in insns) {
+                                    val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                    if (insn.opcode == Opcode.INVOKE_STATIC && r != null &&
+                                        r.definingClass == gifMsgObjType &&
+                                        r.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Message;") &&
+                                        r.returnType == "Lorg/telegram/tgnet/TLRPC\$MessageMedia;"
+                                    ) {
+                                        gifGetMediaMethod = r.name
+                                        break
                                     }
-                                    if (vidReg in 0..15 && pvObjReg in 0..15) {
-                                        d1M.addInstructions(
-                                            i + 2,
-                                            """
-                                            if-nez v$vidReg, :vg_d1_is_vid
-                                            invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
-                                            move-result v$vidReg
-                                            if-eqz v$vidReg, :vg_d1_is_vid
-                                            iget-object v$vidReg, v$pvObjReg, Lorg/telegram/ui/PhotoViewer;->$pvCurMsgField:$msgObjType
-                                            if-eqz v$vidReg, :vg_d1_null
-                                            invoke-virtual {v$vidReg}, $msgObjType->$msgIsGifMethod()Z
-                                            move-result v$vidReg
-                                            goto :vg_d1_is_vid
-                                            :vg_d1_null
-                                            const/4 v$vidReg, 0x0
-                                            :vg_d1_is_vid
-                                            """.trimIndent(),
-                                        )
-                                        hookedGifD1 = true
-                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (gifIsVideoMsgMethod.isNotEmpty()) {
+                        for (m in msgObjDef.methods) {
+                            val isStatic = (m.accessFlags and AccessFlags.STATIC.value) != 0
+                            val insns = m.implementation?.instructions?.toList() ?: continue
+                            if (!isStatic && m.parameters.isEmpty() && m.returnType == "Z" && insns.size <= 6) {
+                                val callsVidMsg = insns.any {
+                                    val r = (it as? ReferenceInstruction)?.reference as? MethodReference
+                                    r != null && r.definingClass == gifMsgObjType && r.name == gifIsVideoMsgMethod &&
+                                        r.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Message;")
+                                }
+                                if (callsVidMsg) {
+                                    gifIsVideoObjMethod = m.name
                                     break
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // 52g. Hook static a2(Lw07;)Z (canAutoPlayVideo on swipe) so swiping onto a GIF also prepares VideoPlayer
-                if (msgIsVideoStaticMethod.isNotEmpty()) {
-                    val a2M = mutPv.methods.firstOrNull { m ->
-                        (m.accessFlags and AccessFlags.STATIC.value) != 0 &&
-                            m.parameters.size == 1 && m.parameters[0].type == msgObjType && m.returnType == "Z" &&
-                            (m.implementation?.instructions?.any { insn ->
-                                val r = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                                insn.opcode == Opcode.INVOKE_STATIC && r != null &&
-                                    r.definingClass == msgObjType && r.name == msgIsVideoStaticMethod
-                            } == true)
-                    }
-                    if (a2M != null) {
-                        val insns = a2M.implementation!!.instructions.toList()
-                        for (i in insns.indices) {
-                            if (i + 1 >= insns.size) break
-                            val r = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
-                            if (insns[i].opcode == Opcode.INVOKE_STATIC && r != null &&
-                                r.definingClass == msgObjType && r.name == msgIsVideoStaticMethod &&
-                                insns[i + 1].opcode == Opcode.MOVE_RESULT
-                            ) {
-                                val vidReg = (insns[i + 1] as OneRegisterInstruction).registerA
-                                if (vidReg in 0..15) {
-                                    a2M.addInstructions(
-                                        i + 2,
-                                        """
-                                        if-nez v$vidReg, :vg_a2_ok
-                                        invoke-static {}, $MEDIA_TOOLS_CLASS->isPlayGifAsVideoEnabled()Z
-                                        move-result v$vidReg
-                                        if-eqz v$vidReg, :vg_a2_ok
-                                        invoke-virtual {p0}, $msgObjType->$msgIsGifMethod()Z
-                                        move-result v$vidReg
-                                        :vg_a2_ok
-                                        """.trimIndent(),
-                                    )
-                                    hookedGifA2 = true
-                                }
-                                break
+            // 52c. Redirect all isVideo() / isVideoMessage() / isVideoDocument() call sites inside PhotoViewer
+            if (gifMsgObjType.isNotEmpty() && gifIsVideoObjMethod.isNotEmpty() &&
+                gifIsVideoMsgMethod.isNotEmpty() && gifIsVideoDocMethod.isNotEmpty() &&
+                gifIsNewGifObjMethod.isNotEmpty() && gifIsNewGifDocMethod.isNotEmpty() &&
+                gifGetMediaMethod.isNotEmpty()
+            ) {
+                for (m in mutPv.methods) {
+                    val impl = m.implementation ?: continue
+                    val insns = impl.instructions.toList()
+                    for (idx in insns.indices) {
+                        val insn = insns[idx]
+                        val r = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                        if (r.definingClass != gifMsgObjType || r.returnType != "Z") continue
+
+                        val targetHelper = when {
+                            (insn.opcode == Opcode.INVOKE_VIRTUAL || insn.opcode == Opcode.INVOKE_VIRTUAL_RANGE) &&
+                                r.name == gifIsVideoObjMethod && r.parameterTypes.isEmpty() -> {
+                                "isVideoOrGifObj"
                             }
+                            (insn.opcode == Opcode.INVOKE_STATIC || insn.opcode == Opcode.INVOKE_STATIC_RANGE) &&
+                                r.name == gifIsVideoMsgMethod &&
+                                r.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Message;") -> {
+                                "isVideoOrGifMsg"
+                            }
+                            (insn.opcode == Opcode.INVOKE_STATIC || insn.opcode == Opcode.INVOKE_STATIC_RANGE) &&
+                                r.name == gifIsVideoDocMethod &&
+                                r.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC\$Document;") -> {
+                                "isVideoOrGifDoc"
+                            }
+                            else -> null
+                        } ?: continue
+
+                        val argReg = when (insn) {
+                            is FiveRegisterInstruction -> insn.registerC
+                            is RegisterRangeInstruction -> insn.startRegister
+                            else -> -1
+                        }
+                        if (argReg < 0) continue
+
+                        m.replaceInstruction(
+                            idx,
+                            "invoke-static/range {v$argReg .. v$argReg}, $MEDIA_TOOLS_CLASS->$targetHelper(Ljava/lang/Object;)Z",
+                        )
+                        when (targetHelper) {
+                            "isVideoOrGifObj" -> gifObjHits++
+                            "isVideoOrGifMsg" -> gifMsgHits++
+                            "isVideoOrGifDoc" -> gifDocHits++
                         }
                     }
                 }
             }
         }
 
-        val gifHookStatus = if (hookedGifT1 && hookedGifP1 && hookedGifL1 && hookedGifN1 && hookedGifD1 && hookedGifA2) {
-            "ok"
+        val gifMsgObjJavaName = gifMsgObjType.removePrefix("L").removeSuffix(";").replace('/', '.')
+        val gifHookStatus = if (gifObjHits > 0 && gifMsgHits > 0 && gifDocHits > 0) {
+            "ok($gifObjHits/$gifMsgHits/$gifDocHits)"
         } else {
-            "part(t1=$hookedGifT1,p1=$hookedGifP1,l1=$hookedGifL1,n1=$hookedGifN1,d1=$hookedGifD1,a2=$hookedGifA2)"
+            "part($gifObjHits/$gifMsgHits/$gifDocHits)"
         }
         val stage3Status = "prefetch=$prefetchStatus,hud=$hudStatus,dtSeek=$dtSeekStatus,prox=$proxStatus,gif=$gifHookStatus"
         val packedStage3Bridge = listOf(
@@ -3526,6 +3394,13 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             fileLoaderClassName,
             fileLoaderGetInstName,
             fileLoaderCancelName,
+            gifMsgObjJavaName,
+            gifIsVideoObjMethod,
+            gifIsVideoMsgMethod,
+            gifIsVideoDocMethod,
+            gifIsNewGifObjMethod,
+            gifIsNewGifDocMethod,
+            gifGetMediaMethod,
         ).joinToString("|")
 
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {

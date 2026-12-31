@@ -64,6 +64,25 @@ public final class VortexGramMediaTools {
     private static volatile String mediaBridgeStatus = "none";
     private static volatile String stage2BridgeStatus = "none";
     private static volatile String stage3BridgeStatus = "none";
+    private static volatile String gifMsgObjClassName = "";
+    private static volatile String gifIsVideoObjName = "";
+    private static volatile String gifIsVideoMsgName = "";
+    private static volatile String gifIsVideoDocName = "";
+    private static volatile String gifIsNewGifObjName = "";
+    private static volatile String gifIsNewGifDocName = "";
+    private static volatile String gifGetMediaName = "";
+    private static volatile boolean gifVideoReflectionInit = false;
+    private static volatile Method sMsgIsVideoObjMethod = null;
+    private static volatile Method sMsgIsVideoMsgMethod = null;
+    private static volatile Method sMsgIsVideoDocMethod = null;
+    private static volatile Method sMsgIsNewGifObjMethod = null;
+    private static volatile Method sMsgIsNewGifDocMethod = null;
+    private static volatile Method sMsgGetMediaMethod = null;
+    private static volatile Field sMediaDocField = null;
+    private static volatile Field sMediaWebpageField = null;
+    private static volatile Field sWebpageDocField = null;
+    private static volatile long sLastPlayGifLogMs = 0L;
+    private static volatile long sLastPlayGifErrMs = 0L;
     private static volatile String pvWindowViewFieldName = "";
     private static volatile String vpGetBufPosName = "";
     private static volatile String vpGetCurPosName = "";
@@ -309,7 +328,15 @@ public final class VortexGramMediaTools {
         if (p.length >= 14) fileLoaderClassName = p[13];
         if (p.length >= 15) fileLoaderGetInstName = p[14];
         if (p.length >= 16) fileLoaderCancelName = p[15];
+        if (p.length >= 17) gifMsgObjClassName = p[16];
+        if (p.length >= 18) gifIsVideoObjName = p[17];
+        if (p.length >= 19) gifIsVideoMsgName = p[18];
+        if (p.length >= 20) gifIsVideoDocName = p[19];
+        if (p.length >= 21) gifIsNewGifObjName = p[20];
+        if (p.length >= 22) gifIsNewGifDocName = p[21];
+        if (p.length >= 23) gifGetMediaName = p[22];
         stage3ReflectionInit = false;
+        gifVideoReflectionInit = false;
     }
 
     public static void registerMediaBridge(String packed) {
@@ -2491,21 +2518,148 @@ public final class VortexGramMediaTools {
         } catch (Throwable ignored) {}
     }
 
-    private static volatile long sLastPlayGifLogMs = 0L;
+    private static void ensureGifVideoResolved() {
+        if (gifVideoReflectionInit) return;
+        synchronized (VortexGramMediaTools.class) {
+            if (gifVideoReflectionInit) return;
+            try {
+                if (!gifMsgObjClassName.isEmpty()) {
+                    ClassLoader loader = VortexGramMediaTools.class.getClassLoader();
+                    Class<?> msgCls = Class.forName(gifMsgObjClassName, false, loader);
+                    Class<?> tlMsgCls = Class.forName("org.telegram.tgnet.TLRPC$Message", false, loader);
+                    Class<?> tlDocCls = Class.forName("org.telegram.tgnet.TLRPC$Document", false, loader);
+                    Class<?> tlMediaCls = Class.forName("org.telegram.tgnet.TLRPC$MessageMedia", false, loader);
+                    Class<?> tlWebPageCls = Class.forName("org.telegram.tgnet.TLRPC$WebPage", false, loader);
 
-    public static boolean isPlayGifAsVideoEnabled() {
-        try {
-            Context ctx = VortexGramPrefs.getAppContext();
-            boolean enabled = ctx != null && VortexGramPrefs.isPlayGifAsVideoEnabled(ctx);
-            if (enabled) {
-                long now = System.currentTimeMillis();
-                if (now - sLastPlayGifLogMs > 2000L) {
-                    sLastPlayGifLogMs = now;
-                    VortexGramLogManager.d(ctx, "[MediaTools] PlayGifAsVideo: active");
+                    if (!gifIsVideoObjName.isEmpty()) {
+                        Method m = msgCls.getDeclaredMethod(gifIsVideoObjName);
+                        m.setAccessible(true);
+                        sMsgIsVideoObjMethod = m;
+                    }
+                    if (!gifIsVideoMsgName.isEmpty()) {
+                        Method m = msgCls.getDeclaredMethod(gifIsVideoMsgName, tlMsgCls);
+                        m.setAccessible(true);
+                        sMsgIsVideoMsgMethod = m;
+                    }
+                    if (!gifIsVideoDocName.isEmpty()) {
+                        Method m = msgCls.getDeclaredMethod(gifIsVideoDocName, tlDocCls);
+                        m.setAccessible(true);
+                        sMsgIsVideoDocMethod = m;
+                    }
+                    if (!gifIsNewGifObjName.isEmpty()) {
+                        Method m = msgCls.getDeclaredMethod(gifIsNewGifObjName);
+                        m.setAccessible(true);
+                        sMsgIsNewGifObjMethod = m;
+                    }
+                    if (!gifIsNewGifDocName.isEmpty()) {
+                        Method m = msgCls.getDeclaredMethod(gifIsNewGifDocName, tlDocCls);
+                        m.setAccessible(true);
+                        sMsgIsNewGifDocMethod = m;
+                    }
+                    if (!gifGetMediaName.isEmpty()) {
+                        Method m = msgCls.getDeclaredMethod(gifGetMediaName, tlMsgCls);
+                        m.setAccessible(true);
+                        sMsgGetMediaMethod = m;
+                    }
+                    sMediaDocField = tlMediaCls.getField("document");
+                    sMediaWebpageField = tlMediaCls.getField("webpage");
+                    sWebpageDocField = tlWebPageCls.getField("document");
                 }
+            } catch (Throwable t) {
+                logPlayGifError("init", t);
+            } finally {
+                gifVideoReflectionInit = true;
             }
-            return enabled;
-        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void logPlayGifPromoted(Context ctx, String site) {
+        long now = System.currentTimeMillis();
+        if (now - sLastPlayGifLogMs > 2000L) {
+            sLastPlayGifLogMs = now;
+            VortexGramLogManager.d(ctx, "[MediaTools] PlayGifAsVideo: promoted MP4 GIF to VideoPlayer (" + site + ")");
+        }
+    }
+
+    private static void logPlayGifError(String site, Throwable t) {
+        long now = System.currentTimeMillis();
+        if (now - sLastPlayGifErrMs > 5000L) {
+            sLastPlayGifErrMs = now;
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.e(ctx, "[MediaTools] PlayGifAsVideo error (" + site + ")", t);
+            }
+        }
+    }
+
+    public static boolean isVideoOrGifObj(Object msgObj) {
+        if (msgObj == null) return false;
+        ensureGifVideoResolved();
+        Method mVid = sMsgIsVideoObjMethod;
+        if (mVid == null) return false;
+        try {
+            if (Boolean.TRUE.equals(mVid.invoke(msgObj))) return true;
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isPlayGifAsVideoEnabled(ctx)) return false;
+            Method mGif = sMsgIsNewGifObjMethod;
+            if (mGif != null && Boolean.TRUE.equals(mGif.invoke(msgObj))) {
+                logPlayGifPromoted(ctx, "obj");
+                return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            logPlayGifError("obj", t);
+            return false;
+        }
+    }
+
+    public static boolean isVideoOrGifMsg(Object tlMessage) {
+        if (tlMessage == null) return false;
+        ensureGifVideoResolved();
+        Method mVid = sMsgIsVideoMsgMethod;
+        if (mVid == null) return false;
+        try {
+            if (Boolean.TRUE.equals(mVid.invoke(null, tlMessage))) return true;
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isPlayGifAsVideoEnabled(ctx)) return false;
+            Method mMedia = sMsgGetMediaMethod;
+            Method mGifDoc = sMsgIsNewGifDocMethod;
+            if (mMedia == null || mGifDoc == null) return false;
+            Object media = mMedia.invoke(null, tlMessage);
+            if (media == null) return false;
+            Object doc = sMediaDocField != null ? sMediaDocField.get(media) : null;
+            if (doc == null && sMediaWebpageField != null && sWebpageDocField != null) {
+                Object wp = sMediaWebpageField.get(media);
+                if (wp != null) doc = sWebpageDocField.get(wp);
+            }
+            if (doc != null && Boolean.TRUE.equals(mGifDoc.invoke(null, doc))) {
+                logPlayGifPromoted(ctx, "msg");
+                return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            logPlayGifError("msg", t);
+            return false;
+        }
+    }
+
+    public static boolean isVideoOrGifDoc(Object tlDocument) {
+        if (tlDocument == null) return false;
+        ensureGifVideoResolved();
+        Method mVid = sMsgIsVideoDocMethod;
+        if (mVid == null) return false;
+        try {
+            if (Boolean.TRUE.equals(mVid.invoke(null, tlDocument))) return true;
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isPlayGifAsVideoEnabled(ctx)) return false;
+            Method mGifDoc = sMsgIsNewGifDocMethod;
+            if (mGifDoc != null && Boolean.TRUE.equals(mGifDoc.invoke(null, tlDocument))) {
+                logPlayGifPromoted(ctx, "doc");
+                return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            logPlayGifError("doc", t);
             return false;
         }
     }
