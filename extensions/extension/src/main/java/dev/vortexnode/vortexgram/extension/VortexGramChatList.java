@@ -342,6 +342,9 @@ public final class VortexGramChatList {
             int mode = VortexGramPrefs.getBottomBarMode(ctx);
             boolean suppress = (mode == BOTTOM_BAR_HIDDEN)
                 || (mode == BOTTOM_BAR_HIDE_ON_SCROLL && bottomBarHiddenByScroll);
+            if (VortexGramPrefs.isFoldersAtBottomEnabled(ctx)) {
+                suppress = false;
+            }
             if (!suppress) return false;
             View fadeView = getFieldAs(mainTabsActivity, mtFadeViewField, View.class);
             if (fadeView != null) {
@@ -477,7 +480,7 @@ public final class VortexGramChatList {
         if (mode == BOTTOM_BAR_HIDDEN) {
             wrapper.setVisibility(View.GONE);
             if (fadeView != null) {
-                fadeView.setVisibility(View.GONE);
+                fadeView.setVisibility(VortexGramPrefs.isFoldersAtBottomEnabled(ctx) ? View.VISIBLE : View.GONE);
             }
             Object activeDlgHidden = activeDialogsRef.get();
             if (activeDlgHidden != null) {
@@ -1656,21 +1659,30 @@ public final class VortexGramChatList {
         animateBottomFoldersForBarScroll(hide);
         View fadeView = activeBottomFadeRef.get();
         if (fadeView != null) {
-            fadeView.animate().cancel();
-            if (!hide && fadeView.getVisibility() != View.VISIBLE) {
-                fadeView.setVisibility(View.VISIBLE);
+            if (VortexGramPrefs.isFoldersAtBottomEnabled(bar.getContext())) {
+                fadeView.animate().cancel();
+                fadeView.setTranslationY(0f);
+                fadeView.setAlpha(1f);
+                if (fadeView.getVisibility() != View.VISIBLE) {
+                    fadeView.setVisibility(View.VISIBLE);
+                }
+            } else {
+                fadeView.animate().cancel();
+                if (!hide && fadeView.getVisibility() != View.VISIBLE) {
+                    fadeView.setVisibility(View.VISIBLE);
+                }
+                fadeView.animate()
+                    .translationY(targetY)
+                    .alpha(hide ? 0f : 1f)
+                    .setDuration(180L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        if (bottomBarHiddenByScroll) {
+                            fadeView.setVisibility(View.GONE);
+                        }
+                    })
+                    .start();
             }
-            fadeView.animate()
-                .translationY(targetY)
-                .alpha(hide ? 0f : 1f)
-                .setDuration(180L)
-                .setInterpolator(new DecelerateInterpolator())
-                .withEndAction(() -> {
-                    if (bottomBarHiddenByScroll) {
-                        fadeView.setVisibility(View.GONE);
-                    }
-                })
-                .start();
         }
     }
 
@@ -3743,18 +3755,25 @@ public final class VortexGramChatList {
     }
 
     private static float computeTargetBottomFoldersTy(Context ctx, View filterTabs, boolean hiddenScrollState, int[] outDebug) {
+        if (filterTabs == null || !filterTabs.isShown() || !filterTabs.isAttachedToWindow() || filterTabs.getHeight() <= 0) {
+            if (outDebug != null && outDebug.length >= 5) {
+                outDebug[0] = -1;
+            }
+            return currentBottomFoldersTy;
+        }
         View root = filterTabs.getRootView();
         int screenH = (root != null && root.getHeight() > 0)
             ? root.getHeight()
             : ctx.getResources().getDisplayMetrics().heightPixels;
         int navH = getNavBarInsetPx(ctx, filterTabs);
         int mode = VortexGramPrefs.getBottomBarMode(ctx);
-        int ftH = filterTabs.getHeight() > 0 ? filterTabs.getHeight() : dp(ctx, 44);
+        int ftH = filterTabs.getHeight();
+        int ftPadBottom = filterTabs.getPaddingBottom();
 
         int barVisualTop = -1;
         int targetWindowBottom;
         if (mode == BOTTOM_BAR_HIDDEN || hiddenScrollState) {
-            targetWindowBottom = screenH - navH - dp(ctx, 8);
+            targetWindowBottom = screenH - navH - dp(ctx, 4) + ftPadBottom;
         } else {
             View tabsView = activeBottomTabsViewRef.get();
             FrameLayout wrapper = activeBottomBarRef.get();
@@ -3774,15 +3793,23 @@ public final class VortexGramChatList {
                 }
             }
             if (barVisualTop > 0) {
-                targetWindowBottom = barVisualTop - dp(ctx, 8);
+                int compactVisualCompensation = (mode == BOTTOM_BAR_COMPACT) ? dp(ctx, 4) : 0;
+                targetWindowBottom = barVisualTop + compactVisualCompensation - dp(ctx, 4) + ftPadBottom;
             } else {
-                int fallbackBarDp = (mode == BOTTOM_BAR_COMPACT) ? 62 : 78;
-                targetWindowBottom = screenH - navH - dp(ctx, fallbackBarDp);
+                int fallbackBarDp = (mode == BOTTOM_BAR_COMPACT) ? 58 : 74;
+                targetWindowBottom = screenH - navH - dp(ctx, fallbackBarDp) + ftPadBottom;
             }
         }
 
-        filterTabs.getLocationInWindow(tmpBottomLocB);
-        float laidOutWindowTop = tmpBottomLocB[1] - filterTabs.getTranslationY();
+        android.view.ViewParent vp = filterTabs.getParent();
+        float laidOutWindowTop;
+        if (vp instanceof View) {
+            ((View) vp).getLocationInWindow(tmpBottomLocB);
+            laidOutWindowTop = tmpBottomLocB[1] + filterTabs.getTop();
+        } else {
+            filterTabs.getLocationInWindow(tmpBottomLocB);
+            laidOutWindowTop = tmpBottomLocB[1] - filterTabs.getTranslationY();
+        }
         float targetWindowTop = targetWindowBottom - ftH;
         float wantTy = targetWindowTop - laidOutWindowTop;
         if (outDebug != null && outDebug.length >= 5) {
@@ -3801,6 +3828,7 @@ public final class VortexGramChatList {
         try {
             filterTabs.getViewTreeObserver().addOnPreDrawListener(() -> {
                 try {
+                    if (!filterTabs.isShown() || !filterTabs.isAttachedToWindow() || filterTabs.getHeight() <= 0) return true;
                     Context c = filterTabs.getContext();
                     if (c == null || !VortexGramPrefs.isFoldersAtBottomEnabled(c)) return true;
                     if (bottomFoldersTyAnimator != null && bottomFoldersTyAnimator.isRunning()) return true;
@@ -3840,10 +3868,14 @@ public final class VortexGramChatList {
                     lp.bottomMargin = 0;
                     filterTabs.setLayoutParams(lp);
                 }
+                if (!filterTabs.isShown() || !filterTabs.isAttachedToWindow() || filterTabs.getHeight() <= 0) {
+                    return;
+                }
                 int mode = VortexGramPrefs.getBottomBarMode(ctx);
                 boolean hiddenScroll = (mode == BOTTOM_BAR_HIDE_ON_SCROLL && bottomBarHiddenByScroll);
                 int[] dbg = new int[5];
                 float wantTy = computeTargetBottomFoldersTy(ctx, filterTabs, hiddenScroll, dbg);
+                if (dbg[0] < 0) return;
                 if (bottomFoldersTyAnimator == null || !bottomFoldersTyAnimator.isRunning()) {
                     setBottomFoldersTranslationYDirect(filterTabs, wantTy);
                 }
@@ -3854,7 +3886,7 @@ public final class VortexGramChatList {
                         + " screenH=" + dbg[0] + " navH=" + dbg[1]
                         + " barTop=" + dbg[2] + " laidTop=" + dbg[3]
                         + " targetTop=" + dbg[4] + " ty=" + Math.round(wantTy)
-                        + " h=" + filterTabs.getHeight());
+                        + " h=" + filterTabs.getHeight() + " padB=" + filterTabs.getPaddingBottom());
                 }
             } else {
                 if (bottomFoldersTyAnimator != null) {
@@ -3943,6 +3975,10 @@ public final class VortexGramChatList {
     public static void refreshBottomFoldersLayout(Context ctx) {
         mainHandler.post(() -> {
             try {
+                Object mt = activeMainTabsRef.get();
+                if (mt != null && ctx != null) {
+                    applyBottomBarStyle(ctx, mt);
+                }
                 Object dlg = activeDialogsRef.get();
                 if (dlg == null) return;
                 ensureMetaParsed();
