@@ -2068,14 +2068,6 @@ public final class VortexGramHooks {
         return (color & 0x00FFFFFF) | (a << 24);
     }
 
-    private static int blendWithWhite(int color, float ratio) {
-        float inv = 1f - ratio;
-        int r = Math.round(Color.red(color) * inv + 255f * ratio);
-        int g = Math.round(Color.green(color) * inv + 255f * ratio);
-        int b = Math.round(Color.blue(color) * inv + 255f * ratio);
-        return Color.rgb(Math.min(255, r), Math.min(255, g), Math.min(255, b));
-    }
-
     private static void buildCloudContourPath(Path p, float cx, float cy, float u) {
         p.reset();
         p.moveTo(cx - 5.6f * u, cy + 4.8f * u);
