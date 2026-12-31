@@ -170,7 +170,7 @@ public final class VortexGramHooks {
             VortexGramLogManager.i(ctx, "onApplicationCreate hook active");
             registerActivityTracker(ctx);
             VortexLockPlayerActivity.syncReceiverState(ctx);
-            VortexGramMonet.checkAndRefreshIfNeeded(ctx);
+            VortexGramMonet.invalidate();
         } catch (Throwable t) {
             VortexGramLogManager.e(ctx, "onApplicationCreate failed", t);
         }
