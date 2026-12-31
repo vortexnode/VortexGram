@@ -6,6 +6,7 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
@@ -296,6 +297,8 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var dlgFabField = ""
         var dlListField = ""
         var dlSparseField = ""
+        var dlMsgFileNameMethod = ""
+        var dlFileLoaderIsLoadingMethod = ""
         var itemOptAddMethod = ""
         var itemOptDividerMethod = ""
         var itemOptShowMethod = ""
@@ -323,6 +326,27 @@ val chatListAndFoldersProPatch = bytecodePatch(
             if (dlUpdateMethod != null) {
                 val insns = dlUpdateMethod.implementation?.instructions?.toList().orEmpty()
                 for (insn in insns) {
+                    val mref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    if (mref != null) {
+                        if (dlMsgFileNameMethod.isEmpty() &&
+                            mref.parameterTypes.isEmpty() &&
+                            mref.returnType == "Ljava/lang/String;" &&
+                            mref.definingClass != dlgCls.type &&
+                            !mref.definingClass.startsWith("Ljava/") &&
+                            !mref.definingClass.startsWith("Landroid/")
+                        ) {
+                            dlMsgFileNameMethod = mref.name
+                        }
+                        if (dlFileLoaderIsLoadingMethod.isEmpty() &&
+                            mref.parameterTypes.size == 1 &&
+                            mref.parameterTypes[0].toString() == "Ljava/lang/String;" &&
+                            mref.returnType == "Z" &&
+                            !mref.definingClass.startsWith("Ljava/") &&
+                            !mref.definingClass.startsWith("Landroid/")
+                        ) {
+                            dlFileLoaderIsLoadingMethod = mref.name
+                        }
+                    }
                     val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                     if (ref.definingClass == downloadCtrlType) {
                         if (ref.type == "Ljava/util/ArrayList;" && dlListField.isEmpty()) dlListField = ref.name
@@ -560,6 +584,26 @@ val chatListAndFoldersProPatch = bytecodePatch(
                                 )
                             }
                         }
+                        // Stage 5.2a fix2: hide "All Chats" in Chats long-tap folder popup when Hide All Chats is enabled
+                        val ltInsnsNow = mutChatsLt.implementation!!.instructions.toList()
+                        for (idx in 0 until ltInsnsNow.size - 1) {
+                            val ref = (ltInsnsNow[idx] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (ref.parameterTypes.isEmpty() && ref.returnType == "Ljava/util/ArrayList;" &&
+                                !ref.definingClass.startsWith("Ljava/") &&
+                                !ref.definingClass.startsWith("Landroid/") &&
+                                ltInsnsNow[idx + 1].opcode == Opcode.MOVE_RESULT_OBJECT
+                            ) {
+                                val listReg = (ltInsnsNow[idx + 1] as OneRegisterInstruction).registerA
+                                mutChatsLt.addInstructions(
+                                    idx + 2,
+                                    """
+                                    invoke-static {v0, v$listReg}, $CHAT_LIST_HELPER_CLASS->filterFoldersForLongTap(Ljava/lang/Object;Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                                    move-result-object v$listReg
+                                    """.trimIndent(),
+                                )
+                                break
+                            }
+                        }
                     }
                 }
             }
@@ -699,6 +743,63 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 }
                 if (scrollM != null) {
                     dlgScrollToFilterMethod = scrollM.name
+                }
+                // Stage 5.2a fix2: smart Back press in DialogsActivity.onBackPressed(Z)Z
+                val backM = mutDlg.methods.firstOrNull { m ->
+                    m.name == "onBackPressed" && m.parameters.size == 1 && m.parameters[0].type == "Z" && m.returnType == "Z"
+                }
+                if (backM != null) {
+                    val bInsns = backM.implementation!!.instructions.toList()
+                    for (i in 4 until bInsns.size) {
+                        if (bInsns[i].opcode != Opcode.IF_EQ) continue
+                        val prevIget = bInsns[i - 1]
+                        val prevCast = bInsns[i - 2]
+                        val prevMove = bInsns[i - 3]
+                        val prevGet = bInsns[i - 4]
+                        val getRef = (prevGet as? ReferenceInstruction)?.reference as? MethodReference
+                        val igetRef = (prevIget as? ReferenceInstruction)?.reference as? FieldReference
+                        if (prevIget.opcode == Opcode.IGET && igetRef?.type == "I" &&
+                            prevCast.opcode == Opcode.CHECK_CAST &&
+                            prevMove.opcode == Opcode.MOVE_RESULT_OBJECT &&
+                            getRef != null && getRef.definingClass == "Ljava/util/ArrayList;" && getRef.name == "get"
+                        ) {
+                            val ifInsn = bInsns[i] as TwoRegisterInstruction
+                            val curReg = ifInsn.registerA
+                            val firstReg = ifInsn.registerB
+                            // Find dead scratch register from ArrayList.isEmpty() -> move-result above
+                            var scratchReg = 4
+                            for (k in (i - 5) downTo maxOf(0, i - 10)) {
+                                if (bInsns[k].opcode == Opcode.MOVE_RESULT) {
+                                    val r = (bInsns[k] as OneRegisterInstruction).registerA
+                                    if (r != curReg && r != firstReg) {
+                                        scratchReg = r
+                                        break
+                                    }
+                                }
+                            }
+                            backM.addInstructions(
+                                i,
+                                """
+                                move-object/from16 v$scratchReg, p0
+                                if-eqz p1, :vg_bp_probe
+                                invoke-static {v$scratchReg, v$curReg, v$firstReg}, $CHAT_LIST_HELPER_CLASS->handleFolderBackPressed(Ljava/lang/Object;II)I
+                                goto :vg_bp_res
+                                :vg_bp_probe
+                                invoke-static {v$scratchReg, v$curReg, v$firstReg}, $CHAT_LIST_HELPER_CLASS->probeFolderBackPressed(Ljava/lang/Object;II)I
+                                :vg_bp_res
+                                move-result v$scratchReg
+                                if-eqz v$scratchReg, :vg_orig_back_check
+                                if-lez v$scratchReg, :vg_allow_exit
+                                const/4 v$scratchReg, 0x0
+                                return v$scratchReg
+                                :vg_allow_exit
+                                move v$curReg, v$firstReg
+                                :vg_orig_back_check
+                                """.trimIndent(),
+                            )
+                            break
+                        }
+                    }
                 }
             }
         }
@@ -1021,7 +1122,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         )
 
         val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod|$mtFadeViewField"
-        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod|$itemOptClass|$itemOptFactoryMethod"
+        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod|$itemOptClass|$itemOptFactoryMethod|$dlMsgFileNameMethod|$dlFileLoaderIsLoadingMethod"
         classDefByOrNull(CHAT_LIST_HELPER_CLASS)?.let { helperDef ->
             val mutHelper = mutableClassDefBy(helperDef)
             mutHelper.methods.firstOrNull {

@@ -119,6 +119,8 @@ public final class VortexGramChatList {
     private static String dlCancelMethod = "";
     private static String itemOptClass = "";
     private static String itemOptFactoryMethod = "";
+    private static String dlMsgFileNameMethod = "";
+    private static String dlFileLoaderIsLoadingMethod = "";
 
     // Weak references to active UI objects
     private static volatile WeakReference<Object> activeMainTabsRef = new WeakReference<>(null);
@@ -213,6 +215,8 @@ public final class VortexGramChatList {
                 if (dlg.length >= 10) dlCancelMethod = dlg[9];
                 if (dlg.length >= 11) itemOptClass = dlg[10];
                 if (dlg.length >= 12) itemOptFactoryMethod = dlg[11];
+                if (dlg.length >= 13) dlMsgFileNameMethod = dlg[12];
+                if (dlg.length >= 14) dlFileLoaderIsLoadingMethod = dlg[13];
             }
             String[] fl = getFoldersMeta().split("\\|", -1);
             if (fl.length >= 11) {
@@ -1281,7 +1285,31 @@ public final class VortexGramChatList {
             if (!dlListField.isEmpty()) {
                 Object list = getFieldRaw(dlCtrl, dlListField);
                 if (list instanceof ArrayList) {
-                    total += ((ArrayList<?>) list).size();
+                    ArrayList<?> items = (ArrayList<?>) list;
+                    if (!items.isEmpty() && !dlMsgFileNameMethod.isEmpty() && !dlFileLoaderIsLoadingMethod.isEmpty()) {
+                        Method getFl = findMethodInHierarchy(dialogsActivity.getClass(), "getFileLoader");
+                        Object fl = getFl != null ? getFl.invoke(dialogsActivity) : null;
+                        Method isLoadingM = fl != null ? findMethodInHierarchy(fl.getClass(), dlFileLoaderIsLoadingMethod, String.class) : null;
+                        Method getFnameM = null;
+                        for (int i = 0; i < items.size(); i++) {
+                            Object msg = items.get(i);
+                            if (msg == null) continue;
+                            if (getFnameM == null) {
+                                getFnameM = findMethodInHierarchy(msg.getClass(), dlMsgFileNameMethod);
+                            }
+                            if (getFnameM != null && isLoadingM != null) {
+                                Object fn = getFnameM.invoke(msg);
+                                if (fn instanceof String && !((String) fn).isEmpty()) {
+                                    Object active = isLoadingM.invoke(fl, fn);
+                                    if (Boolean.TRUE.equals(active)) {
+                                        total++;
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        total += items.size();
+                    }
                 }
             }
             if (!dlSparseField.isEmpty()) {
@@ -2448,5 +2476,83 @@ public final class VortexGramChatList {
             }
         } catch (Throwable ignored) {}
         return result;
+    }
+
+    /**
+     * Stage 5.2a fix2: Hooked in MainTabsActivity.s0(View)Z right after getMessagesController().getDialogFilters().
+     * Returns a shallow copy without "All Chats" (id == 0) when Hide All Chats is enabled and >1 folders exist.
+     */
+    public static ArrayList<Object> filterFoldersForLongTap(Object mainTabsActivity, ArrayList<Object> filters) {
+        if (filters == null || filters.size() <= 1 || mainTabsActivity == null) return filters;
+        ensureMetaParsed();
+        try {
+            Context ctx = getFragmentContext(mainTabsActivity);
+            if (ctx == null || !VortexGramPrefs.isHideAllChatsEnabled(ctx)) return filters;
+            ArrayList<Object> out = new ArrayList<>(filters.size());
+            for (int i = 0; i < filters.size(); i++) {
+                Object f = filters.get(i);
+                if (getFilterId(f) != 0) {
+                    out.add(f);
+                }
+            }
+            return out.isEmpty() ? filters : out;
+        } catch (Throwable ignored) {
+            return filters;
+        }
+    }
+
+    /**
+     * Stage 5.2a fix2: Smart Back press from Starting Folder (invoked == true).
+     */
+    public static int handleFolderBackPressed(Object dialogsActivity, int curTabId, int firstTabId) {
+        return evalFolderBackPressed(dialogsActivity, true, curTabId, firstTabId);
+    }
+
+    /**
+     * Stage 5.2a fix2: Smart Back press probe for Android 16 predictive back (invoked == false).
+     */
+    public static int probeFolderBackPressed(Object dialogsActivity, int curTabId, int firstTabId) {
+        return evalFolderBackPressed(dialogsActivity, false, curTabId, firstTabId);
+    }
+
+    private static int evalFolderBackPressed(Object dialogsActivity, boolean invoked, int curTabId, int firstTabId) {
+        if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return 0;
+        ensureMetaParsed();
+        try {
+            Context ctx = getFragmentContext(dialogsActivity);
+            if (ctx == null) return 0;
+            int startId = VortexGramPrefs.getStartFolderId(ctx);
+            if (startId < 0) return 0;
+            if (startId == 0 && VortexGramPrefs.isHideAllChatsEnabled(ctx)) return 0;
+            Object mc = getMessagesControllerFromFragment(dialogsActivity);
+            ArrayList<Object> filters = getFiltersList(mc);
+            if (filters == null || filters.size() <= 1) return 0;
+
+            boolean startExists = false;
+            for (int i = 0; i < filters.size(); i++) {
+                if (getFilterId(filters.get(i)) == startId) {
+                    startExists = true;
+                    break;
+                }
+            }
+            if (!startExists) return 0;
+
+            int curFilterId = (curTabId >= 0 && curTabId < filters.size())
+                    ? getFilterId(filters.get(curTabId))
+                    : -1;
+            if (curFilterId == startId) {
+                return -1;
+            }
+            if (invoked && !fDlgScrollToFilterMethod.isEmpty()) {
+                Method m = findMethodInHierarchy(dialogsActivity.getClass(), fDlgScrollToFilterMethod, int.class);
+                if (m != null) {
+                    m.invoke(dialogsActivity, startId);
+                    return 1;
+                }
+            }
+            return 1;
+        } catch (Throwable ignored) {
+            return 0;
+        }
     }
 }

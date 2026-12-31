@@ -135,8 +135,8 @@ def main() -> int:
             m_dlg = re.search(r'val dlgMeta = "([^"]+)"', kt_txt)
             if m_mt and len(m_mt.group(1).split("|")) < 10:
                 errors.append(f"{cl_patch.name}: mtMeta expected >=10 fields")
-            if m_dlg and len(m_dlg.group(1).split("|")) < 12:
-                errors.append(f"{cl_patch.name}: dlgMeta expected >=12 fields")
+            if m_dlg and len(m_dlg.group(1).split("|")) < 14:
+                errors.append(f"{cl_patch.name}: dlgMeta expected >=14 fields")
             m_fld = re.search(r'val foldersMeta = "([^"]+)"', kt_txt)
             if not m_fld or len(m_fld.group(1).split("|")) < 11:
                 errors.append(f"{cl_patch.name}: foldersMeta expected >=11 pipe-separated fields")
@@ -148,6 +148,9 @@ def main() -> int:
                 "overrideTabCounter",
                 "onBeforeUpdateFilterTabs",
                 "onLocalFolderOrderChanged",
+                "filterFoldersForLongTap",
+                "handleFolderBackPressed",
+                "probeFolderBackPressed",
             ):
                 if f"public static " not in java_txt or not re.search(rf"public static \S+ {req_m}\(", java_txt):
                     errors.append(f"VortexGramChatList.java: missing required Stage 5.2a method {req_m}()")
