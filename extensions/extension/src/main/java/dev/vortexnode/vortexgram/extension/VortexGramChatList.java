@@ -447,7 +447,6 @@ public final class VortexGramChatList {
         wrapper.setTranslationY(0f);
         wrapper.setAlpha(1f);
 
-        animateBottomFoldersForBarScroll(hide);
         if (fadeView != null) {
             fadeView.animate().cancel();
             fadeView.setTranslationY(0f);
@@ -1632,6 +1631,7 @@ public final class VortexGramChatList {
             .setDuration(180L)
             .setInterpolator(new DecelerateInterpolator())
             .start();
+        animateBottomFoldersForBarScroll(hide);
         View fadeView = activeBottomFadeRef.get();
         if (fadeView != null) {
             fadeView.animate().cancel();
