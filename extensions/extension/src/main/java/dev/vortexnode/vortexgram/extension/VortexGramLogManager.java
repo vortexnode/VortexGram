@@ -547,6 +547,7 @@ public final class VortexGramLogManager {
             + " | material_you=" + VortexGramPrefs.isMaterialYou(ctx)
             + " | monet_sys=" + VortexGramMonet.isSystemMonetActive(ctx)
             + " | amoled=" + VortexGramPrefs.isAmoledBlack(ctx)
+            + " | navbar_contrast=" + VortexGramPrefs.getNavBarContrastMode(ctx)
             + " | disable_chat_swipe=" + VortexGramPrefs.isDisableChatSwipe(ctx)
             + " | disable_next_channel=" + VortexGramPrefs.isDisableNextChannel(ctx)
             + " | disable_pull_to_archive=" + VortexGramPrefs.isDisablePullToArchive(ctx)
@@ -1013,16 +1014,14 @@ public final class VortexGramLogManager {
             VortexGramPrefs.setLastEmergencyDumpMs(ctx, now);
 
             StringBuilder sb = new StringBuilder();
-            sb.append(crashReport).append("
-");
+            sb.append(crashReport).append("\n");
             File cur = new File(getLogDir(ctx), CURRENT_LOG);
             if (cur.exists()) {
                 String tail = readFile(cur);
                 if (tail.length() > 65536) {
                     tail = tail.substring(tail.length() - 65536);
                 }
-                sb.append("=== Runtime Log (tail before crash) ===
-");
+                sb.append("=== Runtime Log (tail before crash) ===\n");
                 sb.append(tail);
             }
             String fileName = "vortexgram-EMERGENCY-crash-"

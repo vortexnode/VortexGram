@@ -3315,7 +3315,10 @@ public final class VortexGramHooks {
     private static final AtomicBoolean sPopularAppsBlockedLogged = new AtomicBoolean(false);
 
     private static volatile WeakReference<Activity> sCurrentActivityRef;
+    private static volatile WeakReference<Activity> sLastLaunchActivityRef;
     private static final AtomicBoolean sActivityTrackerRegistered = new AtomicBoolean(false);
+    private static final String TAG_NAVBAR_SCRIM = "vortexgram_navbar_scrim";
+    private static volatile boolean sNavBarSystemWasApplied = false;
 
     private static final Set<Object> sApprovedSendParams =
         Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>()));
@@ -3403,6 +3406,10 @@ public final class VortexGramHooks {
             @Override
             public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
                 sCurrentActivityRef = new WeakReference<>(activity);
+                if (activity != null && activity.getClass().getName().contains("LaunchActivity")) {
+                    sLastLaunchActivityRef = new WeakReference<>(activity);
+                }
+                applyNavBarContrast(activity);
             }
             @Override
             public void onActivityStarted(Activity activity) {
@@ -3411,7 +3418,11 @@ public final class VortexGramHooks {
             @Override
             public void onActivityResumed(Activity activity) {
                 sCurrentActivityRef = new WeakReference<>(activity);
+                if (activity != null && activity.getClass().getName().contains("LaunchActivity")) {
+                    sLastLaunchActivityRef = new WeakReference<>(activity);
+                }
                 VortexGramMonet.checkAndRefreshIfNeeded(activity);
+                applyNavBarContrast(activity);
             }
             @Override
             public void onActivityPaused(Activity activity) {}
@@ -3425,6 +3436,10 @@ public final class VortexGramHooks {
                 if (ref != null && ref.get() == activity) {
                     sCurrentActivityRef = null;
                 }
+                WeakReference<Activity> lref = sLastLaunchActivityRef;
+                if (lref != null && lref.get() == activity) {
+                    sLastLaunchActivityRef = null;
+                }
             }
         });
     }
@@ -3435,6 +3450,206 @@ public final class VortexGramHooks {
         if (act == null || act.isFinishing()) return null;
         if (Build.VERSION.SDK_INT >= 17 && act.isDestroyed()) return null;
         return act;
+    }
+
+    public static void applyNavBarContrastToActive(Activity current) {
+        if (current != null) {
+            applyNavBarContrast(current);
+        }
+        WeakReference<Activity> lref = sLastLaunchActivityRef;
+        Activity launchAct = lref != null ? lref.get() : null;
+        if (launchAct != null && launchAct != current && !launchAct.isFinishing()
+                && (Build.VERSION.SDK_INT < 17 || !launchAct.isDestroyed())) {
+            applyNavBarContrast(launchAct);
+        }
+    }
+
+    public static void applyNavBarContrast(final Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        if (Build.VERSION.SDK_INT >= 17 && activity.isDestroyed()) return;
+        try {
+            final android.view.Window window = activity.getWindow();
+            if (window == null) return;
+            final View decor = window.getDecorView();
+            if (!(decor instanceof ViewGroup)) return;
+            final ViewGroup decorGroup = (ViewGroup) decor;
+
+            final int mode = VortexGramPrefs.getNavBarContrastMode(activity);
+            View existing = decorGroup.findViewWithTag(TAG_NAVBAR_SCRIM);
+
+            if (mode == VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM) {
+                if (existing != null && existing.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) existing.getParent()).removeView(existing);
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    sNavBarSystemWasApplied = true;
+                    window.setNavigationBarContrastEnforced(true);
+                    decor.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                if (!activity.isFinishing()
+                                        && VortexGramPrefs.getNavBarContrastMode(activity) == VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM) {
+                                    window.setNavigationBarContrastEnforced(true);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    }, 250L);
+                    decor.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                if (!activity.isFinishing()
+                                        && VortexGramPrefs.getNavBarContrastMode(activity) == VortexGramPrefs.NAVBAR_CONTRAST_SYSTEM) {
+                                    window.setNavigationBarContrastEnforced(true);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    }, 650L);
+                }
+            } else if (mode == VortexGramPrefs.NAVBAR_CONTRAST_THEMED) {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    window.setNavigationBarContrastEnforced(false);
+                }
+                NavBarScrimView scrim;
+                if (existing instanceof NavBarScrimView) {
+                    scrim = (NavBarScrimView) existing;
+                } else {
+                    if (existing != null && existing.getParent() instanceof ViewGroup) {
+                        ((ViewGroup) existing.getParent()).removeView(existing);
+                    }
+                    scrim = new NavBarScrimView(activity);
+                    scrim.setTag(TAG_NAVBAR_SCRIM);
+                    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        0,
+                        Gravity.BOTTOM
+                    );
+                    decorGroup.addView(scrim, lp);
+                }
+                scrim.refreshColors(activity);
+                scrim.bringToFront();
+                if (Build.VERSION.SDK_INT >= 23) {
+                    scrim.updateFromInsets(decor.getRootWindowInsets());
+                }
+                scrim.requestApplyInsets();
+            } else {
+                if (existing != null && existing.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) existing.getParent()).removeView(existing);
+                }
+                if (sNavBarSystemWasApplied && Build.VERSION.SDK_INT >= 29) {
+                    window.setNavigationBarContrastEnforced(false);
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static final class NavBarScrimView extends View {
+        private final Paint mBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int mBaseRgb = 0xFFFFFF;
+        private boolean mIsDark = false;
+        private int mLastShaderHeight = -1;
+
+        NavBarScrimView(Context ctx) {
+            super(ctx);
+            setClickable(false);
+            setFocusable(false);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            if (Build.VERSION.SDK_INT >= 21) {
+                setElevation(dp * 64f);
+            }
+            refreshColors(ctx);
+            setOnApplyWindowInsetsListener(new OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    updateFromInsets(insets);
+                    return insets;
+                }
+            });
+        }
+
+        void refreshColors(Context ctx) {
+            boolean dark = VortexGramOneUi.isDark(ctx);
+            int baseColor;
+            if (dark) {
+                if (VortexGramPrefs.isAmoledBlack(ctx)) {
+                    baseColor = 0xFF000000;
+                } else if (Build.VERSION.SDK_INT >= 31 && VortexGramMonet.isSystemMonetActive(ctx)) {
+                    try {
+                        baseColor = ctx.getColor(android.R.color.system_neutral1_900);
+                    } catch (Throwable ignored) {
+                        baseColor = 0xFF141418;
+                    }
+                } else {
+                    baseColor = 0xFF141418;
+                }
+            } else {
+                if (Build.VERSION.SDK_INT >= 31 && VortexGramMonet.isSystemMonetActive(ctx)) {
+                    try {
+                        baseColor = ctx.getColor(android.R.color.system_neutral1_50);
+                    } catch (Throwable ignored) {
+                        baseColor = 0xFFFFFFFF;
+                    }
+                } else {
+                    baseColor = 0xFFFFFFFF;
+                }
+            }
+            mIsDark = dark;
+            mBaseRgb = baseColor & 0x00FFFFFF;
+            mLinePaint.setColor(dark ? 0x26FFFFFF : 0x22000000);
+            mLinePaint.setStrokeWidth(Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.75f));
+            mLastShaderHeight = -1;
+            invalidate();
+        }
+
+        void updateFromInsets(WindowInsets insets) {
+            int bottom = 0;
+            boolean imeVisible = false;
+            if (insets != null) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    bottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
+                    imeVisible = insets.isVisible(WindowInsets.Type.ime());
+                } else {
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+            }
+            boolean show = bottom > 0 && !imeVisible;
+            ViewGroup.LayoutParams lp = getLayoutParams();
+            if (lp != null && lp.height != bottom) {
+                lp.height = bottom;
+                setLayoutParams(lp);
+            }
+            int targetVis = show ? View.VISIBLE : View.GONE;
+            if (getVisibility() != targetVis) {
+                setVisibility(targetVis);
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            if (mLastShaderHeight != h) {
+                int topAlpha = mIsDark ? 0xA8 : 0x9E;
+                int midAlpha = mIsDark ? 0xE2 : 0xDC;
+                int botAlpha = mIsDark ? 0xF5 : 0xF2;
+                int c0 = (topAlpha << 24) | mBaseRgb;
+                int c1 = (midAlpha << 24) | mBaseRgb;
+                int c2 = (botAlpha << 24) | mBaseRgb;
+                mBgPaint.setShader(new android.graphics.LinearGradient(
+                    0f, 0f, 0f, h,
+                    new int[] { c0, c1, c2 },
+                    new float[] { 0f, 0.35f, 1f },
+                    android.graphics.Shader.TileMode.CLAMP
+                ));
+                mLastShaderHeight = h;
+            }
+            canvas.drawRect(0f, 0f, w, h, mBgPaint);
+            canvas.drawLine(0f, 0.5f, w, 0.5f, mLinePaint);
+        }
     }
 
     public static boolean interceptSendMessage(
