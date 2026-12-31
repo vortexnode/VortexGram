@@ -1914,6 +1914,18 @@ public class VortexGramSettingsActivity extends Activity {
                 }
             ));
             msgCard.addView(VortexGramOneUi.createDivider(this));
+            int qaStyle = VortexGramPrefs.getQuickActionsStyle(this);
+            String qaSub = qaStyle == VortexGramPrefs.QUICK_STYLE_CAPSULE
+                ? VortexGramLocales.t(this, "quick_actions_style_capsule") + " · " + VortexGramLocales.t(this, "quick_actions_style_capsule_sub")
+                : VortexGramLocales.t(this, "quick_actions_style_smart") + " · " + VortexGramLocales.t(this, "quick_actions_style_smart_sub");
+            msgCard.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "quick_actions_style"),
+                qaSub,
+                false,
+                v -> showQuickActionsStyleDialog()
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
             msgCard.addView(VortexGramOneUi.createSwitchRow(
                 this,
                 VortexGramLocales.t(this, "extended_share_menu"),
@@ -3431,6 +3443,7 @@ public class VortexGramSettingsActivity extends Activity {
             String[][] extMsgItems = new String[][] {
                 { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "quick save cloud saved messages forward bookmark избранное облачко сохранить" },
                 { PAGE_CHATS, VortexGramLocales.t(this, "quick_share_button"), "quick share forward button chat кнопка поделиться переслать чат" },
+                { PAGE_CHATS, VortexGramLocales.t(this, "quick_actions_style"), "quick actions style smart capsule button cloud share стиль кнопок умная капсула облачко" },
                 { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "page_message_menu"), "message menu context actions copy part photo details json меню сообщения контекстное" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_part"), "copy part selection text fragment копировать часть текста фрагмент" },
@@ -3512,6 +3525,26 @@ public class VortexGramSettingsActivity extends Activity {
         if (s == VortexGramChatList.FOLDER_STYLE_ICONS_ONLY) return VortexGramLocales.t(this, "cl_folder_style_icons");
         if (s == VortexGramChatList.FOLDER_STYLE_TEXT_ONLY) return VortexGramLocales.t(this, "cl_folder_style_text");
         return VortexGramLocales.t(this, "cl_folder_style_both");
+    }
+
+    private void showQuickActionsStyleDialog() {
+        final String[] labels = {
+            VortexGramLocales.t(this, "quick_actions_style_smart") + "\n" + VortexGramLocales.t(this, "quick_actions_style_smart_sub"),
+            VortexGramLocales.t(this, "quick_actions_style_capsule") + "\n" + VortexGramLocales.t(this, "quick_actions_style_capsule_sub")
+        };
+        int cur = VortexGramPrefs.getQuickActionsStyle(this);
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "quick_actions_style"))
+            .setSingleChoiceItems(labels, cur, (d, which) -> {
+                if (which == VortexGramPrefs.QUICK_STYLE_SMART || which == VortexGramPrefs.QUICK_STYLE_CAPSULE) {
+                    VortexGramPrefs.setQuickActionsStyle(this, which);
+                    VortexGramLogManager.i(this, "quick_actions_style=" + (which == VortexGramPrefs.QUICK_STYLE_CAPSULE ? "capsule" : "smart"));
+                    d.dismiss();
+                    showPage(PAGE_CHATS, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
     }
 
     private void showFolderTabStyleDialog() {

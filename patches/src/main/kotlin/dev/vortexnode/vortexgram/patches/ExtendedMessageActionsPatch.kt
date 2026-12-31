@@ -785,12 +785,13 @@ val extendedMessageActionsPatch = bytecodePatch(
 
                 var thisReg = -1
                 var canvasReg = -1
-                // Next instruction calls a2(String)Drawable on thisReg
+                var drawIdx = -1
+                // Next instruction calls g2(String)Drawable on thisReg
                 if (shareIconIdx + 1 < insns.size) {
                     val fiThis = insns[shareIconIdx + 1] as? FiveRegisterInstruction
                     if (fiThis != null) thisReg = fiThis.registerC
                 }
-                // Find float fields f9 (shareX) and g9 (shareY) + Drawable.draw(Canvas) right after setBounds
+                // Find float fields l9 (shareX) and m9 (shareY) + Drawable.draw(Canvas) right after setBounds
                 val floatFields = mutableListOf<String>()
                 for (k in shareIconIdx + 1 until minOf(shareIconIdx + 35, insns.size)) {
                     val rk = (insns[k] as? ReferenceInstruction)?.reference
@@ -804,12 +805,52 @@ val extendedMessageActionsPatch = bytecodePatch(
                     ) {
                         val fiDraw = insns[k] as? FiveRegisterInstruction
                         if (fiDraw != null) canvasReg = fiDraw.registerD
+                        drawIdx = k
                         break
                     }
                 }
                 if (floatFields.size >= 2) {
                     shareXFieldName = floatFields[0]
                     shareYFieldName = floatFields[1]
+                }
+                // Telegram 13.5.0 compactMode ("Without bubbles"): align Quick Share/Save column
+                // strictly to getCompactRight() - dp(32f) instead of Math.min(bubbleRight, compactRight)
+                // so narrow media/channel posts never leave buttons floating mid-screen.
+                // Uses replaceInstruction only (zero index shift).
+                for (ci in insns.indices) {
+                    val cr = (insns[ci] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                    if (cr.definingClass == chatCellType && cr.name == "getCompactRight" && cr.parameterTypes.isEmpty()) {
+                        if (ci + 1 >= insns.size || insns[ci + 1].opcode != Opcode.MOVE_RESULT) continue
+                        val compactReg = (insns[ci + 1] as? OneRegisterInstruction)?.registerA ?: continue
+                        if (compactReg !in 0..15) continue
+                        for (mi in (ci + 2) until minOf(ci + 24, insns.size - 1)) {
+                            val mr = (insns[mi] as? ReferenceInstruction)?.reference
+                            if (insns[mi].opcode == Opcode.IPUT && mr is FieldReference && mr.definingClass == chatCellType && mr.name == shareXFieldName) {
+                                break
+                            }
+                            if (mr is MethodReference && mr.definingClass == "Ljava/lang/Math;" && mr.name == "min" && mr.parameterTypes == listOf("F", "F")) {
+                                if (insns[mi + 1].opcode == Opcode.MOVE_RESULT) {
+                                    val destReg = (insns[mi + 1] as? OneRegisterInstruction)?.registerA ?: continue
+                                    if (destReg in 0..15) {
+                                        if (destReg == compactReg) {
+                                            m.replaceInstruction(mi, "nop")
+                                        } else {
+                                            m.replaceInstruction(mi, "move v$destReg, v$compactReg")
+                                        }
+                                        m.replaceInstruction(mi + 1, "nop")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Insert overlay hook AFTER Drawable.draw(Canvas) FIRST (drawIdx + 1 > shareIconIdx),
+                // using p0..p1 because v0 is overwritten with float m9 right before Drawable.draw!
+                if (drawIdx > shareIconIdx) {
+                    m.addInstructions(
+                        drawIdx + 1,
+                        "invoke-static/range {p0 .. p1}, $HOOKS_CLASS->drawQuickSaveOverlay(Landroid/view/View;Landroid/graphics/Canvas;)V",
+                    )
                 }
                 if (thisReg in 0..15 && canvasReg in 0..15) {
                     m.addInstructions(
@@ -827,6 +868,30 @@ val extendedMessageActionsPatch = bytecodePatch(
                 }
                 val targetDrawShareField = drawShareByteField
                 if (targetDrawShareField != null) {
+                    // Telegram 13.5.0 compactMode ("Without bubbles"): native 40dp Safe-Zone on ALL
+                    // incoming messages (DMs, groups, channels) whenever drawShareButton != 0,
+                    // bypassing the channel-only MessageObject.isChannel() gate inside getCompactSideButtonColumn().
+                    for (cm in ccCls.methods) {
+                        if (cm.name != "getCompactSideButtonColumn" || cm.parameterTypes.isNotEmpty() || cm.returnType != "I") continue
+                        val cInsns = cm.implementation?.instructions?.toList() ?: continue
+                        if (cInsns.size < 10) continue
+                        val bRef = (cInsns[2] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (cInsns[0].opcode == Opcode.IGET_BOOLEAN &&
+                            cInsns[1].opcode == Opcode.IF_EQZ &&
+                            cInsns[2].opcode == Opcode.IGET_BYTE &&
+                            bRef?.definingClass == chatCellType &&
+                            bRef.name == targetDrawShareField &&
+                            cInsns[3].opcode == Opcode.IF_EQZ
+                        ) {
+                            val constIdx = cInsns.indexOfFirst { it.opcode == Opcode.CONST_HIGH16 }
+                            if (constIdx > 4) {
+                                for (ni in 4 until constIdx) {
+                                    cm.replaceInstruction(ni, "nop")
+                                }
+                            }
+                        }
+                        break
+                    }
                     for (setM in ccCls.methods) {
                         val sInsns = setM.implementation?.instructions?.toList() ?: continue
                         val writesField = sInsns.any { insn ->

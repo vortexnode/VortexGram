@@ -15,6 +15,7 @@ import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.HapticFeedbackConstants;
 import android.view.WindowInsets;
 import android.graphics.Canvas;
@@ -2027,6 +2028,95 @@ public final class VortexGramHooks {
         return false;
     }
 
+    // Quick Save & Quick Share dual-style engine (Style 1: Smart Button, Style 2: Unified Capsule)
+    private static final long SMART_HOLD_MS = 260L;
+    private static final long SMART_ANIM_MS = 920L;
+    private static final long CAPSULE_ANIM_MS = 560L;
+
+    private static final class SmartTouchState {
+        float downX;
+        float downY;
+        long downTime;
+        boolean holding;
+        boolean triggered;
+        Runnable holdRunnable;
+    }
+
+    private static final class QuickSaveAnim {
+        long startTime;
+        long durationMs;
+        boolean isCapsule;
+        float cx;
+        float cy;
+        float radius;
+        Object msgIdentity;
+    }
+
+    private static final WeakHashMap<View, SmartTouchState> qsSmartStates = new WeakHashMap<>();
+    private static final WeakHashMap<View, QuickSaveAnim> qsActiveAnims = new WeakHashMap<>();
+    private static boolean qsDispatchingCancel = false;
+
+    private static Paint qsGlassStrokePaint;
+    private static Paint qsDividerPaint;
+    private static Paint qsAnimPaint;
+    private static Paint qsAnimStrokePaint;
+    private static Paint qsDotHaloPaint;
+    private static final Path qsCapsulePath = new Path();
+    private static final Path qsNativeCirclePath = new Path();
+    private static final Path qsCheckPath = new Path();
+    private static final RectF qsTmpRect = new RectF();
+    private static final RectF qsTmpRect2 = new RectF();
+
+    private static void drawCloudGlyph(Canvas canvas, float icx, float icy, float u, Paint paint) {
+        qsTmpRect2.set(icx - 7.6f * u, icy - 0.6f * u, icx + 7.6f * u, icy + 5.2f * u);
+        canvas.drawRoundRect(qsTmpRect2, 2.9f * u, 2.9f * u, paint);
+        canvas.drawCircle(icx - 3.6f * u, icy - 0.6f * u, 3.6f * u, paint);
+        canvas.drawCircle(icx + 1.1f * u, icy - 2.3f * u, 4.7f * u, paint);
+        canvas.drawCircle(icx + 5.0f * u, icy + 1.4f * u, 3.3f * u, paint);
+    }
+
+    private static void drawAnimatedCheckmark(Canvas canvas, float cx, float cy, float r, float progress, int alpha, float density) {
+        if (progress <= 0f || alpha <= 0) return;
+        if (qsAnimStrokePaint == null) {
+            qsAnimStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            qsAnimStrokePaint.setStyle(Paint.Style.STROKE);
+            qsAnimStrokePaint.setStrokeCap(Paint.Cap.ROUND);
+            qsAnimStrokePaint.setStrokeJoin(Paint.Join.ROUND);
+        }
+        qsAnimStrokePaint.setColor(Color.WHITE);
+        qsAnimStrokePaint.setAlpha(alpha);
+        qsAnimStrokePaint.setStrokeWidth(2.15f * density);
+
+        float x1 = cx - r * 0.36f;
+        float y1 = cy + r * 0.02f;
+        float x2 = cx - r * 0.08f;
+        float y2 = cy + r * 0.30f;
+        float x3 = cx + r * 0.38f;
+        float y3 = cy - r * 0.26f;
+
+        qsCheckPath.reset();
+        qsCheckPath.moveTo(x1, y1);
+        float p1 = Math.min(1f, progress / 0.42f);
+        qsCheckPath.lineTo(x1 + (x2 - x1) * p1, y1 + (y2 - y1) * p1);
+        if (progress > 0.42f) {
+            float p2 = Math.min(1f, (progress - 0.42f) / 0.58f);
+            qsCheckPath.lineTo(x2 + (x3 - x2) * p2, y2 + (y3 - y2) * p2);
+        }
+        canvas.drawPath(qsCheckPath, qsAnimStrokePaint);
+    }
+
+    private static int applyAlpha(int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        return (color & 0x00FFFFFF) | (a << 24);
+    }
+
+    private static Object safeGetCellMsgObj(View cell) {
+        try {
+            if (qsGetMessageObjMethod != null) return qsGetMessageObjMethod.invoke(cell);
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     public static void drawQuickSaveButton(View cell, Canvas canvas) {
         if (cell == null || canvas == null) return;
         try {
@@ -2040,49 +2130,84 @@ public final class VortexGramHooks {
                 quickSaveRects.remove(cell);
                 return;
             }
+            int style = VortexGramPrefs.getQuickActionsStyle(ctx);
+            if (style == VortexGramPrefs.QUICK_STYLE_SMART) {
+                // Style 1: single native Share button; micro-dot & animations render in drawQuickSaveOverlay
+                quickSaveRects.remove(cell);
+                VortexGramLogManager.recordQuickSaveRendered(ctx);
+                return;
+            }
+
+            // Style 2: Unified One UI 8 Glass Capsule (vertical by default, horizontal mini-capsule on 1-line msgs)
             float shareX = qsShareXField.getFloat(cell);
             float shareY = qsShareYField.getFloat(cell);
             float density = ctx.getResources().getDisplayMetrics().density;
             float nativeShareSize = 32f * density;
-            float size = 30f * density;
-            float gap = 4f * density;
-            float left = shareX + (nativeShareSize - size) * 0.5f;
-            float right = left + size;
-            float bottom = shareY - gap;
-            float top = bottom - size;
-            if (top < 1f * density) {
+            float cloudSpan = 30f * density;
+            float hCloudSpan = 28f * density;
+
+            boolean horizontal = false;
+            boolean cloudOnLeft = false;
+            float capLeft, capTop, capRight, capBottom;
+            float cloudLeft, cloudTop, cloudRight, cloudBottom;
+
+            if (shareY - cloudSpan >= 1f * density) {
+                // Vertical capsule: [☁ / ↪]
+                capLeft = shareX;
+                capRight = shareX + nativeShareSize;
+                capTop = shareY - cloudSpan;
+                capBottom = shareY + nativeShareSize;
+                cloudLeft = capLeft;
+                cloudRight = capRight;
+                cloudTop = capTop;
+                cloudBottom = shareY;
+            } else {
+                // Horizontal mini-capsule on short 1-line messages
+                horizontal = true;
                 boolean isOut = isOutgoingCell(cell);
                 if (isOut) {
-                    float sideLeft = shareX - gap - size;
-                    if (sideLeft >= 2f * density) {
-                        left = sideLeft;
-                        right = left + size;
-                        top = shareY + (nativeShareSize - size) * 0.5f;
-                        bottom = top + size;
+                    if (shareX - hCloudSpan >= 2f * density) {
+                        cloudOnLeft = true;
                     } else {
+                        // Ultra-wide edge-to-edge outgoing 1-line message: fall back cleanly to smart gesture
                         quickSaveRects.remove(cell);
+                        VortexGramLogManager.recordQuickSaveRendered(ctx);
                         return;
                     }
                 } else {
-                    float sideLeft = shareX + nativeShareSize + gap;
-                    if (sideLeft + size <= cell.getWidth() - (2f * density)) {
-                        left = sideLeft;
-                        right = left + size;
-                        top = shareY + (nativeShareSize - size) * 0.5f;
-                        bottom = top + size;
+                    if (shareX + nativeShareSize + hCloudSpan <= cell.getWidth() - 2f * density) {
+                        cloudOnLeft = false;
+                    } else if (shareX - hCloudSpan >= 2f * density) {
+                        cloudOnLeft = true;
                     } else {
                         quickSaveRects.remove(cell);
+                        VortexGramLogManager.recordQuickSaveRendered(ctx);
                         return;
                     }
                 }
+                capTop = shareY;
+                capBottom = shareY + nativeShareSize;
+                if (cloudOnLeft) {
+                    capLeft = shareX - hCloudSpan;
+                    capRight = shareX + nativeShareSize;
+                    cloudLeft = capLeft;
+                    cloudRight = shareX;
+                } else {
+                    capLeft = shareX;
+                    capRight = shareX + nativeShareSize + hCloudSpan;
+                    cloudLeft = shareX + nativeShareSize;
+                    cloudRight = capRight;
+                }
+                cloudTop = capTop;
+                cloudBottom = capBottom;
             }
 
             RectF r = quickSaveRects.get(cell);
             if (r == null) {
-                r = new RectF(left, top, right, bottom);
+                r = new RectF(cloudLeft, cloudTop, cloudRight, cloudBottom);
                 quickSaveRects.put(cell, r);
             } else {
-                r.set(left, top, right, bottom);
+                r.set(cloudLeft, cloudTop, cloudRight, cloudBottom);
             }
 
             Paint bgPaint = null;
@@ -2100,8 +2225,43 @@ public final class VortexGramHooks {
                 bgPaint = qsFallbackBgPaint;
             }
 
-            float radius = size * 0.5f;
-            canvas.drawRoundRect(r, radius, radius, bgPaint);
+            float capRadius = nativeShareSize * 0.5f;
+            qsTmpRect.set(capLeft, capTop, capRight, capBottom);
+            qsCapsulePath.reset();
+            qsCapsulePath.addRoundRect(qsTmpRect, capRadius, capRadius, Path.Direction.CW);
+
+            // Subtract Telegram's native 32dp Share circle so the semi-transparent fill has uniform alpha
+            qsNativeCirclePath.reset();
+            qsTmpRect2.set(shareX, shareY, shareX + nativeShareSize, shareY + nativeShareSize);
+            qsNativeCirclePath.addOval(qsTmpRect2, Path.Direction.CW);
+            qsCapsulePath.op(qsNativeCirclePath, Path.Op.DIFFERENCE);
+            canvas.drawPath(qsCapsulePath, bgPaint);
+
+            // Subtle One UI 8 glass border around the unified capsule
+            if (qsGlassStrokePaint == null) {
+                qsGlassStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                qsGlassStrokePaint.setStyle(Paint.Style.STROKE);
+                qsGlassStrokePaint.setColor(0x2EFFFFFF);
+            }
+            qsGlassStrokePaint.setStrokeWidth(0.75f * density);
+            canvas.drawRoundRect(qsTmpRect, capRadius, capRadius, qsGlassStrokePaint);
+
+            // Delicate inner divider between ☁ and ↪
+            if (qsDividerPaint == null) {
+                qsDividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                qsDividerPaint.setStyle(Paint.Style.STROKE);
+                qsDividerPaint.setStrokeCap(Paint.Cap.ROUND);
+                qsDividerPaint.setColor(0x36FFFFFF);
+            }
+            qsDividerPaint.setStrokeWidth(0.75f * density);
+            if (!horizontal) {
+                float divPad = 8f * density;
+                canvas.drawLine(capLeft + divPad, shareY, capRight - divPad, shareY, qsDividerPaint);
+            } else {
+                float divX = cloudOnLeft ? shareX : (shareX + nativeShareSize);
+                float divPad = 7f * density;
+                canvas.drawLine(divX, capTop + divPad, divX, capBottom - divPad, qsDividerPaint);
+            }
 
             Boolean pressed = quickSavePressed.get(cell);
             if (pressed != null && pressed) {
@@ -2109,7 +2269,10 @@ public final class VortexGramHooks {
                     qsPressedOverlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                     qsPressedOverlayPaint.setColor(0x33000000);
                 }
-                canvas.drawRoundRect(r, radius, radius, qsPressedOverlayPaint);
+                canvas.save();
+                canvas.clipRect(r);
+                canvas.drawRoundRect(qsTmpRect, capRadius, capRadius, qsPressedOverlayPaint);
+                canvas.restore();
             }
 
             if (qsIconPaint == null) {
@@ -2117,71 +2280,381 @@ public final class VortexGramHooks {
                 qsIconPaint.setColor(Color.WHITE);
                 qsIconPaint.setStyle(Paint.Style.FILL);
             }
+            qsIconPaint.setColor(Color.WHITE);
+            qsIconPaint.setAlpha(255);
 
-            // Crisp vector Telegram Saved Messages cloud icon centered in r
-            float icx = r.centerX();
-            float icy = r.centerY() + 0.5f * density;
-            float u = size / 32f;
-
-            RectF base = new RectF(icx - 7.6f * u, icy - 0.6f * u, icx + 7.6f * u, icy + 5.2f * u);
-            canvas.drawRoundRect(base, 2.9f * u, 2.9f * u, qsIconPaint);
-            canvas.drawCircle(icx - 3.6f * u, icy - 0.6f * u, 3.6f * u, qsIconPaint);
-            canvas.drawCircle(icx + 1.1f * u, icy - 2.3f * u, 4.7f * u, qsIconPaint);
-            canvas.drawCircle(icx + 5.0f * u, icy + 1.4f * u, 3.3f * u, qsIconPaint);
+            float icx = r.centerX() + (horizontal ? (cloudOnLeft ? 1f * density : -1f * density) : 0f);
+            float icy = r.centerY() + (horizontal ? 0.5f * density : 1.0f * density);
+            float u = (horizontal ? 27f : 29f) * density / 32f;
+            drawCloudGlyph(canvas, icx, icy, u, qsIconPaint);
             VortexGramLogManager.recordQuickSaveRendered(ctx);
         } catch (Throwable ignored) {}
     }
 
+    public static void drawQuickSaveOverlay(View cell, Canvas canvas) {
+        if (cell == null || canvas == null) return;
+        try {
+            Context ctx = cell.getContext();
+            if (ctx == null || !VortexGramPrefs.isQuickSaveButtonEnabled(ctx)) return;
+            ensureQuickSaveReflection(cell);
+            if (qsShareXField == null || qsShareYField == null || isSavedMessagesCell(cell)) return;
+
+            int style = VortexGramPrefs.getQuickActionsStyle(ctx);
+            float shareX = qsShareXField.getFloat(cell);
+            float shareY = qsShareYField.getFloat(cell);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            float nativeShareSize = 32f * density;
+            float cx = shareX + nativeShareSize * 0.5f;
+            float cy = shareY + nativeShareSize * 0.5f;
+            float btnR = nativeShareSize * 0.5f;
+            int accent = VortexGramOneUi.getAccentColor(ctx);
+            long now = SystemClock.uptimeMillis();
+
+            if (qsAnimPaint == null) {
+                qsAnimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                qsAnimPaint.setStyle(Paint.Style.FILL);
+            }
+            if (qsAnimStrokePaint == null) {
+                qsAnimStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                qsAnimStrokePaint.setStyle(Paint.Style.STROKE);
+                qsAnimStrokePaint.setStrokeCap(Paint.Cap.ROUND);
+                qsAnimStrokePaint.setStrokeJoin(Paint.Join.ROUND);
+            }
+
+            QuickSaveAnim anim = qsActiveAnims.get(cell);
+            if (anim != null) {
+                Object curMsg = safeGetCellMsgObj(cell);
+                long elapsed = now - anim.startTime;
+                if (elapsed < 0L || elapsed >= anim.durationMs
+                    || (anim.msgIdentity != null && curMsg != null && anim.msgIdentity != curMsg)) {
+                    qsActiveAnims.remove(cell);
+                    anim = null;
+                }
+            }
+
+            // 1. Active save animation (both Style 1 Smart Button and Style 2 Capsule)
+            if (anim != null) {
+                float t = (now - anim.startTime) / (float) anim.durationMs;
+                if (anim.isCapsule) {
+                    float acx = anim.cx;
+                    float acy = anim.cy;
+                    float ar = anim.radius;
+                    // Capsule sparkle + Monet checkmark confirmation (560ms)
+                    float fadeOut = t > 0.72f ? (1f - (t - 0.72f) / 0.28f) : 1f;
+                    int bgAlpha = Math.round(235f * Math.min(1f, t / 0.20f) * fadeOut);
+                    qsAnimPaint.setColor(applyAlpha(accent, bgAlpha));
+                    canvas.drawCircle(acx, acy, ar * (0.82f + 0.18f * Math.min(1f, t / 0.22f)), qsAnimPaint);
+
+                    if (t < 0.65f) {
+                        float sp = t / 0.65f;
+                        float se = 1f - (1f - sp) * (1f - sp);
+                        int pAlpha = Math.round(220f * (1f - sp));
+                        for (int i = 0; i < 6; i++) {
+                            double ang = i * (Math.PI / 3.0) - Math.PI * 0.5 + 0.25 * se;
+                            float dist = (ar + 11f * density) * se;
+                            float px = acx + (float) Math.cos(ang) * dist;
+                            float py = acy + (float) Math.sin(ang) * dist;
+                            qsAnimPaint.setColor(applyAlpha((i % 2 == 0) ? accent : Color.WHITE, pAlpha));
+                            canvas.drawCircle(px, py, (2.1f - 0.8f * sp) * density, qsAnimPaint);
+                        }
+                    }
+                    float ckProg = Math.min(1f, Math.max(0f, (t - 0.12f) / 0.36f));
+                    drawAnimatedCheckmark(canvas, acx, acy, ar, ckProg, Math.round(255f * fadeOut), density);
+                } else {
+                    // Style 1 signature animation:
+                    // Phase 1 (0..0.38): Monet pulse ring + cloud launches upward + 8 particles burst out
+                    // Phase 2 (0.38..0.72): particles spiral & converge back into the button + cloud returns + Monet ✓ blooms
+                    // Phase 3 (0.72..1.00): brief ✓ hold & clean fade back to native ↪
+                    float maxLift = Math.min(24f * density, Math.max(9f * density, shareY + 8f * density));
+
+                    if (t < 0.38f) {
+                        float p = t / 0.38f;
+                        float easeOut = 1f - (1f - p) * (1f - p) * (1f - p);
+
+                        // Expanding Monet pulse ring
+                        qsAnimStrokePaint.setColor(applyAlpha(accent, Math.round(215f * (1f - p))));
+                        qsAnimStrokePaint.setStrokeWidth((2.2f - 0.9f * p) * density);
+                        canvas.drawCircle(cx, cy, btnR + 13f * density * easeOut, qsAnimStrokePaint);
+
+                        // 8 particles bursting outward with gentle swirl
+                        for (int i = 0; i < 8; i++) {
+                            double ang = i * (Math.PI * 0.25) - Math.PI * 0.5 + 0.35 * easeOut;
+                            float peak = (21f + (i % 2 == 0 ? 8f : 3f)) * density;
+                            float dist = peak * easeOut;
+                            float px = cx + (float) Math.cos(ang) * dist;
+                            float py = cy + (float) Math.sin(ang) * dist;
+                            float pr = (i % 2 == 0 ? 2.6f : 1.9f) * density * (0.6f + 0.4f * easeOut);
+                            qsAnimPaint.setColor(applyAlpha((i % 2 == 0) ? accent : Color.WHITE, Math.round(240f * Math.min(1f, p * 2.5f))));
+                            canvas.drawCircle(px, py, pr, qsAnimPaint);
+                        }
+
+                        // Glowing white cloud launching upward with spring overshoot
+                        float cloudScale = (p < 0.68f)
+                            ? (0.35f + 0.80f * (p / 0.68f))
+                            : (1.15f - 0.15f * ((p - 0.68f) / 0.32f));
+                        float cloudY = cy - maxLift * easeOut;
+                        qsAnimPaint.setColor(applyAlpha(accent, Math.round(95f * easeOut)));
+                        canvas.drawCircle(cx, cloudY, 11f * density * cloudScale, qsAnimPaint);
+                        qsAnimPaint.setColor(applyAlpha(Color.WHITE, Math.round(255f * Math.min(1f, p * 2.8f))));
+                        drawCloudGlyph(canvas, cx, cloudY + 0.6f * density, (24f * density / 32f) * cloudScale, qsAnimPaint);
+                    } else if (t < 0.72f) {
+                        float p = (t - 0.38f) / 0.34f;
+                        float ease = p * p * (3f - 2f * p);
+
+                        // 8 particles smoothly converging back into the button center
+                        float pFade = 1f - Math.max(0f, (p - 0.65f) / 0.35f);
+                        for (int i = 0; i < 8; i++) {
+                            double ang = i * (Math.PI * 0.25) - Math.PI * 0.5 + 0.35 + 0.60 * ease;
+                            float peak = (21f + (i % 2 == 0 ? 8f : 3f)) * density;
+                            float dist = peak * (1f - ease);
+                            float px = cx + (float) Math.cos(ang) * dist;
+                            float py = cy + (float) Math.sin(ang) * dist;
+                            float pr = (i % 2 == 0 ? 2.6f : 1.9f) * density * (1f - 0.65f * ease);
+                            qsAnimPaint.setColor(applyAlpha((i % 2 == 0) ? accent : Color.WHITE, Math.round(240f * pFade)));
+                            canvas.drawCircle(px, py, pr, qsAnimPaint);
+                        }
+
+                        // Cloud gliding back into the button as particles compress
+                        float cAlpha = 1f - Math.max(0f, (p - 0.28f) / 0.62f);
+                        if (cAlpha > 0.01f) {
+                            float cloudY = cy - maxLift * (1f - ease);
+                            float cloudScale = 1.0f - 0.50f * ease;
+                            qsAnimPaint.setColor(applyAlpha(accent, Math.round(80f * cAlpha)));
+                            canvas.drawCircle(cx, cloudY, 10f * density * cloudScale, qsAnimPaint);
+                            qsAnimPaint.setColor(applyAlpha(Color.WHITE, Math.round(255f * cAlpha)));
+                            drawCloudGlyph(canvas, cx, cloudY + 0.6f * density, (24f * density / 32f) * cloudScale, qsAnimPaint);
+                        }
+
+                        // Monet accent circle + animated white checkmark blooming inside the button
+                        if (p > 0.38f) {
+                            float mp = (p - 0.38f) / 0.62f;
+                            float scale = (mp < 0.7f)
+                                ? (0.70f + 0.38f * (mp / 0.7f))
+                                : (1.08f - 0.08f * ((mp - 0.7f) / 0.3f));
+                            qsAnimPaint.setColor(applyAlpha(accent, Math.round(245f * Math.min(1f, mp * 1.6f))));
+                            canvas.drawCircle(cx, cy, btnR * scale, qsAnimPaint);
+                            drawAnimatedCheckmark(canvas, cx, cy, btnR, mp, 255, density);
+                        }
+                    } else {
+                        float p = (t - 0.72f) / 0.28f;
+                        float alphaF = p < 0.32f ? 1f : (1f - (p - 0.32f) / 0.68f);
+                        int a = Math.round(245f * alphaF);
+                        qsAnimPaint.setColor(applyAlpha(accent, a));
+                        canvas.drawCircle(cx, cy, btnR, qsAnimPaint);
+                        drawAnimatedCheckmark(canvas, cx, cy, btnR, 1f, Math.round(255f * alphaF), density);
+                    }
+                }
+                cell.postInvalidateOnAnimation();
+                return;
+            }
+
+            // 2. Smart hold-progress ring (Style 1, or Style 2 edge fallback when capsule had no room)
+            SmartTouchState st = qsSmartStates.get(cell);
+            if (st != null && st.holding && !st.triggered) {
+                float prog = Math.min(1f, Math.max(0f, (now - st.downTime) / (float) SMART_HOLD_MS));
+                qsAnimStrokePaint.setColor(applyAlpha(accent, 235));
+                qsAnimStrokePaint.setStrokeWidth(2.3f * density);
+                qsTmpRect.set(shareX - 1.5f * density, shareY - 1.5f * density,
+                    shareX + nativeShareSize + 1.5f * density, shareY + nativeShareSize + 1.5f * density);
+                canvas.drawArc(qsTmpRect, -90f, 360f * prog, false, qsAnimStrokePaint);
+                cell.postInvalidateOnAnimation();
+                return;
+            }
+
+            // 3. Subtle Monet micro-dot indicator at rest (Style 1 only)
+            if (style == VortexGramPrefs.QUICK_STYLE_SMART) {
+                float dotX = shareX + nativeShareSize - 4.8f * density;
+                float dotY = shareY + 4.8f * density;
+                if (qsDotHaloPaint == null) {
+                    qsDotHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    qsDotHaloPaint.setStyle(Paint.Style.FILL);
+                    qsDotHaloPaint.setColor(0x99000000);
+                }
+                canvas.drawCircle(dotX, dotY, 2.5f * density, qsDotHaloPaint);
+                qsAnimPaint.setColor(applyAlpha(accent, 245));
+                canvas.drawCircle(dotX, dotY, 1.75f * density, qsAnimPaint);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void cancelSmartHold(View cell, SmartTouchState st) {
+        if (st == null) return;
+        if (st.holdRunnable != null) {
+            try { cell.removeCallbacks(st.holdRunnable); } catch (Throwable ignored) {}
+            st.holdRunnable = null;
+        }
+        st.holding = false;
+    }
+
+    private static void triggerSmartQuickSave(View cell, SmartTouchState st) {
+        if (cell == null || st == null || st.triggered) return;
+        st.triggered = true;
+        cancelSmartHold(cell, st);
+
+        // Cancel Telegram's native Share press state cleanly without re-entering onQuickSaveTouch
+        qsDispatchingCancel = true;
+        try {
+            long now = SystemClock.uptimeMillis();
+            MotionEvent cancelEv = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, st.downX, st.downY, 0);
+            try {
+                cell.onTouchEvent(cancelEv);
+            } finally {
+                cancelEv.recycle();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            qsDispatchingCancel = false;
+        }
+
+        try {
+            cell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        } catch (Throwable ignored) {}
+
+        QuickSaveAnim anim = new QuickSaveAnim();
+        anim.startTime = SystemClock.uptimeMillis();
+        anim.durationMs = SMART_ANIM_MS;
+        anim.isCapsule = false;
+        anim.msgIdentity = safeGetCellMsgObj(cell);
+        qsActiveAnims.put(cell, anim);
+        cell.postInvalidateOnAnimation();
+
+        performQuickSave(cell);
+    }
+
     public static boolean onQuickSaveTouch(View cell, MotionEvent ev) {
         if (cell == null || ev == null) return false;
+        if (qsDispatchingCancel) return false;
         if (VortexGramLongPosts.onTouchEvent(cell, ev)) return true;
         try {
             Context ctx = cell.getContext();
             if (ctx == null || !VortexGramPrefs.isQuickSaveButtonEnabled(ctx)) return false;
-            RectF r = quickSaveRects.get(cell);
-            if (r == null) return false;
+
             float density = ctx.getResources().getDisplayMetrics().density;
-            float slop = 6f * density;
             float x = ev.getX();
             float y = ev.getY();
-            boolean inside = x >= (r.left - slop) && x <= (r.right + slop)
-                && y >= (r.top - slop) && y <= (r.bottom + slop);
             int action = ev.getActionMasked();
-            if (action == MotionEvent.ACTION_DOWN) {
-                if (inside) {
-                    quickSavePressed.put(cell, Boolean.TRUE);
-                    cell.invalidate();
+
+            int style = VortexGramPrefs.getQuickActionsStyle(ctx);
+            RectF cloudRect = quickSaveRects.get(cell);
+
+            // Style 2: Unified Capsule cloud-half tap handling
+            if (style == VortexGramPrefs.QUICK_STYLE_CAPSULE && cloudRect != null) {
+                float slop = 5f * density;
+                boolean inside = x >= (cloudRect.left - slop) && x <= (cloudRect.right + slop)
+                    && y >= (cloudRect.top - slop) && y <= (cloudRect.bottom + slop);
+                if (action == MotionEvent.ACTION_DOWN) {
+                    if (inside) {
+                        quickSavePressed.put(cell, Boolean.TRUE);
+                        cell.invalidate();
+                        return true;
+                    }
+                    return false;
+                }
+                Boolean wasPressed = quickSavePressed.get(cell);
+                if (wasPressed == null || !wasPressed) return false;
+                if (action == MotionEvent.ACTION_MOVE) {
+                    float moveSlop = 14f * density;
+                    boolean near = x >= (cloudRect.left - moveSlop) && x <= (cloudRect.right + moveSlop)
+                        && y >= (cloudRect.top - moveSlop) && y <= (cloudRect.bottom + moveSlop);
+                    if (!near) {
+                        quickSavePressed.put(cell, Boolean.FALSE);
+                        cell.invalidate();
+                        return false;
+                    }
                     return true;
                 }
-                return false;
-            }
-            Boolean wasPressed = quickSavePressed.get(cell);
-            if (wasPressed == null || !wasPressed) return false;
-            if (action == MotionEvent.ACTION_MOVE) {
-                float moveSlop = 14f * density;
-                boolean near = x >= (r.left - moveSlop) && x <= (r.right + moveSlop)
-                    && y >= (r.top - moveSlop) && y <= (r.bottom + moveSlop);
-                if (!near) {
+                if (action == MotionEvent.ACTION_CANCEL) {
                     quickSavePressed.put(cell, Boolean.FALSE);
                     cell.invalidate();
                     return false;
                 }
-                return true;
-            }
-            if (action == MotionEvent.ACTION_CANCEL) {
-                quickSavePressed.put(cell, Boolean.FALSE);
-                cell.invalidate();
-                return false;
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                quickSavePressed.put(cell, Boolean.FALSE);
-                cell.invalidate();
-                if (inside) {
-                    cell.playSoundEffect(SoundEffectConstants.CLICK);
-                    performQuickSave(cell);
-                    return true;
+                if (action == MotionEvent.ACTION_UP) {
+                    quickSavePressed.put(cell, Boolean.FALSE);
+                    if (inside) {
+                        try { cell.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); } catch (Throwable ignored) {}
+                        cell.playSoundEffect(SoundEffectConstants.CLICK);
+                        QuickSaveAnim anim = new QuickSaveAnim();
+                        anim.startTime = SystemClock.uptimeMillis();
+                        anim.durationMs = CAPSULE_ANIM_MS;
+                        anim.isCapsule = true;
+                        anim.cx = cloudRect.centerX();
+                        anim.cy = cloudRect.centerY();
+                        anim.radius = Math.min(cloudRect.width(), cloudRect.height()) * 0.48f;
+                        anim.msgIdentity = safeGetCellMsgObj(cell);
+                        qsActiveAnims.put(cell, anim);
+                        cell.postInvalidateOnAnimation();
+                        performQuickSave(cell);
+                        return true;
+                    }
+                    cell.invalidate();
+                    return false;
                 }
                 return false;
+            }
+
+            // Style 1: Smart Button (also fallback when Style 2 has zero room on edge-to-edge 1-line msgs)
+            ensureQuickSaveReflection(cell);
+            if (qsShareXField == null || qsShareYField == null || isSavedMessagesCell(cell)) return false;
+            float shareX = qsShareXField.getFloat(cell);
+            float shareY = qsShareYField.getFloat(cell);
+            float shareSize = 32f * density;
+            float slop = 6f * density;
+            boolean inShare = x >= (shareX - slop) && x <= (shareX + shareSize + slop)
+                && y >= (shareY - slop) && y <= (shareY + shareSize + slop);
+
+            SmartTouchState st = qsSmartStates.get(cell);
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (st != null) cancelSmartHold(cell, st);
+                if (!inShare) {
+                    qsSmartStates.remove(cell);
+                    return false;
+                }
+                if (st == null) {
+                    st = new SmartTouchState();
+                    qsSmartStates.put(cell, st);
+                }
+                st.downX = x;
+                st.downY = y;
+                st.downTime = SystemClock.uptimeMillis();
+                st.holding = true;
+                st.triggered = false;
+                final SmartTouchState fSt = st;
+                st.holdRunnable = () -> {
+                    if (fSt.holding && !fSt.triggered) {
+                        triggerSmartQuickSave(cell, fSt);
+                    }
+                };
+                cell.postDelayed(st.holdRunnable, SMART_HOLD_MS);
+                cell.postInvalidateOnAnimation();
+                // Return false so Telegram keeps its native press/ripple and short-tap ShareAlert!
+                return false;
+            }
+
+            if (st == null) return false;
+
+            if (action == MotionEvent.ACTION_MOVE) {
+                if (st.triggered) return true;
+                if (!st.holding) return false;
+                float dx = x - st.downX;
+                float dy = y - st.downY;
+                // Intentional short swipe-up triggers instant Quick Save
+                if (dy <= -14f * density && Math.abs(dy) > Math.abs(dx) * 1.15f) {
+                    triggerSmartQuickSave(cell, st);
+                    return true;
+                }
+                if (dx * dx + dy * dy > (22f * density) * (22f * density)) {
+                    cancelSmartHold(cell, st);
+                    cell.invalidate();
+                }
+                return false;
+            }
+
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                boolean wasTriggered = st.triggered;
+                cancelSmartHold(cell, st);
+                st.triggered = false;
+                cell.invalidate();
+                return wasTriggered;
             }
         } catch (Throwable ignored) {}
         return false;

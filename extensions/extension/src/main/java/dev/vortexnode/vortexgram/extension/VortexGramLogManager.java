@@ -584,6 +584,7 @@ public final class VortexGramLogManager {
             + " | ext_msg_actions_patch=" + VortexGramHooks.isExtendedMessageActionsPatched()
             + " | msg_menu_bridge=" + VortexGramMessageMenu.getBridgeStatus()
             + " | quick_share=" + VortexGramPrefs.isQuickShareButtonEnabled(ctx)
+            + " | quick_style=" + (VortexGramPrefs.getQuickActionsStyle(ctx) == VortexGramPrefs.QUICK_STYLE_CAPSULE ? "capsule" : "smart")
             + " | ext_share_menu=" + VortexGramPrefs.isExtendedShareMenuEnabled(ctx)
             + " | collapse_long_posts=" + VortexGramPrefs.isCollapseLongPostsEnabled(ctx)
             + "(" + VortexGramPrefs.getCollapseLongPostsLines(ctx) + ")"

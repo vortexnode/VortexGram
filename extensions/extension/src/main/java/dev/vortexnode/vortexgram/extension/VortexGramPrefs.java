@@ -70,6 +70,9 @@ public final class VortexGramPrefs {
     public static final String KEY_CONFIRM_SEND_VIDEO_NOTE = "vg_confirm_send_video_note";
     public static final String KEY_CONFIRM_SEND_PHOTO = "vg_confirm_send_photo";
     public static final String KEY_QUICK_SHARE_BUTTON = "vg_quick_share_button";
+    public static final String KEY_QUICK_ACTIONS_STYLE = "vg_quick_actions_style";
+    public static final int QUICK_STYLE_SMART = 0;
+    public static final int QUICK_STYLE_CAPSULE = 1;
     public static final String KEY_EXTENDED_SHARE_MENU = "vg_extended_share_menu";
     public static final String KEY_COLLAPSE_LONG_POSTS = "vg_collapse_long_posts";
     public static final String KEY_COLLAPSE_LONG_POSTS_LINES = "vg_collapse_long_posts_lines";
@@ -897,6 +900,18 @@ public final class VortexGramPrefs {
     public static void setQuickShareButtonEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_QUICK_SHARE_BUTTON, enabled).apply();
+    }
+
+    public static int getQuickActionsStyle(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = p != null ? p.getInt(KEY_QUICK_ACTIONS_STYLE, QUICK_STYLE_SMART) : QUICK_STYLE_SMART;
+        return (v == QUICK_STYLE_CAPSULE) ? QUICK_STYLE_CAPSULE : QUICK_STYLE_SMART;
+    }
+
+    public static void setQuickActionsStyle(Context ctx, int style) {
+        SharedPreferences p = prefs(ctx);
+        int clamped = (style == QUICK_STYLE_CAPSULE) ? QUICK_STYLE_CAPSULE : QUICK_STYLE_SMART;
+        if (p != null) p.edit().putInt(KEY_QUICK_ACTIONS_STYLE, clamped).apply();
     }
 
     public static boolean isExtendedShareMenuEnabled(Context ctx) {
