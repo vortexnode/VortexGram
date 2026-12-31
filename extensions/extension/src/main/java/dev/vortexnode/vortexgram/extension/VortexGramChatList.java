@@ -2072,10 +2072,11 @@ public final class VortexGramChatList {
                     }
                 }
                 for (Method m : uc.getClass().getDeclaredMethods()) {
-                    if (m.getParameterTypes().length == 0 && tlUserCls.isAssignableFrom(m.getReturnType())) {
+                    if (m.getParameterTypes().length == 0 && VortexGramHooks.isTlUserClass(m.getReturnType())) {
                         m.setAccessible(true);
                         Object user = m.invoke(uc);
                         if (user != null) {
+                            Field idField = user.getClass().getField("id");
                             long uid = idField.getLong(user);
                             if (uid > 0) return uid;
                         }

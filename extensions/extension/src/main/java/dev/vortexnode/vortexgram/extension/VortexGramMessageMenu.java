@@ -2244,7 +2244,6 @@ public final class VortexGramMessageMenu {
             while (c != null && c != Object.class) {
                 for (Method m : c.getDeclaredMethods()) {
                     if (m.getParameterTypes().length != 0) continue;
-                    String retName = m.getReturnType().getName();
                     if (sGetCurrentChatMethod == null && VortexGramHooks.isTlChatClass(m.getReturnType())) {
                         m.setAccessible(true);
                         sGetCurrentChatMethod = m;
