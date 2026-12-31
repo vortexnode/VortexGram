@@ -1437,7 +1437,10 @@ val chatListAndFoldersProPatch = bytecodePatch(
             val tabsPosM = mutDlg.methods.firstOrNull { m ->
                 if (m.parameters.isNotEmpty() || m.returnType != "V") return@firstOrNull false
                 val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
-                val has43 = insns.any { (it as? NarrowLiteralInstruction)?.narrowLiteral == 0x422c0000 }
+                val has43 = insns.any {
+                    val lit = (it as? NarrowLiteralInstruction)?.narrowLiteral
+                    lit == 0x422c0000 || lit == 0x422c
+                }
                 val hasBanner = insns.any {
                     val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
                     ref != null && ref.name == "getUnreadOnlyBannerHeight"
@@ -1488,6 +1491,18 @@ val chatListAndFoldersProPatch = bytecodePatch(
                         setTyIdx + 1,
                         "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->syncFilterTabsBottomPosition(Ljava/lang/Object;)V",
                     )
+                    val setTyInsn = insns[setTyIdx] as? FiveRegisterInstruction
+                    if (setTyInsn != null && setTyInsn.registerC in 0..15 && setTyInsn.registerD in 0..15) {
+                        val vReg = setTyInsn.registerC
+                        val tyReg = setTyInsn.registerD
+                        tabsPosM.addInstructions(
+                            setTyIdx,
+                            """
+                            invoke-static {v$vReg, v$tyReg}, $CHAT_LIST_HELPER_CLASS->interceptFilterTabsTranslationY(Landroid/view/View;F)F
+                            move-result v$tyReg
+                            """.trimIndent(),
+                        )
+                    }
                 }
             }
 

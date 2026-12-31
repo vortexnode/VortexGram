@@ -130,6 +130,13 @@ public final class VortexGramChatList {
     private static volatile WeakReference<DownloadsBadgeView> activeDlViewRef = new WeakReference<>(null);
     private static volatile WeakReference<ProxyBadgeView> activeProxyViewRef = new WeakReference<>(null);
     private static final int TAG_COMPACT_ORIG_LP = 0x5647434D;
+    private static final int TAG_BOTTOM_BAR_LAYOUT_GUARD = 0x5647424C;
+    private static final int TAG_BOTTOM_FOLDERS_PREDRAW = 0x56474246;
+    private static volatile boolean allowBottomFoldersTyUpdate = false;
+    private static volatile float currentBottomFoldersTy = 0f;
+    private static volatile android.animation.ValueAnimator bottomFoldersTyAnimator = null;
+    private static volatile int lastLoggedBottomFoldersMode = -1;
+    private static volatile int lastLoggedBottomFoldersMargin = -1;
     private static volatile long lastCancelAllScanMs = 0L;
     private static final Map<Class<?>, Method> textMethodCache = new HashMap<>();
 
@@ -424,6 +431,17 @@ public final class VortexGramChatList {
         FrameLayout wrapper = getFieldAs(mainTabsActivity, mtWrapperField, FrameLayout.class);
         if (wrapper == null) return;
         activeBottomBarRef = new WeakReference<>(wrapper);
+        if (wrapper.getTag(TAG_BOTTOM_BAR_LAYOUT_GUARD) == null) {
+            wrapper.setTag(TAG_BOTTOM_BAR_LAYOUT_GUARD, Boolean.TRUE);
+            wrapper.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                if (t != oldT || b != oldB) {
+                    Object dlg = activeDialogsRef.get();
+                    if (dlg != null) {
+                        mainHandler.post(() -> syncFilterTabsBottomPosition(dlg));
+                    }
+                }
+            });
+        }
 
         View fadeView = getFieldAs(mainTabsActivity, mtFadeViewField, View.class);
         if (fadeView != null) {
@@ -3698,6 +3716,47 @@ public final class VortexGramChatList {
         return dp(ctx, 24);
     }
 
+    public static float interceptFilterTabsTranslationY(View filterTabs, float origTy) {
+        if (allowBottomFoldersTyUpdate) return origTy;
+        try {
+            Context ctx = filterTabs != null ? filterTabs.getContext() : VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isFoldersAtBottomEnabled(ctx)) {
+                return currentBottomFoldersTy;
+            }
+        } catch (Throwable ignored) {}
+        return origTy;
+    }
+
+    private static void setBottomFoldersTranslationYDirect(View filterTabs, float ty) {
+        if (filterTabs == null) return;
+        currentBottomFoldersTy = ty;
+        allowBottomFoldersTyUpdate = true;
+        try {
+            filterTabs.setTranslationY(ty);
+        } finally {
+            allowBottomFoldersTyUpdate = false;
+        }
+    }
+
+    private static void ensureBottomFoldersPreDrawGuard(final View filterTabs) {
+        if (filterTabs == null || filterTabs.getTag(TAG_BOTTOM_FOLDERS_PREDRAW) != null) return;
+        filterTabs.setTag(TAG_BOTTOM_FOLDERS_PREDRAW, Boolean.TRUE);
+        try {
+            filterTabs.getViewTreeObserver().addOnPreDrawListener(() -> {
+                try {
+                    Context c = filterTabs.getContext();
+                    if (c == null || !VortexGramPrefs.isFoldersAtBottomEnabled(c)) return true;
+                    if (bottomFoldersTyAnimator != null && bottomFoldersTyAnimator.isRunning()) return true;
+                    float want = currentBottomFoldersTy;
+                    if (Math.abs(filterTabs.getTranslationY() - want) > 0.5f) {
+                        setBottomFoldersTranslationYDirect(filterTabs, want);
+                    }
+                } catch (Throwable ignored) {}
+                return true;
+            });
+        } catch (Throwable ignored) {}
+    }
+
     private static int computeBottomFoldersMarginPx(Context ctx, View filterTabs) {
         int navH = getNavBarInsetPx(ctx, filterTabs);
         int mode = VortexGramPrefs.getBottomBarMode(ctx);
@@ -3706,14 +3765,23 @@ public final class VortexGramChatList {
         }
         FrameLayout bar = activeBottomBarRef.get();
         if (bar != null && bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0) {
-            int extraMargin = 0;
-            ViewGroup.LayoutParams blp = bar.getLayoutParams();
-            if (blp instanceof ViewGroup.MarginLayoutParams) {
-                extraMargin = Math.max(0, ((ViewGroup.MarginLayoutParams) blp).bottomMargin);
+            int barTopFromBottom = 0;
+            if (bar.getParent() instanceof View) {
+                int ph = ((View) bar.getParent()).getHeight();
+                if (ph > 0 && bar.getTop() > 0 && bar.getTop() < ph) {
+                    barTopFromBottom = ph - bar.getTop();
+                }
             }
-            int barTopFromBottom = bar.getHeight() + extraMargin;
+            if (barTopFromBottom <= 0) {
+                int extraMargin = 0;
+                ViewGroup.LayoutParams blp = bar.getLayoutParams();
+                if (blp instanceof ViewGroup.MarginLayoutParams) {
+                    extraMargin = Math.max(0, ((ViewGroup.MarginLayoutParams) blp).bottomMargin);
+                }
+                barTopFromBottom = bar.getHeight() + extraMargin;
+            }
             if (barTopFromBottom > navH + dp(ctx, 24)) {
-                return barTopFromBottom + dp(ctx, 4);
+                return barTopFromBottom + dp(ctx, 6);
             }
         }
         int fallbackBarDp = (mode == BOTTOM_BAR_COMPACT) ? 62 : 78;
@@ -3745,6 +3813,7 @@ public final class VortexGramChatList {
 
             boolean atBottom = VortexGramPrefs.isFoldersAtBottomEnabled(ctx);
             if (atBottom) {
+                ensureBottomFoldersPreDrawGuard(filterTabs);
                 int wantBottom = computeBottomFoldersMarginPx(ctx, filterTabs);
                 boolean changed = (lp.gravity != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL))
                     || (lp.topMargin != 0)
@@ -3756,10 +3825,26 @@ public final class VortexGramChatList {
                     filterTabs.setLayoutParams(lp);
                 }
                 float wantTy = computeBottomFoldersScrollTranslationY(ctx, filterTabs, wantBottom);
-                if (Math.abs(filterTabs.getTranslationY() - wantTy) > 0.5f) {
-                    filterTabs.setTranslationY(wantTy);
+                if (bottomFoldersTyAnimator == null || !bottomFoldersTyAnimator.isRunning()) {
+                    setBottomFoldersTranslationYDirect(filterTabs, wantTy);
+                }
+                int mode = VortexGramPrefs.getBottomBarMode(ctx);
+                if (mode != lastLoggedBottomFoldersMode || wantBottom != lastLoggedBottomFoldersMargin) {
+                    lastLoggedBottomFoldersMode = mode;
+                    lastLoggedBottomFoldersMargin = wantBottom;
+                    int navH = getNavBarInsetPx(ctx, filterTabs);
+                    VortexGramLogManager.d(ctx, TAG + "bottomFolders mode=" + mode
+                        + " navH=" + navH + " wantBottom=" + wantBottom
+                        + " ty=" + wantTy + " h=" + filterTabs.getHeight());
                 }
             } else {
+                if (bottomFoldersTyAnimator != null) {
+                    bottomFoldersTyAnimator.cancel();
+                    bottomFoldersTyAnimator = null;
+                }
+                currentBottomFoldersTy = 0f;
+                lastLoggedBottomFoldersMode = -1;
+                lastLoggedBottomFoldersMargin = -1;
                 if (lp.gravity != Gravity.TOP || lp.bottomMargin != 0) {
                     lp.gravity = Gravity.TOP;
                     lp.topMargin = 0;
@@ -3783,12 +3868,24 @@ public final class VortexGramChatList {
                 ? ((ViewGroup.MarginLayoutParams) rawLp).bottomMargin : computeBottomFoldersMarginPx(ctx, filterTabs);
             int navH = getNavBarInsetPx(ctx, filterTabs);
             float targetY = hide ? Math.max(0, curBottomMargin - (navH + dp(ctx, 8))) : 0f;
-            filterTabs.animate().cancel();
-            filterTabs.animate()
-                .translationY(targetY)
-                .setDuration(180L)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
+            if (bottomFoldersTyAnimator != null) {
+                bottomFoldersTyAnimator.cancel();
+                bottomFoldersTyAnimator = null;
+            }
+            float startY = filterTabs.getTranslationY();
+            if (Math.abs(startY - targetY) < 0.5f) {
+                setBottomFoldersTranslationYDirect(filterTabs, targetY);
+                return;
+            }
+            android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(startY, targetY);
+            va.setDuration(180L);
+            va.setInterpolator(new DecelerateInterpolator());
+            va.addUpdateListener(anim -> {
+                float v = (Float) anim.getAnimatedValue();
+                setBottomFoldersTranslationYDirect(filterTabs, v);
+            });
+            bottomFoldersTyAnimator = va;
+            va.start();
         } catch (Throwable ignored) {}
     }
 
