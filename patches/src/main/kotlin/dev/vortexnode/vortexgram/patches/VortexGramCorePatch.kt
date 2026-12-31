@@ -456,14 +456,16 @@ val vortexGramCorePatch = bytecodePatch(
                 uItemSubField ?: "",
                 uItemViewTypeField ?: "",
             ).joinToString("|")
-            // Fix AndroidUtilities.setLightNavigationBar(View, boolean): prevent Telegram from flipping
-            // navigation bar buttons to white on bright/blue chat wallpapers in light theme.
+            // Fix Telegram nav bar button contrast on both light/blue wallpapers AND dark wallpapers:
+            // Telegram's perceived-brightness cutoff (0.721f = 0x3f389375) is too high, flipping buttons to white
+            // on light blue chat wallpapers. Lowering it to 0.45f (0x3ee66666) keeps buttons dark on white/pastel/blue
+            // wallpapers while automatically switching to white on dark wallpapers (even in light theme) and dark mode.
             var navBarLightClass: String? = null
-            var navBarLightMethod: String? = null
+            var navBarLightViewMethod: String? = null
             classDefForEach { cls ->
                 if (navBarLightClass != null) return@classDefForEach
                 for (m in cls.methods) {
-                    if ((m.accessFlags and 0x8) == 0) continue // static only
+                    if ((m.accessFlags and 0x8) == 0) continue
                     if (m.returnType != "V" || m.parameterTypes.size != 2) continue
                     if (m.parameterTypes[0].toString() != "Landroid/view/View;" ||
                         m.parameterTypes[1].toString() != "Z") continue
@@ -487,24 +489,67 @@ val vortexGramCorePatch = bytecodePatch(
                     }
                     if (hasApi26 && hasFlag16 && hasGetVis && hasSetVis) {
                         navBarLightClass = cls.type
-                        navBarLightMethod = m.name
+                        navBarLightViewMethod = m.name
                         return@classDefForEach
                     }
                 }
             }
-            if (navBarLightClass != null && navBarLightMethod != null) {
-                mutableClassDefBy(navBarLightClass!!).methods.firstOrNull {
-                    it.name == navBarLightMethod &&
-                        it.parameterTypes.size == 2 &&
-                        it.parameterTypes[0].toString() == "Landroid/view/View;" &&
-                        it.parameterTypes[1].toString() == "Z"
-                }?.addInstructions(
-                    0,
-                    """
-                    invoke-static/range {p0 .. p1}, $HOOKS_CLASS->resolveLightNavBar(Landroid/view/View;Z)Z
-                    move-result p1
-                    """.trimIndent(),
-                )
+            if (navBarLightClass != null && navBarLightViewMethod != null) {
+                // Collect all wrapper overloads in AndroidUtilities that delegate to setLightNavigationBar(View, Z)
+                val navBarLightMethods = mutableSetOf(navBarLightViewMethod!!)
+                classDefByOrNull(navBarLightClass!!)?.methods?.forEach { m ->
+                    if ((m.accessFlags and 0x8) != 0 && m.returnType == "V" && m.parameterTypes.size == 2 &&
+                        m.parameterTypes[1].toString() == "Z") {
+                        val callsViewMethod = m.implementation?.instructions?.any { ins ->
+                            val r = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                            r != null && r.definingClass == navBarLightClass && r.name == navBarLightViewMethod
+                        } == true
+                        if (callsViewMethod) navBarLightMethods.add(m.name)
+                    }
+                }
+                val classesToPatch = mutableSetOf<String>()
+                classDefForEach { cls ->
+                    for (m in cls.methods) {
+                        val insns = m.implementation?.instructions ?: continue
+                        var has0721 = false
+                        var touchesNavBar = m.name == "setNavigationBarColor"
+                        for (ins in insns) {
+                            if (ins.opcode == Opcode.CONST &&
+                                (ins as? NarrowLiteralInstruction)?.narrowLiteral == 0x3f389375) {
+                                has0721 = true
+                            }
+                            if (!touchesNavBar) {
+                                val r = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                                if (r != null && r.definingClass == navBarLightClass && r.name in navBarLightMethods) {
+                                    touchesNavBar = true
+                                }
+                            }
+                            if (has0721 && touchesNavBar) {
+                                classesToPatch.add(cls.type)
+                                break
+                            }
+                        }
+                    }
+                }
+                for (cType in classesToPatch) {
+                    val mCls = mutableClassDefBy(cType)
+                    for (m in mCls.methods) {
+                        val insns = m.implementation?.instructions?.toList() ?: continue
+                        val touchesNavBar = m.name == "setNavigationBarColor" || insns.any { ins ->
+                            val r = (ins as? ReferenceInstruction)?.reference as? MethodReference
+                            r != null && r.definingClass == navBarLightClass && r.name in navBarLightMethods
+                        }
+                        if (!touchesNavBar) continue
+                        for (i in insns.indices) {
+                            val ins = insns[i]
+                            if (ins.opcode == Opcode.CONST &&
+                                (ins as? NarrowLiteralInstruction)?.narrowLiteral == 0x3f389375) {
+                                val reg = (ins as? OneRegisterInstruction)?.registerA ?: continue
+                                m.replaceInstruction(i, "const v$reg, 0x3ee66666")
+                            }
+                        }
+                    }
+                }
             }
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {

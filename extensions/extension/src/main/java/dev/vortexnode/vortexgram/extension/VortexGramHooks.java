@@ -3437,17 +3437,6 @@ public final class VortexGramHooks {
         return act;
     }
 
-    public static boolean resolveLightNavBar(View view, boolean requestedLight) {
-        if (view == null) return requestedLight;
-        try {
-            Context ctx = view.getContext();
-            if (ctx == null) return requestedLight;
-            return !VortexGramOneUi.isDark(ctx);
-        } catch (Throwable ignored) {
-            return requestedLight;
-        }
-    }
-
     public static boolean interceptSendMessage(
             final Object helper,
             final Object params,
