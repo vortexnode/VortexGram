@@ -1,7 +1,7 @@
 {
   "name": "VortexGram",
   "target_package": "org.telegram.messenger.web",
-  "target_version": "13.4.6",
+  "target_version": "13.5.0",
   "patches": [
     {
       "name": "VortexGram Core",

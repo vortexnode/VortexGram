@@ -1039,7 +1039,7 @@ public final class VortexGramMediaTools {
             boolean singleVideo = isSingleVideoSelectedInGallery();
 
             if (singleVideo) {
-                int roundIcon = resolveDrawableId(ctx, "input_video", 0x7f080321);
+                int roundIcon = resolveDrawableId(ctx, "input_video", 0x7f080324);
                 String roundLabel = VortexGramLocales.t(ctx, "send_video_as_round_action");
                 Runnable roundAction = () -> {
                     dismissGallerySendPopup(chatAttachAlert, itemOptions);
@@ -1057,7 +1057,7 @@ public final class VortexGramMediaTools {
             }
 
             if (photoLayout != null && mPlMenuClick != null) {
-                int fileIcon = resolveDrawableId(ctx, "msg_filehq", 0x7f080591);
+                int fileIcon = resolveDrawableId(ctx, "msg_filehq", 0x7f080598);
                 String fileLabel = VortexGramLocales.t(ctx, "send_without_compression_action");
                 Runnable fileAction = () -> {
                     dismissGallerySendPopup(chatAttachAlert, itemOptions);
@@ -1073,7 +1073,7 @@ public final class VortexGramMediaTools {
                 mIoGalAddItem.invoke(itemOptions, fileIcon, fileLabel, fileAction, Boolean.FALSE);
             }
 
-            int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f080685);
+            int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f08068c);
             String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
             Runnable spoilerAction = () -> {
                 dismissGallerySendPopup(chatAttachAlert, itemOptions);
@@ -1139,7 +1139,7 @@ public final class VortexGramMediaTools {
         try {
             boolean isVideo = fPvIsVideo != null && fPvIsVideo.getBoolean(photoViewer);
             if (isVideo) {
-                int iconRes = resolveDrawableId(ctx, "input_video", 0x7f080321);
+                int iconRes = resolveDrawableId(ctx, "input_video", 0x7f080324);
                 String label = VortexGramLocales.t(ctx, "send_video_as_round_action");
                 Runnable action = () -> {
                     forceNextMediaSpoiler = false;
@@ -1155,7 +1155,7 @@ public final class VortexGramMediaTools {
                 mIoPvAddItem.invoke(itemOptions, iconRes, label, action, Boolean.TRUE);
             }
 
-            int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f080685);
+            int spoilerIcon = resolveDrawableId(ctx, "msg_spoiler", 0x7f08068c);
             String spoilerLabel = VortexGramLocales.t(ctx, "send_with_spoiler_action");
             Runnable spoilerAction = () -> {
                 forceNextVideoAsRound = false;
@@ -1415,7 +1415,7 @@ public final class VortexGramMediaTools {
         if (ctx == null || !VortexGramPrefs.isClearChatCache(ctx)) return;
         try {
             ((android.view.View) subItem).setVisibility(android.view.View.VISIBLE);
-            int iconRes = resolveDrawableId(ctx, "msg_clearcache", 0x7f08056c);
+            int iconRes = resolveDrawableId(ctx, "msg_clearcache", 0x7f080573);
             String label = VortexGramLocales.t(ctx, "clear_chat_cache_menu");
             try {
                 Method mSetIcon = subItem.getClass().getMethod("setIcon", int.class);
@@ -2529,7 +2529,6 @@ public final class VortexGramMediaTools {
                     Class<?> tlMsgCls = Class.forName("org.telegram.tgnet.TLRPC$Message", false, loader);
                     Class<?> tlDocCls = Class.forName("org.telegram.tgnet.TLRPC$Document", false, loader);
                     Class<?> tlMediaCls = Class.forName("org.telegram.tgnet.TLRPC$MessageMedia", false, loader);
-                    Class<?> tlWebPageCls = Class.forName("org.telegram.tgnet.TLRPC$WebPage", false, loader);
 
                     if (!gifIsVideoObjName.isEmpty()) {
                         Method m = msgCls.getDeclaredMethod(gifIsVideoObjName);
@@ -2563,7 +2562,7 @@ public final class VortexGramMediaTools {
                     }
                     sMediaDocField = tlMediaCls.getField("document");
                     sMediaWebpageField = tlMediaCls.getField("webpage");
-                    sWebpageDocField = tlWebPageCls.getField("document");
+                    sWebpageDocField = sMediaWebpageField.getType().getField("document");
                 }
             } catch (Throwable t) {
                 logPlayGifError("init", t);

@@ -462,7 +462,7 @@ public final class VortexGramMessageMenu {
                     options.add(OPTION_COPY_PART);
                     icons.add(sCustomIconHooked
                         ? ICON_CUSTOM_COPY_PART
-                        : resolveDrawableId(ctx, "msg_copy", 0x7f080574));
+                        : resolveDrawableId(ctx, "msg_copy", 0x7f08057b));
                     injectedCount++;
                     diag.append("copyPart ");
                 } else {
@@ -476,7 +476,7 @@ public final class VortexGramMessageMenu {
                     options.add(OPTION_COPY_PHOTO);
                     icons.add(sCustomIconHooked
                         ? ICON_CUSTOM_COPY_PHOTO
-                        : resolveDrawableId(ctx, "msg_copy", 0x7f080574));
+                        : resolveDrawableId(ctx, "msg_copy", 0x7f08057b));
                     injectedCount++;
                     diag.append("copyPhoto(").append(albumPhotos.size()).append(") ");
                 } else {
@@ -490,7 +490,7 @@ public final class VortexGramMessageMenu {
                     options.add(OPTION_REPEAT);
                     icons.add(sCustomIconHooked
                         ? ICON_CUSTOM_REPEAT
-                        : resolveDrawableId(ctx, "msg_forward", 0x7f080597));
+                        : resolveDrawableId(ctx, "msg_forward", 0x7f08059e));
                     injectedCount++;
                     diag.append("repeat ");
                 } else {
@@ -504,7 +504,7 @@ public final class VortexGramMessageMenu {
                     options.add(OPTION_REPLY_PM);
                     icons.add(sCustomIconHooked
                         ? ICON_CUSTOM_REPLY_PM
-                        : resolveDrawableId(ctx, "msg_reply", 0x7f0805f0));
+                        : resolveDrawableId(ctx, "msg_reply", 0x7f0805f7));
                     injectedCount++;
                     diag.append("replyPm(").append(replyPmUserId).append(") ");
                 }
@@ -516,7 +516,7 @@ public final class VortexGramMessageMenu {
                 options.add(OPTION_BOOKMARK);
                 icons.add(sCustomIconHooked
                     ? (bookmarked ? ICON_CUSTOM_BOOKMARK_REMOVE : ICON_CUSTOM_BOOKMARK_ADD)
-                    : resolveDrawableId(ctx, "msg_saved", 0x7f0805fa));
+                    : resolveDrawableId(ctx, "msg_saved", 0x7f080601));
                 injectedCount++;
                 diag.append(bookmarked ? "bmRemove " : "bmAdd ");
             }
@@ -526,7 +526,7 @@ public final class VortexGramMessageMenu {
                 options.add(OPTION_HIDE_FOR_ME);
                 icons.add(sCustomIconHooked
                     ? ICON_CUSTOM_HIDE_FOR_ME
-                    : resolveDrawableId(ctx, "msg_delete", 0x7f08057b));
+                    : resolveDrawableId(ctx, "msg_delete", 0x7f080582));
                 injectedCount++;
                 diag.append("hideForMe ");
             }
@@ -534,7 +534,7 @@ public final class VortexGramMessageMenu {
             if (wantDetails) {
                 items.add(VortexGramLocales.t(ctx, "msg_menu_details"));
                 options.add(OPTION_DETAILS);
-                icons.add(resolveDrawableId(ctx, "msg_info", 0x7f0805c6));
+                icons.add(resolveDrawableId(ctx, "msg_info", 0x7f0805cd));
                 injectedCount++;
                 diag.append("details ");
             }
@@ -2245,10 +2245,10 @@ public final class VortexGramMessageMenu {
                 for (Method m : c.getDeclaredMethods()) {
                     if (m.getParameterTypes().length != 0) continue;
                     String retName = m.getReturnType().getName();
-                    if (sGetCurrentChatMethod == null && retName.endsWith("TLRPC$Chat")) {
+                    if (sGetCurrentChatMethod == null && VortexGramHooks.isTlChatClass(m.getReturnType())) {
                         m.setAccessible(true);
                         sGetCurrentChatMethod = m;
-                    } else if (sGetCurrentUserMethod == null && retName.endsWith("TLRPC$User")) {
+                    } else if (sGetCurrentUserMethod == null && VortexGramHooks.isTlUserClass(m.getReturnType())) {
                         m.setAccessible(true);
                         sGetCurrentUserMethod = m;
                     }
@@ -2847,7 +2847,7 @@ public final class VortexGramMessageMenu {
             addSub.setAccessible(true);
             long dialogId = resolveDialogId(chatActivity, null);
             if (VortexGramPrefs.isMsgMenuBookmarksEnabled(ctx)) {
-                int iconRes = resolveDrawableId(ctx, "msg_saved", 0x7f08066c);
+                int iconRes = resolveDrawableId(ctx, "msg_saved", 0x7f080673);
                 String label = VortexGramLocales.t(ctx, "msg_menu_bookmarks_menu");
                 addSub.invoke(headerItem, OPTION_HEADER_BOOKMARKS, iconRes, label);
                 VortexGramLogManager.d(ctx, "MessageMenu.bookmark: injected header menu item dialog=" + dialogId);
@@ -2855,8 +2855,8 @@ public final class VortexGramMessageMenu {
             if (dialogId != 0 && (VortexGramPrefs.isPinnedMenuEnabled(ctx) || VortexGramPrefs.isHidePinnedMessages(ctx))) {
                 boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId);
                 int pinIcon = hidden
-                    ? resolveDrawableId(ctx, "msg_pin", 0x7f080632)
-                    : resolveDrawableId(ctx, "msg_unpin", 0x7f0806aa);
+                    ? resolveDrawableId(ctx, "msg_pin", 0x7f080639)
+                    : resolveDrawableId(ctx, "msg_unpin", 0x7f0806b1);
                 String pinLabel = VortexGramLocales.t(
                     ctx, hidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
                 Object subItem = addSub.invoke(headerItem, OPTION_HEADER_TOGGLE_PINNED, pinIcon, pinLabel);
@@ -2870,7 +2870,7 @@ public final class VortexGramMessageMenu {
                 }
             }
             if (dialogId != 0 && VortexGramMediaTools.isMediaEnhancerPatched() && VortexGramPrefs.isClearChatCache(ctx)) {
-                int cacheIcon = resolveDrawableId(ctx, "msg_clearcache", 0x7f08056c);
+                int cacheIcon = resolveDrawableId(ctx, "msg_clearcache", 0x7f080573);
                 String cacheLabel = VortexGramLocales.t(ctx, "clear_chat_cache_menu");
                 addSub.invoke(headerItem, OPTION_HEADER_CLEAR_CACHE, cacheIcon, cacheLabel);
             }
@@ -2906,8 +2906,8 @@ public final class VortexGramMessageMenu {
                 long dialogId = resolveDialogId(chatActivity, null);
                 boolean hidden = VortexGramInputTools.shouldHidePinnedForDialog(ctx, dialogId);
                 int pinIcon = hidden
-                    ? resolveDrawableId(ctx, "msg_pin", 0x7f080632)
-                    : resolveDrawableId(ctx, "msg_unpin", 0x7f0806aa);
+                    ? resolveDrawableId(ctx, "msg_pin", 0x7f080639)
+                    : resolveDrawableId(ctx, "msg_unpin", 0x7f0806b1);
                 String pinLabel = VortexGramLocales.t(
                     ctx, hidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
                 applySubItemTextAndIcon(subItem, pinLabel, pinIcon);
@@ -3013,8 +3013,8 @@ public final class VortexGramMessageMenu {
                 }
                 VortexGramInputTools.refreshPinnedMessageView(chatActivity);
                 int nextIcon = nextHidden
-                    ? resolveDrawableId(ctx, "msg_pin", 0x7f080632)
-                    : resolveDrawableId(ctx, "msg_unpin", 0x7f0806aa);
+                    ? resolveDrawableId(ctx, "msg_pin", 0x7f080639)
+                    : resolveDrawableId(ctx, "msg_unpin", 0x7f0806b1);
                 String nextLabel = VortexGramLocales.t(
                     ctx, nextHidden ? "chat_menu_show_pinned" : "chat_menu_hide_pinned");
                 Object subItem;
@@ -3600,7 +3600,7 @@ public final class VortexGramMessageMenu {
             // When jumping from VortexGramSettingsActivity:
             // - If hostFragment sits on top of another fragment (stackSize > 1, e.g. pushed SettingsActivity),
             //   replace it (removeLast=true) so Back returns directly to the Chats list.
-            // - If hostFragment is the sole root fragment (stackSize <= 1, i.e. MainTabsActivity in Telegram 13.4.6),
+            // - If hostFragment is the sole root fragment (stackSize <= 1, i.e. MainTabsActivity in Telegram 13.5.0),
             //   NEVER remove it (or Back closes the app); keep it and switch its bottom tab to 0 (Chats).
             boolean fromSettings = callerActivity instanceof VortexGramSettingsActivity;
             int stackSize = resolveFragmentStackSize(hostFragment);
@@ -3644,7 +3644,7 @@ public final class VortexGramMessageMenu {
         int chatsPos = 0;
         boolean switched = false;
         try {
-            // In Telegram 13.4.6 MainTabsActivity, logical tab 0 (Chats) maps to position 1 when the News tab
+            // In Telegram 13.5.0 MainTabsActivity, logical tab 0 (Chats) maps to position 1 when the News tab
             // is enabled at position 0, or position 0 otherwise. Resolve via its unique (int) -> int mapper.
             Method tabPosMapper = null;
             int mapperCount = 0;
@@ -3810,7 +3810,7 @@ public final class VortexGramMessageMenu {
                 long cid = getLongField(inst, "clientUserId", 0L);
                 if (cid > 0L) return cid;
                 for (Field f : inst.getClass().getDeclaredFields()) {
-                    if (f.getType().getName().endsWith("TLRPC$User")) {
+                    if (VortexGramHooks.isTlUserClass(f.getType())) {
                         f.setAccessible(true);
                         Object u = f.get(inst);
                         if (u != null) {

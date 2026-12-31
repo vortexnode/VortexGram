@@ -14,26 +14,26 @@ import android.graphics.drawable.Drawable;
  */
 public final class VortexGramIcons {
 
-    // Verified 0-reference XML drawable slots in Telegram 13.4.6 overwritten with binary <adaptive-icon> XML
-    public static final int RES_ICON_RED    = 0x7f0804fd; // drawable/mr_button_connected_dark
-    public static final int RES_ICON_GREEN  = 0x7f0804fe; // drawable/mr_button_connected_light
-    public static final int RES_ICON_YELLOW = 0x7f0804ff; // drawable/mr_button_connecting_dark
-    public static final int RES_ICON_GRAY   = 0x7f080500; // drawable/mr_button_connecting_light
-    public static final int RES_ICON_PURPLE = 0x7f080501; // drawable/mr_button_dark
-    public static final int RES_ICON_PINK   = 0x7f080502; // drawable/mr_button_dark_static
-    public static final int RES_ICON_ORANGE = 0x7f080503; // drawable/mr_button_light
-    public static final int RES_ICON_BLACK  = 0x7f080504; // drawable/mr_button_light_static
-    public static final int RES_ICON_WHITE  = 0x7f080506; // drawable/mr_cast_group_seekbar_track
+    // Verified 0-reference XML drawable slots in Telegram 13.5.0 overwritten with binary <adaptive-icon> XML
+    public static final int RES_ICON_RED    = 0x7f080504; // drawable/mr_button_connected_dark
+    public static final int RES_ICON_GREEN  = 0x7f080505; // drawable/mr_button_connected_light
+    public static final int RES_ICON_YELLOW = 0x7f080506; // drawable/mr_button_connecting_dark
+    public static final int RES_ICON_GRAY   = 0x7f080507; // drawable/mr_button_connecting_light
+    public static final int RES_ICON_PURPLE = 0x7f080508; // drawable/mr_button_dark
+    public static final int RES_ICON_PINK   = 0x7f080509; // drawable/mr_button_dark_static
+    public static final int RES_ICON_ORANGE = 0x7f08050a; // drawable/mr_button_light
+    public static final int RES_ICON_BLACK  = 0x7f08050b; // drawable/mr_button_light_static
+    public static final int RES_ICON_WHITE  = 0x7f08050d; // drawable/mr_cast_group_seekbar_track
 
-    // Verified 0-reference PNG drawable slots in Telegram 13.4.6 overwritten with exact 72x72 Graph Messenger icons
-    public static final int RES_NOTIF_0 = 0x7f080242; // ic_group_expand_00 -> notification.webp (Graph ring)
-    public static final int RES_NOTIF_1 = 0x7f080243; // ic_group_expand_01 -> notification1.webp (White circle + dark plane)
-    public static final int RES_NOTIF_2 = 0x7f080244; // ic_group_expand_02 -> notification2.webp (White circle + 3D plane 1)
-    public static final int RES_NOTIF_3 = 0x7f080245; // ic_group_expand_03 -> notification3.webp (White circle + 3D plane 2)
-    public static final int RES_NOTIF_4 = 0x7f080246; // ic_group_expand_04 -> notification4.webp (Ring 2)
-    public static final int RES_NOTIF_5 = 0x7f080247; // ic_group_expand_05 -> notification5.webp (Ring 3)
-    public static final int RES_NOTIF_6 = 0x7f080248; // ic_group_expand_06 -> notification6.webp (Squircle)
-    public static final int RES_NOTIF_7 = 0x7f080249; // ic_group_expand_07 -> notification7.webp (Stock white plane)
+    // Verified 0-reference PNG drawable slots in Telegram 13.5.0 overwritten with exact 72x72 Graph Messenger icons
+    public static final int RES_NOTIF_0 = 0x7f080245; // ic_group_expand_00 -> notification.webp (Graph ring)
+    public static final int RES_NOTIF_1 = 0x7f080246; // ic_group_expand_01 -> notification1.webp (White circle + dark plane)
+    public static final int RES_NOTIF_2 = 0x7f080247; // ic_group_expand_02 -> notification2.webp (White circle + 3D plane 1)
+    public static final int RES_NOTIF_3 = 0x7f080248; // ic_group_expand_03 -> notification3.webp (White circle + 3D plane 2)
+    public static final int RES_NOTIF_4 = 0x7f080249; // ic_group_expand_04 -> notification4.webp (Ring 2)
+    public static final int RES_NOTIF_5 = 0x7f08024a; // ic_group_expand_05 -> notification5.webp (Ring 3)
+    public static final int RES_NOTIF_6 = 0x7f08024b; // ic_group_expand_06 -> notification6.webp (Squircle)
+    public static final int RES_NOTIF_7 = 0x7f08024c; // ic_group_expand_07 -> notification7.webp (Stock white plane)
 
     public static final class AppIconSpec {
         public final String key;
@@ -268,7 +268,7 @@ public final class VortexGramIcons {
     private static int getStockNotifResId(Context ctx) {
         int cached = cachedStockNotifResId;
         if (cached >= 0) return cached;
-        int resolved = 0x7f0806e1; // Telegram 13.4.6 drawable/notification
+        int resolved = 0x7f0806e8; // Telegram 13.5.0 drawable/notification
         if (ctx != null) {
             try {
                 int id = ctx.getResources().getIdentifier("notification", "drawable", ctx.getPackageName());

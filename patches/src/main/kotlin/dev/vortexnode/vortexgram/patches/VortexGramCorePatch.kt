@@ -22,7 +22,7 @@ import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 import org.w3c.dom.Element
 
 internal const val TARGET_PACKAGE = "org.telegram.messenger.web"
-internal const val TARGET_VERSION = "13.4.6"
+internal const val TARGET_VERSION = "13.5.0"
 private const val HOOKS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramHooks;"
 private const val LONG_POSTS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramLongPosts;"
 private const val INPUT_TOOLS_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramInputTools;"
@@ -47,7 +47,7 @@ private const val TG_NATIVE_FG_RES_NAME = "@mipmap/icon_foreground_sa"
 private const val VG_DARK_FG_RES_NAME = "@drawable/ic_group_collapse_09"
 private const val VG_DARK_FG_APK_PATH = "res/Ob_.png"
 
-// 9 verified 0-ref MediaRouter XML slots + 9 0-ref PNG slots in Telegram 13.4.6 (zero resources.arsc edits)
+// 9 verified 0-ref MediaRouter XML slots + 9 0-ref PNG slots in Telegram 13.5.0 (zero resources.arsc edits)
 private val VG_ADAPTIVE_ICON_SLOTS = listOf(
     VgAdaptiveIconSlot("org.telegram.messenger.VgIconRed",    "@drawable/mr_button_connected_dark",    "res/VRr.xml", "bg_red.png",    "@drawable/ic_group_collapse_00", "res/eV7.png", TG_NATIVE_FG_RES_NAME),
     VgAdaptiveIconSlot("org.telegram.messenger.VgIconGreen",  "@drawable/mr_button_connected_light",   "res/9jP.xml", "bg_green.png",  "@drawable/ic_group_collapse_01", "res/wB6.png", TG_NATIVE_FG_RES_NAME),
@@ -60,7 +60,7 @@ private val VG_ADAPTIVE_ICON_SLOTS = listOf(
     VgAdaptiveIconSlot("org.telegram.messenger.VgIconWhite",  "@drawable/mr_cast_group_seekbar_track", "res/p7X.xml", "bg_white.png",  "@drawable/ic_group_collapse_08", "res/u-a.png", VG_DARK_FG_RES_NAME),
 )
 
-// 8 verified 0-ref PNG slots (ic_group_expand_00..07, 0x7f080242..0x7f080249) for exact 72x72 Graph Messenger notification icons
+// 8 verified 0-ref PNG slots (ic_group_expand_00..07, 0x7f080245..0x7f08024c) for exact 72x72 Graph Messenger notification icons
 private val VG_NOTIF_ICON_SLOTS = listOf(
     VgNotifIconSlot("notif_0.png", "res/Az6.png"),
     VgNotifIconSlot("notif_1.png", "res/7q3.png"),
@@ -226,6 +226,25 @@ val vortexGramCorePatch = bytecodePatch(
     dependsOn(vortexGramResourcePatch)
 
     execute {
+        val tlUserType = findTlUserType()
+        val tlUserFullType = findTlUserFullType()
+        val tlChatType = findTlChatType()
+        val tlDialogType = findTlDialogType()
+        val tlWebPageType = findTlWebPageType()
+        val tlGameType = findTlGameType()
+        val tlMessageFwdHeaderType = findTlMessageFwdHeaderType()
+        val tlCodeSettingsType = findTlCodeSettingsType()
+        val tlGetAppUpdateType = findTlGetAppUpdateType()
+        val tlSaveAppLogType = findTlSaveAppLogType()
+        val tlGetSponsoredMessagesType = findTlGetSponsoredMessagesType()
+        val tlForwardMessagesType = findTlForwardMessagesType()
+        val tlUpdateDialogFilterType = findTlUpdateDialogFilterType()
+        val tlDialogFilterType = findTlDialogFilterType()
+        val tlDialogFilterChatlistType = findTlDialogFilterChatlistType()
+        val tlGetChannelRecommendationsType = findTlGetChannelRecommendationsType()
+        val tlGetPopularAppBotsType = findTlGetPopularAppBotsType()
+        val tlContactsGetSponsoredPeersType = findTlContactsGetSponsoredPeersType()
+
         // 1. ApplicationLoader.onCreate()V
         val appLoaderDef = findApplicationLoaderDef()
         val baseFragmentType = findBaseFragmentType()
@@ -580,7 +599,7 @@ val vortexGramCorePatch = bytecodePatch(
                     method.parameters[0].type == "Z" &&
                     method.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
-                        ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_help_getAppUpdate;"
+                        ref is TypeReference && ref.type == tlGetAppUpdateType
                     } == true
             }
             updateMethod?.addInstructions(
@@ -623,7 +642,7 @@ val vortexGramCorePatch = bytecodePatch(
                 method.returnType == "V" &&
                     method.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
-                        ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_help_saveAppLog;"
+                        ref is TypeReference && ref.type == tlSaveAppLogType
                     } == true
             }
             val insns = regMethod?.implementation?.instructions?.toList()
@@ -672,7 +691,7 @@ val vortexGramCorePatch = bytecodePatch(
                 m.returnType.startsWith("L") &&
                 m.implementation?.instructions?.any { insn ->
                     val ref = (insn as? ReferenceInstruction)?.reference
-                    ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_getSponsoredMessages;"
+                    ref is TypeReference && ref.type == tlGetSponsoredMessagesType
                 } == true
         } ?: error("MessagesController.getSponsoredMessages(J) not found in $msgCtrlType")
         sponsoredMethod.addInstructions(
@@ -798,7 +817,7 @@ val vortexGramCorePatch = bytecodePatch(
                 m.implementation?.instructions?.any { insn ->
                     insn.opcode == Opcode.IPUT_BOOLEAN &&
                         ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
-                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_codeSettings;" &&
+                            ref.definingClass == tlCodeSettingsType &&
                                 ref.name == "allow_app_hash"
                         } == true
                 } == true
@@ -812,7 +831,7 @@ val vortexGramCorePatch = bytecodePatch(
                 val appHashIdx = insns.indexOfFirst { insn ->
                     insn.opcode == Opcode.IPUT_BOOLEAN &&
                         ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
-                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_codeSettings;" &&
+                            ref.definingClass == tlCodeSettingsType &&
                                 ref.name == "allow_app_hash"
                         } == true
                 }
@@ -822,7 +841,7 @@ val vortexGramCorePatch = bytecodePatch(
                 val insertIdx = if (appHashIdx > 0 &&
                     insns[appHashIdx - 1].opcode == Opcode.IPUT_BOOLEAN &&
                     ((insns[appHashIdx - 1] as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
-                        ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}TL_codeSettings;" &&
+                        ref.definingClass == tlCodeSettingsType &&
                             ref.name == "allow_firebase"
                     } == true &&
                     (insns[appHashIdx - 1] as TwoRegisterInstruction).registerA == appHashReg
@@ -979,7 +998,7 @@ val vortexGramCorePatch = bytecodePatch(
                     if (i0.opcode == Opcode.IGET_OBJECT && i1.opcode == Opcode.INVOKE_STATIC) {
                         val fRef = (i0 as ReferenceInstruction).reference as? FieldReference ?: continue
                         val mRef = (i1 as ReferenceInstruction).reference as? MethodReference ?: continue
-                        if (fRef.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                        if (fRef.definingClass == tlUserType &&
                             fRef.name == "phone" &&
                             fRef.type == "Ljava/lang/String;" &&
                             mRef.definingClass == "Landroid/text/TextUtils;" &&
@@ -1524,7 +1543,7 @@ val vortexGramCorePatch = bytecodePatch(
                     method.parameters[2].type == "I" &&
                     method.parameters[3].type == "Z" &&
                     method.parameters[4].type == "[I" &&
-                    method.returnType == "Lorg/telegram/tgnet/TLRPC${'$'}Dialog;"
+                    method.returnType == tlDialogType
             }
             if (m != null) {
                 nextChannelType = cls.type
@@ -1537,7 +1556,7 @@ val vortexGramCorePatch = bytecodePatch(
                     it.parameters.size == 5 &&
                     it.parameters[0].type == "J" &&
                     it.parameters[4].type == "[I" &&
-                    it.returnType == "Lorg/telegram/tgnet/TLRPC${'$'}Dialog;"
+                    it.returnType == tlDialogType
             }?.addInstructions(
                 0,
                 """
@@ -1564,7 +1583,7 @@ val vortexGramCorePatch = bytecodePatch(
                     val hasMegagroup = insns.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
                         ref is FieldReference &&
-                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" &&
+                            ref.definingClass == tlChatType &&
                             ref.name == "megagroup" &&
                             ref.type == "Z"
                     }
@@ -1592,7 +1611,7 @@ val vortexGramCorePatch = bytecodePatch(
                     val megagroupIdx = insns.indexOfFirst { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
                         ref is FieldReference &&
-                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" &&
+                            ref.definingClass == tlChatType &&
                             ref.name == "megagroup" &&
                             ref.type == "Z"
                     }
@@ -1604,7 +1623,7 @@ val vortexGramCorePatch = bytecodePatch(
                             if (insns[i].opcode == Opcode.MOVE_RESULT) {
                                 val prevRef = (insns[i - 1] as? ReferenceInstruction)?.reference
                                 if (prevRef is MethodReference &&
-                                    prevRef.parameterTypes == listOf("Lorg/telegram/tgnet/TLRPC${'$'}Chat;") &&
+                                    prevRef.parameterTypes == listOf(tlChatType) &&
                                     prevRef.returnType == "Z"
                                 ) {
                                     reg = (insns[i] as OneRegisterInstruction).registerA
@@ -1619,7 +1638,7 @@ val vortexGramCorePatch = bytecodePatch(
                         for (i in (megagroupIdx + 1) until minOf(insns.size - 3, megagroupIdx + 14)) {
                             if (insns[i].opcode == Opcode.IGET_BOOLEAN && insns[i + 1].opcode == Opcode.IF_EQZ) {
                                 val nextRef = (insns[i + 2] as? ReferenceInstruction)?.reference
-                                if (nextRef is FieldReference && nextRef.type == "Lorg/telegram/tgnet/TLRPC${'$'}User;") {
+                                if (nextRef is FieldReference && nextRef.type == tlUserType) {
                                     val r = (insns[i] as TwoRegisterInstruction).registerA
                                     if (r in 0..15) {
                                         topicReg = r
@@ -1690,7 +1709,7 @@ val vortexGramCorePatch = bytecodePatch(
         // 17. Privacy: Forward without author (TLRPC$TL_messages_forwardMessages.serializeToStream -> drop_author = true)
         var fwdReqType: String? = null
         classDefForEach { cls ->
-            if (cls.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_forwardMessages;") {
+            if (cls.type == tlForwardMessagesType) {
                 fwdReqType = cls.type
             }
         }
@@ -1707,7 +1726,7 @@ val vortexGramCorePatch = bytecodePatch(
                 move-result v0
                 if-eqz v0, :vg_keep_fwd_author
                 const/4 v0, 0x1
-                iput-boolean v0, p0, Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_forwardMessages;->drop_author:Z
+                iput-boolean v0, p0, $tlForwardMessagesType->drop_author:Z
                 :vg_keep_fwd_author
                 nop
                 """.trimIndent(),
@@ -1716,7 +1735,7 @@ val vortexGramCorePatch = bytecodePatch(
 
         // 45. Chats: Persist Custom Emoji in Folder Titles across server sync / cold starts
         run {
-            val updateFilterDef = classDefByOrNull("Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_updateDialogFilter;")
+            val updateFilterDef = classDefByOrNull(tlUpdateDialogFilterType)
             if (updateFilterDef != null) {
                 mutableClassDefBy(updateFilterDef).methods.firstOrNull {
                     it.name == "serializeToStream" &&
@@ -1729,7 +1748,7 @@ val vortexGramCorePatch = bytecodePatch(
                 )
             }
 
-            val chatlistFilterDef = classDefByOrNull("Lorg/telegram/tgnet/TLRPC${'$'}TL_dialogFilterChatlist;")
+            val chatlistFilterDef = classDefByOrNull(tlDialogFilterChatlistType)
             if (chatlistFilterDef != null) {
                 mutableClassDefBy(chatlistFilterDef).methods.firstOrNull {
                     it.name == "serializeToStream" &&
@@ -1743,8 +1762,8 @@ val vortexGramCorePatch = bytecodePatch(
             }
 
             val filterTypes = listOf(
-                "Lorg/telegram/tgnet/TLRPC${'$'}TL_dialogFilter;",
-                "Lorg/telegram/tgnet/TLRPC${'$'}TL_dialogFilterChatlist;",
+                tlDialogFilterType,
+                tlDialogFilterChatlistType,
             )
             for (ft in filterTypes) {
                 val fDef = classDefByOrNull(ft) ?: continue
@@ -1960,7 +1979,7 @@ val vortexGramCorePatch = bytecodePatch(
         classDefForEach { cls ->
             if (chatActivityPinnedType != null) return@classDefForEach
             val hasEncField = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC${'$'}EncryptedChat;" }
-            val hasChatField = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" }
+            val hasChatField = cls.fields.any { it.type == tlChatType }
             if (!hasEncField || !hasChatField) return@classDefForEach
             val m = cls.methods.firstOrNull { method ->
                 if (method.parameters.size != 2 ||
@@ -1976,7 +1995,7 @@ val vortexGramCorePatch = bytecodePatch(
                     val ref = (insn as? ReferenceInstruction)?.reference
                     if (ref is FieldReference && ref.definingClass == cls.type) {
                         if (ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}EncryptedChat;") foundEnc = true
-                        if (ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" && foundChatFld == null) {
+                        if (ref.type == tlChatType && foundChatFld == null) {
                             foundChatFld = ref.name
                         }
                     }
@@ -2139,17 +2158,17 @@ val vortexGramCorePatch = bytecodePatch(
             if (voipHelperType != null) return@classDefForEach
             val m = cls.methods.firstOrNull { method ->
                 method.parameters.size == 6 &&
-                    method.parameters[0].type == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                    method.parameters[0].type == tlUserType &&
                     method.parameters[1].type == "Z" &&
                     method.parameters[2].type == "Z" &&
                     method.parameters[3].type == "Landroid/app/Activity;" &&
-                    method.parameters[4].type == "Lorg/telegram/tgnet/TLRPC${'$'}UserFull;" &&
+                    method.parameters[4].type == tlUserFullType &&
                     method.parameters[5].type.startsWith("L") &&
                     method.returnType == "V" &&
                     method.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
                         ref is FieldReference &&
-                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}UserFull;" &&
+                            ref.definingClass == tlUserFullType &&
                             ref.name == "phone_calls_private"
                     } == true
             }
@@ -2164,11 +2183,11 @@ val vortexGramCorePatch = bytecodePatch(
             mutableClassDefBy(voipHelperType!!).methods.firstOrNull {
                 it.name == voipStartCallMethod &&
                     it.parameters.size == 6 &&
-                    it.parameters[0].type == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                    it.parameters[0].type == tlUserType &&
                     it.parameters[1].type == "Z" &&
                     it.parameters[2].type == "Z" &&
                     it.parameters[3].type == "Landroid/app/Activity;" &&
-                    it.parameters[4].type == "Lorg/telegram/tgnet/TLRPC${'$'}UserFull;" &&
+                    it.parameters[4].type == tlUserFullType &&
                     it.parameters[5].type == voipParam5Type &&
                     it.returnType == "V"
             }?.addInstructions(
@@ -2655,14 +2674,15 @@ val vortexGramCorePatch = bytecodePatch(
         if (mcCleanupType != null) {
             val mMc = mutableClassDefBy(mcCleanupType)
 
-            // 1. hide_promo_banners: checkPromoInfo(Z)V referencing TL_help_getPromoData
+            // 1. hide_promo_banners: checkPromoInfo(Z)V referencing TL_help_getPromoData or "nextPromoInfoCheckTime"
             mMc.methods.firstOrNull { m ->
                 m.parameters.size == 1 &&
                     m.parameters[0].type == "Z" &&
                     m.returnType == "V" &&
                     m.implementation?.instructions?.any { insn ->
-                        ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
-                            "Lorg/telegram/tgnet/TLRPC\$TL_help_getPromoData;"
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        (ref as? TypeReference)?.type == "Lorg/telegram/tgnet/TLRPC\$TL_help_getPromoData;" ||
+                            (ref as? StringReference)?.string == "nextPromoInfoCheckTime"
                     } == true
             }?.addInstructions(
                 0,
@@ -2682,7 +2702,7 @@ val vortexGramCorePatch = bytecodePatch(
                     m.returnType.startsWith("L") &&
                     m.implementation?.instructions?.any { insn ->
                         ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
-                            "Lorg/telegram/tgnet/TLRPC\$TL_channels_getChannelRecommendations;"
+                            tlGetChannelRecommendationsType
                     } == true
             }?.addInstructions(
                 0,
@@ -2708,7 +2728,7 @@ val vortexGramCorePatch = bytecodePatch(
                     m.returnType == "V" &&
                     m.implementation?.instructions?.any { insn ->
                         ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
-                            "Lorg/telegram/tgnet/tl/TL_bots\$getPopularAppBots;"
+                            tlGetPopularAppBotsType
                     } == true
             }
             if (m != null) {
@@ -2741,7 +2761,7 @@ val vortexGramCorePatch = bytecodePatch(
                 m.implementation?.instructions?.any { insn ->
                     insn.opcode == Opcode.NEW_INSTANCE &&
                         ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
-                            "Lorg/telegram/tgnet/TLRPC\$TL_contacts_getSponsoredPeers;"
+                            tlContactsGetSponsoredPeersType
                 } == true
             }
             if (m != null) {
@@ -2757,7 +2777,7 @@ val vortexGramCorePatch = bytecodePatch(
                 val newIdx = insns.indexOfFirst { insn ->
                     insn.opcode == Opcode.NEW_INSTANCE &&
                         ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type ==
-                            "Lorg/telegram/tgnet/TLRPC\$TL_contacts_getSponsoredPeers;"
+                            tlContactsGetSponsoredPeersType
                 }
                 if (newIdx >= 0) {
                     val sendIdx = (newIdx + 1 until minOf(insns.size, newIdx + 30)).firstOrNull { i ->
@@ -2909,7 +2929,7 @@ val vortexGramCorePatch = bytecodePatch(
                     val pCls = classDefByOrNull(pType) ?: continue
                     val docF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_document;" }
                     val photoF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_photo;" }
-                    val gameF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_game;" }
+                    val gameF = pCls.fields.firstOrNull { it.type == tlGameType }
                     val mediaF = pCls.fields.firstOrNull { it.type == "Lorg/telegram/tgnet/TLRPC\$MessageMedia;" }
                     if (docF != null && photoF != null && gameF != null) {
                         sendMethodName = m.name
@@ -3073,7 +3093,7 @@ val vortexGramCorePatch = bytecodePatch(
                 m.parameters.isEmpty() && m.returnType == "Z" &&
                     m.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
-                        ref != null && ref.definingClass == "Lorg/telegram/tgnet/TLRPC\$MessageFwdHeader;" && ref.name == "saved_out"
+                        ref != null && ref.definingClass == tlMessageFwdHeaderType && ref.name == "saved_out"
                     } == true
             }?.name ?: ""
 
@@ -3514,7 +3534,7 @@ val vortexGramCorePatch = bytecodePatch(
                         method.parameters[4].type != "Z" ||
                         method.parameters[5].type != "Z" ||
                         method.parameters[6].type != "J" ||
-                        method.parameters[8].type != "Lorg/telegram/tgnet/TLRPC${'$'}WebPage;"
+                        method.parameters[8].type != tlWebPageType
                     ) continue
                     val insns = method.implementation?.instructions ?: continue
                     val hasMailto = insns.any {

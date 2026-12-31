@@ -24,6 +24,10 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
     dependsOn(vortexGramCorePatch)
 
     execute {
+        val tlScreenshotNotifType = findTlSendScreenshotNotificationType()
+        val tlChatType = findTlChatType()
+        val tlUpdateDeleteMsgType = findTlUpdateDeleteMessagesType()
+        val tlUpdateDeleteChanMsgType = findTlUpdateDeleteChannelMessagesType()
         // 1. Mark patch as present inside ApplicationLoader.onCreate()V so Settings shows its toggles
         val appLoaderDef = findApplicationLoaderDef()
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
@@ -45,7 +49,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                     method.returnType == "Z" &&
                     method.implementation?.instructions?.any { insn ->
                         val ref = (insn as? ReferenceInstruction)?.reference
-                        ref is TypeReference && ref.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_sendScreenshotNotification;"
+                        ref is TypeReference && ref.type == tlScreenshotNotifType
                     } == true
             }
             if (m != null) {
@@ -147,7 +151,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                         ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
                             ref.name == "noforwards" &&
                                 ref.type == "Z" &&
-                                (ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" ||
+                                (ref.definingClass == tlChatType ||
                                     ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;")
                         } == true
                 }
@@ -170,7 +174,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                         val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                         if (ref.name == "noforwards" &&
                             ref.type == "Z" &&
-                            (ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" ||
+                            (ref.definingClass == tlChatType ||
                                 ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}Message;")
                         ) {
                             val reg = (insn as TwoRegisterInstruction).registerA
@@ -209,9 +213,9 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                     if (insn.opcode == Opcode.IGET_OBJECT) {
                         val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                         if (ref.name == "messages" && ref.type == "Ljava/util/ArrayList;") {
-                            if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteMessages;") {
+                            if (ref.definingClass == tlUpdateDeleteMsgType) {
                                 hasDelMsg = true
-                            } else if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteChannelMessages;") {
+                            } else if (ref.definingClass == tlUpdateDeleteChanMsgType) {
                                 hasDelChan = true
                             }
                         }
@@ -238,7 +242,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                     val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                     if (ref.name != "messages" || ref.type != "Ljava/util/ArrayList;") continue
 
-                    if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteMessages;") {
+                    if (ref.definingClass == tlUpdateDeleteMsgType) {
                         val msgReg = (insn as TwoRegisterInstruction).registerA
                         if (msgReg in 0..15) {
                             insertions.add(
@@ -248,7 +252,7 @@ val restrictionsAndAntiDeletePatch = bytecodePatch(
                                 """.trimIndent(),
                             )
                         }
-                    } else if (ref.definingClass == "Lorg/telegram/tgnet/tl/TL_update${'$'}TL_updateDeleteChannelMessages;") {
+                    } else if (ref.definingClass == tlUpdateDeleteChanMsgType) {
                         val msgReg = (insn as TwoRegisterInstruction).registerA
                         // Look back up to 15 instructions for NEG_LONG of channel_id (already holds -channel_id)
                         var chanReg = -1

@@ -57,6 +57,41 @@ public final class VortexGramHooks {
     private static volatile boolean firebaseCertLogged = false;
     private static final String CARD_TAG = "vortexgram_native_settings_card";
 
+    // R8-proof structural predicates for repackaged TL classes (Telegram 13.5.0+)
+    private static boolean hasPublicField(Class<?> cls, String name) {
+        if (cls == null || cls.isPrimitive()) return false;
+        try {
+            cls.getField(name);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean isTlUserClass(Class<?> cls) {
+        if (cls == null || cls.isPrimitive()) return false;
+        return cls.getName().endsWith("TLRPC$User")
+            || (hasPublicField(cls, "first_name") && hasPublicField(cls, "phone") && hasPublicField(cls, "premium"));
+    }
+
+    public static boolean isTlChatClass(Class<?> cls) {
+        if (cls == null || cls.isPrimitive()) return false;
+        return cls.getName().endsWith("TLRPC$Chat")
+            || (hasPublicField(cls, "noforwards") && hasPublicField(cls, "megagroup") && hasPublicField(cls, "broadcast"));
+    }
+
+    public static boolean isTlDialogClass(Class<?> cls) {
+        if (cls == null || cls.isPrimitive()) return false;
+        return cls.getName().endsWith("TLRPC$Dialog")
+            || (hasPublicField(cls, "unread_count") && hasPublicField(cls, "folder_id") && hasPublicField(cls, "top_message"));
+    }
+
+    public static boolean isTlWebPageClass(Class<?> cls) {
+        if (cls == null || cls.isPrimitive()) return false;
+        return cls.getName().endsWith("TLRPC$WebPage")
+            || (hasPublicField(cls, "display_url") && hasPublicField(cls, "site_name") && hasPublicField(cls, "embed_url"));
+    }
+
     private static final String[] FEATURES_KEYWORDS = new String[] {
         "telegram features",
         "возможности telegram",
@@ -603,7 +638,7 @@ public final class VortexGramHooks {
 
     /**
      * Injects a standalone VortexGram card at the top of Telegram's Settings tab (above Account),
-     * aligned with Telegram 13.4.6 native rows and using a fixed-brand Telegram-style squircle icon.
+     * aligned with Telegram 13.5.0 native rows and using a fixed-brand Telegram-style squircle icon.
      * Also removes Premium / Stars / Business / Gift promo items when hide_upsells is enabled.
      */
     private static volatile String uItemClassName = null;
@@ -1665,7 +1700,7 @@ public final class VortexGramHooks {
                 long chatId = -dialogId;
                 for (Method m : mc.getClass().getMethods()) {
                     Class<?>[] pts = m.getParameterTypes();
-                    if (pts.length == 1 && pts[0] == Long.class && m.getReturnType().getName().endsWith("TLRPC$Chat")) {
+                    if (pts.length == 1 && pts[0] == Long.class && isTlChatClass(m.getReturnType())) {
                         Object chat = m.invoke(mc, Long.valueOf(chatId));
                         if (chat != null) {
                             Object title = chat.getClass().getField("title").get(chat);
@@ -1679,7 +1714,7 @@ public final class VortexGramHooks {
             } else if (dialogId > 0) {
                 for (Method m : mc.getClass().getMethods()) {
                     Class<?>[] pts = m.getParameterTypes();
-                    if (pts.length == 1 && pts[0] == Long.class && m.getReturnType().getName().endsWith("TLRPC$User")) {
+                    if (pts.length == 1 && pts[0] == Long.class && isTlUserClass(m.getReturnType())) {
                         Object user = m.invoke(mc, Long.valueOf(dialogId));
                         if (user != null) {
                             Object fn = user.getClass().getField("first_name").get(user);
@@ -2347,7 +2382,7 @@ public final class VortexGramHooks {
                             for (Method m : mc.getClass().getMethods()) {
                                 Class<?>[] pts = m.getParameterTypes();
                                 if (pts.length == 1 && pts[0] == Long.class
-                                        && m.getReturnType().getName().endsWith("TLRPC$Chat")) {
+                                        && isTlChatClass(m.getReturnType())) {
                                     pfGetChatMethod = m;
                                     break;
                                 }
@@ -2590,7 +2625,7 @@ public final class VortexGramHooks {
                     for (Method m : mc.getClass().getMethods()) {
                         Class<?>[] pts = m.getParameterTypes();
                         if (pts.length == 1 && pts[0] == Long.class
-                                && m.getReturnType().getName().endsWith("TLRPC$User")) {
+                                && isTlUserClass(m.getReturnType())) {
                             Object user = m.invoke(mc, Long.valueOf(userId));
                             int dc = extractPhotoDcId(user);
                             if (dc > 0) return dc;
@@ -4083,7 +4118,7 @@ public final class VortexGramHooks {
                                 for (Method m : mc.getClass().getDeclaredMethods()) {
                                     Class<?>[] pts = m.getParameterTypes();
                                     if (pts.length == 1 && pts[0] == Long.class
-                                        && m.getReturnType().getName().endsWith("TLRPC$Chat")) {
+                                        && isTlChatClass(m.getReturnType())) {
                                         m.setAccessible(true);
                                         getChatLong = m;
                                         break;
@@ -4129,7 +4164,7 @@ public final class VortexGramHooks {
             }
             // Fallback: scan TLRPC$User field on UserConfig and read its id
             for (Field f : userCfg.getClass().getDeclaredFields()) {
-                if (f.getType().getName().endsWith("TLRPC$User")) {
+                if (isTlUserClass(f.getType())) {
                     f.setAccessible(true);
                     Object u = f.get(userCfg);
                     if (u != null) {

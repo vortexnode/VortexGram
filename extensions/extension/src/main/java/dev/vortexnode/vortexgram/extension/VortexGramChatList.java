@@ -205,6 +205,8 @@ public final class VortexGramChatList {
     private static volatile String fDlgFilterTabsField = "";
     private static volatile String fDlgUpdateTabsPosMethod = "";
     private static volatile String fDlgUpdateListPaddingMethod = "";
+    private static volatile String fTlUpdateDialogFilterClass = "";
+    private static volatile String fTlDialogFilterClass = "";
 
     private static volatile boolean archiveColdLoadRequested = false;
     private static final WeakHashMap<Object, Boolean> fsaButtonAttached = new WeakHashMap<>();
@@ -289,6 +291,8 @@ public final class VortexGramChatList {
                 if (fl.length >= 25) fDlgFilterTabsField = fl[24];
                 if (fl.length >= 26) fDlgUpdateTabsPosMethod = fl[25];
                 if (fl.length >= 27) fDlgUpdateListPaddingMethod = fl[26];
+                if (fl.length >= 28) fTlUpdateDialogFilterClass = fl[27];
+                if (fl.length >= 29) fTlDialogFilterClass = fl[28];
             }
         } catch (Throwable ignored) {}
     }
@@ -894,11 +898,11 @@ public final class VortexGramChatList {
                     divMethod.invoke(itemOptions);
                 } catch (Throwable ignored) {}
             }
-            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f0805c6, "msg_archive", "msg_folder"),
+            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f0805cd, "msg_archive", "msg_folder"),
                 VortexGramLocales.t(ctx, "cl_quick_archive"), () -> openArchiveFragment(mt));
-            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f080715, "msg_saved", "msg_fave"),
+            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f08071c, "msg_saved", "msg_fave"),
                 VortexGramLocales.t(ctx, "cl_quick_saved"), () -> openSavedMessagesFragment(mt));
-            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f080571, "msg_contacts", "msg_addcontact"),
+            addNativeItemOption(itemOptions, resolveTgDrawable(ctx, 0x7f080578, "msg_contacts", "msg_addcontact"),
                 VortexGramLocales.t(ctx, "cl_quick_new_chat"), () -> openContactsFragment(mt));
             VortexGramLogManager.d(ctx, TAG + "injected VortexGram quick actions into native Chats folder menu");
         } catch (Throwable t) {
@@ -913,10 +917,10 @@ public final class VortexGramChatList {
         if (opts == null) return;
         addNativeItemOptionDrawable(opts, createVortexOutlineDrawable(ctx),
             VortexGramLocales.t(ctx, "title_settings"), () -> openVortexGramSettings(act, null),
-            resolveTgDrawable(ctx, 0x7f080676, "msg_settings", "msg_settings_old"));
+            resolveTgDrawable(ctx, 0x7f08067d, "msg_settings", "msg_settings_old"));
         addNativeItemOptionDrawable(opts, createTerminalOutlineDrawable(ctx),
             VortexGramLocales.t(ctx, "sec_logs"), () -> openVortexGramSettings(act, "logs"),
-            resolveTgDrawable(ctx, 0x7f0805c6, "msg_info", "msg_log"));
+            resolveTgDrawable(ctx, 0x7f0805cd, "msg_info", "msg_log"));
         showNativeItemOptions(opts);
         VortexGramLogManager.d(ctx, TAG + "opened native ItemOptions quick menu for Settings");
     }
@@ -1094,21 +1098,21 @@ public final class VortexGramChatList {
             // Contacts & Saved Messages are already natively at the top of Telegram's overflow menu;
             // inject only non-duplicated bottom-bar items with native Telegram icons.
             if (!mtNewsFragClass.isEmpty()) {
-                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f0805c6, "msg_channel", "msg_news", "msg_media"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f0805cd, "msg_channel", "msg_news", "msg_media"),
                     VortexGramLocales.t(ctx, "cl_tab_news"),
                     (Runnable) () -> openFragmentByClassName(navHost, mtNewsFragClass, false), false);
             }
-            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f0805c6, "msg_archive", "msg_folder"),
+            addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f0805cd, "msg_archive", "msg_folder"),
                 VortexGramLocales.t(ctx, "cl_quick_archive"),
                 (Runnable) () -> openArchiveFragment(navHost), false);
             if (!mtSettingsFragClass.isEmpty()) {
-                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f080676, "msg_settings", "msg_settings_old"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f08067d, "msg_settings", "msg_settings_old"),
                     VortexGramLocales.t(ctx, "cl_tab_settings"),
                     (Runnable) () -> openFragmentByClassName(navHost, mtSettingsFragClass, true), false);
             }
             if (mt != null && !mtAccountSwitcherMethod.isEmpty()) {
                 final View anchor = getFieldAs(dialogsActivity, dlgOverflowItemField, View.class);
-                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f080700, "msg_groups", "msg_contacts"),
+                addMethod.invoke(itemOptions, resolveTgDrawable(ctx, 0x7f080707, "msg_groups", "msg_contacts"),
                     VortexGramLocales.t(ctx, "cl_quick_accounts"),
                     (Runnable) () -> openAccountSwitcher(mt, anchor), false);
             }
@@ -1118,7 +1122,7 @@ public final class VortexGramChatList {
                     Activity act = getFragmentActivity(navHost);
                     if (act != null) openVortexGramSettings(act, null);
                 },
-                resolveTgDrawable(ctx, 0x7f080676, "msg_settings", "msg_settings_old"));
+                resolveTgDrawable(ctx, 0x7f08067d, "msg_settings", "msg_settings_old"));
 
             overflowInjectCount.incrementAndGet();
             VortexGramLogManager.d(ctx, TAG + "injected hidden-bottom-bar fallback items into overflow menu");
@@ -2054,15 +2058,14 @@ public final class VortexGramChatList {
             Method getUc = fragment.getClass().getMethod("getUserConfig");
             Object uc = getUc.invoke(fragment);
             if (uc != null) {
-                // R8-proof: TLRPC$User.id is never obfuscated!
-                Class<?> tlUserCls = Class.forName("org.telegram.tgnet.TLRPC$User");
-                Field idField = tlUserCls.getField("id");
+                // R8-proof: detect TLRPC$User structurally even when repackaged by R8
                 for (Field f : uc.getClass().getDeclaredFields()) {
                     if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
-                    if (tlUserCls.isAssignableFrom(f.getType())) {
+                    if (VortexGramHooks.isTlUserClass(f.getType())) {
                         f.setAccessible(true);
                         Object user = f.get(uc);
                         if (user != null) {
+                            Field idField = user.getClass().getField("id");
                             long uid = idField.getLong(user);
                             if (uid > 0) return uid;
                         }
@@ -2401,7 +2404,7 @@ public final class VortexGramChatList {
                 }
                 if (fMsgIsMutedMethod.isEmpty()) return 0;
                 if (cachedIsMutedMethod == null) {
-                    cachedIsMutedMethod = findMethodInHierarchy(mc.getClass(), fMsgIsMutedMethod, long.class, long.class, Class.forName("org.telegram.tgnet.TLRPC$Chat"));
+                    cachedIsMutedMethod = findIsMutedMethod(mc.getClass(), fMsgIsMutedMethod);
                 }
                 if (cachedIsMutedMethod == null) return 0;
                 int c = countUnmutedUnreadInList(mc, cachedIsMutedMethod, archDialogs, null, null, null);
@@ -2412,7 +2415,7 @@ public final class VortexGramChatList {
             if (fMsgIsMutedMethod.isEmpty()) return -1;
 
             if (cachedIsMutedMethod == null) {
-                cachedIsMutedMethod = findMethodInHierarchy(mc.getClass(), fMsgIsMutedMethod, long.class, long.class, Class.forName("org.telegram.tgnet.TLRPC$Chat"));
+                cachedIsMutedMethod = findIsMutedMethod(mc.getClass(), fMsgIsMutedMethod);
             }
             Method isMuted = cachedIsMutedMethod;
             if (isMuted == null) return -1;
@@ -2451,14 +2454,7 @@ public final class VortexGramChatList {
                 Object accInst = (cachedGetAccountInstMethod != null) ? cachedGetAccountInstMethod.invoke(dlg) : null;
                 if (accInst != null) {
                     if (cachedIncludesDialogMethod == null) {
-                        cachedIncludesDialogMethod = findMethodInHierarchy(
-                            filter.getClass(),
-                            fDfIncludesDialogMethod,
-                            accInst.getClass(),
-                            long.class,
-                            Class.forName("org.telegram.tgnet.TLRPC$Dialog"),
-                            boolean.class
-                        );
+                        cachedIncludesDialogMethod = findIncludesDialogMethod(filter.getClass(), fDfIncludesDialogMethod, accInst.getClass());
                     }
                     if (cachedIncludesDialogMethod != null) {
                         int count = 0;
@@ -3136,14 +3132,7 @@ public final class VortexGramChatList {
                     Object accInst = (cachedGetAccountInstMethod != null) ? cachedGetAccountInstMethod.invoke(dlg) : null;
                     if (accInst != null) {
                         if (cachedIncludesDialogMethod == null) {
-                            cachedIncludesDialogMethod = findMethodInHierarchy(
-                                filter.getClass(),
-                                fDfIncludesDialogMethod,
-                                accInst.getClass(),
-                                long.class,
-                                Class.forName("org.telegram.tgnet.TLRPC$Dialog"),
-                                boolean.class
-                            );
+                            cachedIncludesDialogMethod = findIncludesDialogMethod(filter.getClass(), fDfIncludesDialogMethod, accInst.getClass());
                         }
                         if (cachedIncludesDialogMethod != null) {
                             ArrayList<Object> matched = new ArrayList<>();
@@ -3192,7 +3181,7 @@ public final class VortexGramChatList {
                 int mentions = (umnF != null) ? umnF.getInt(d) : 0;
                 if (unread <= 0 && !mark && mentions <= 0) continue;
 
-                if (unread > 0 && markReadM != null) {
+                if ((unread > 0 || (mark && markUnreadM == null)) && markReadM != null) {
                     int topMsg = (topF != null) ? topF.getInt(d) : 0;
                     int lastDate = (dateF != null) ? dateF.getInt(d) : 0;
                     if (topMsg > 0) {
@@ -3379,8 +3368,10 @@ public final class VortexGramChatList {
                 final boolean isLast = (i == missing.size() - 1);
                 mainHandler.postDelayed(() -> {
                     try {
-                        Class<?> reqCls = Class.forName("org.telegram.tgnet.TLRPC$TL_messages_updateDialogFilter");
-                        Class<?> dfCls = Class.forName("org.telegram.tgnet.TLRPC$TL_dialogFilter");
+                        Class<?> reqCls = Class.forName(!fTlUpdateDialogFilterClass.isEmpty()
+                            ? fTlUpdateDialogFilterClass : "org.telegram.tgnet.TLRPC$TL_messages_updateDialogFilter");
+                        Class<?> dfCls = Class.forName(!fTlDialogFilterClass.isEmpty()
+                            ? fTlDialogFilterClass : "org.telegram.tgnet.TLRPC$TL_dialogFilter");
                         Object req = reqCls.getDeclaredConstructor().newInstance();
                         Object tlFilter = dfCls.getDeclaredConstructor().newInstance();
 
@@ -3431,11 +3422,53 @@ public final class VortexGramChatList {
         }
     }
 
+    private static Method findIsMutedMethod(Class<?> mcCls, String name) {
+        for (Class<?> c = mcCls; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(name)) continue;
+                Class<?>[] pts = m.getParameterTypes();
+                if (pts.length == 3 && pts[0] == long.class && pts[1] == long.class && !pts[2].isPrimitive()) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Method findIncludesDialogMethod(Class<?> filterCls, String name, Class<?> accCls) {
+        for (Class<?> c = filterCls; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals(name)) continue;
+                Class<?>[] pts = m.getParameterTypes();
+                if (pts.length == 4 && pts[0].isAssignableFrom(accCls) && pts[1] == long.class && !pts[2].isPrimitive() && pts[3] == boolean.class) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+        }
+        return null;
+    }
+
     private static void triggerLoadRemoteFilters(Object mc) {
         if (mc == null || fMsgLoadRemoteFiltersMethod.isEmpty()) return;
         try {
             Method m = findMethodInHierarchy(mc.getClass(), fMsgLoadRemoteFiltersMethod, boolean.class);
-            if (m != null) m.invoke(mc, true);
+            if (m != null) {
+                m.invoke(mc, true);
+                return;
+            }
+            for (Class<?> c = mc.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Method cand : c.getDeclaredMethods()) {
+                    if (!cand.getName().equals(fMsgLoadRemoteFiltersMethod)) continue;
+                    Class<?>[] pts = cand.getParameterTypes();
+                    if (pts.length == 2 && pts[0] == boolean.class && !pts[1].isPrimitive()) {
+                        cand.setAccessible(true);
+                        cand.invoke(mc, true, null);
+                        return;
+                    }
+                }
+            }
         } catch (Throwable ignored) {}
     }
 
@@ -3519,14 +3552,21 @@ public final class VortexGramChatList {
             () -> {
                 try {
                     if (fMsgUnblockPeerMethod.isEmpty()) return;
-                    final Method unblockM = findMethodInHierarchy(mc.getClass(), fMsgUnblockPeerMethod, long.class);
-                    if (unblockM == null) return;
+                    Method u1 = findMethodInHierarchy(mc.getClass(), fMsgUnblockPeerMethod, long.class);
+                    Method u2 = (u1 == null) ? findMethodInHierarchy(mc.getClass(), fMsgUnblockPeerMethod, Runnable.class, long.class) : null;
+                    if (u1 == null && u2 == null) return;
+                    final Method unblockM1 = u1;
+                    final Method unblockM2 = u2;
                     for (int i = 0; i < ids.length; i++) {
                         final long pid = ids[i];
                         final boolean isLast = (i == ids.length - 1);
                         mainHandler.postDelayed(() -> {
                             try {
-                                unblockM.invoke(mc, pid);
+                                if (unblockM1 != null) {
+                                    unblockM1.invoke(mc, pid);
+                                } else {
+                                    unblockM2.invoke(mc, (Runnable) () -> {}, pid);
+                                }
                                 if (isLast) {
                                     String done = VortexGramLocales.t(ctx, "cl_unblock_all_done")
                                         .replace("%d", String.valueOf(ids.length));

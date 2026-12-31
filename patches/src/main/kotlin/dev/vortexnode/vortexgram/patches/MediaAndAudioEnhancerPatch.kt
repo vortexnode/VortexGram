@@ -1378,10 +1378,12 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var veiOrigPathField = ""
 
         // 48a. Discover VideoEditedInfo class structurally (has both TLRPC$InputFile and TLRPC$InputEncryptedFile fields)
+        val tlInputFileType = findTlInputFileType()
+        val tlInputEncFileType = findTlInputEncryptedFileType()
         classDefForEach { cls ->
             if (veiType.isNotEmpty()) return@classDefForEach
-            val hasInput = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC\$InputFile;" }
-            val hasEnc = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC\$InputEncryptedFile;" }
+            val hasInput = cls.fields.any { it.type == tlInputFileType }
+            val hasEnc = cls.fields.any { it.type == tlInputEncFileType }
             if (hasInput && hasEnc) {
                 veiType = cls.type
             }
@@ -1508,7 +1510,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             if (!hasPv) return@classDefForEach
             for (i in insns.indices) {
                 val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral
-                if (lit != 0x7f08055a) continue
+                if (lit != 0x7f080561) continue
                 for (j in (i + 1) until minOf(insns.size, i + 10)) {
                     val r = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
                     if (insns[j].opcode == Opcode.INVOKE_VIRTUAL &&
@@ -1613,12 +1615,12 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                 }
                 if (foundCaType.isEmpty()) return@classDefForEach
 
-                // Find 0x7f08055a (msg_calendar2) -> ioType.add(I, CharSequence, Runnable, Z)V
+                // Find 0x7f080561 (msg_calendar2) -> ioType.add(I, CharSequence, Runnable, Z)V
                 var foundAddName = ""
                 var lastAddIdx = -1
                 for (i in insns.indices) {
                     val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral
-                    if (lit == 0x7f08055a) {
+                    if (lit == 0x7f080561) {
                         for (j in (i + 1) until minOf(insns.size, i + 10)) {
                             val r = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
                             if (insns[j].opcode == Opcode.INVOKE_VIRTUAL &&
@@ -1745,7 +1747,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                 val insns = m.implementation?.instructions?.toList() ?: continue
                 for (i in insns.indices) {
                     val lit = (insns[i] as? NarrowLiteralInstruction)?.narrowLiteral ?: continue
-                    if (lit == 0x7f080591 && plUncompItemField.isEmpty()) {
+                    if (lit == 0x7f080598 && plUncompItemField.isEmpty()) {
                         for (j in (i + 1) until minOf(insns.size, i + 12)) {
                             val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                             if (insns[j].opcode == Opcode.IPUT_OBJECT && fr.definingClass == plDef.type) {
@@ -1753,7 +1755,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
                                 break
                             }
                         }
-                    } else if (lit == 0x7f080685 && plSpoilerItemField.isEmpty()) {
+                    } else if (lit == 0x7f08068c && plSpoilerItemField.isEmpty()) {
                         for (j in (i + 1) until minOf(insns.size, i + 12)) {
                             val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                             if (insns[j].opcode == Opcode.IPUT_OBJECT && fr.definingClass == plDef.type) {
@@ -2134,7 +2136,7 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             for (m in cls.methods) {
                 val insns = m.implementation?.instructions?.toList() ?: continue
                 for (i in insns.indices) {
-                    if ((insns[i] as? NarrowLiteralInstruction)?.narrowLiteral == 0x7f080569) {
+                    if ((insns[i] as? NarrowLiteralInstruction)?.narrowLiteral == 0x7f080570) {
                         for (j in (i + 1) until minOf(insns.size, i + 10)) {
                             val fr = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
                             if (insns[j].opcode == Opcode.IPUT_OBJECT && fr.definingClass == cls.type) {

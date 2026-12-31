@@ -144,7 +144,7 @@ public class VortexGramAboutActivity extends Activity {
             VortexGramOneUi.dp(this, 18),
             VortexGramOneUi.dp(this, 14)
         );
-        infoCard.addView(makeInfoRow(VortexGramLocales.t(this, "about_base_telegram"), "13.4.6"));
+        infoCard.addView(makeInfoRow(VortexGramLocales.t(this, "about_base_telegram"), "13.5.0"));
         View sep = new View(this);
         sep.setBackgroundColor(dark ? 0xFF2F2F36 : 0xFFE2E2E8);
         LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(

@@ -37,6 +37,8 @@ val localTelegramPremiumPatch = bytecodePatch(
         // 2. Dynamically locate UserConfig ("userconfig") and its isPremium()Z method reading TLRPC$User.premium
         //    This keeps Telegram's native top "Translate" bar active in channels/chats without forcing
         //    background auto-translation across every unopened/unrequested foreign chat.
+        val tlUserType = findTlUserType()
+        val tlTranslateTextType = findTlTranslateTextType()
         var userConfigType: String? = null
         var isPremiumMethodName: String? = null
         classDefForEach { cls ->
@@ -54,7 +56,7 @@ val localTelegramPremiumPatch = bytecodePatch(
                     m.implementation?.instructions?.any { insn ->
                         insn.opcode == Opcode.IGET_BOOLEAN &&
                             ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
-                                ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                                ref.definingClass == tlUserType &&
                                     ref.name == "premium" &&
                                     ref.type == "Z"
                             } == true
@@ -75,7 +77,7 @@ val localTelegramPremiumPatch = bytecodePatch(
                 val igetIdx = insns.indexOfFirst { insn ->
                     insn.opcode == Opcode.IGET_BOOLEAN &&
                         ((insn as? ReferenceInstruction)?.reference as? FieldReference)?.let { ref ->
-                            ref.definingClass == "Lorg/telegram/tgnet/TLRPC${'$'}User;" &&
+                            ref.definingClass == tlUserType &&
                                 ref.name == "premium" &&
                                 ref.type == "Z"
                         } == true
@@ -197,7 +199,7 @@ val localTelegramPremiumPatch = bytecodePatch(
                 val mInsns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
                 val hasAlt = mInsns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "alternative" }
                 val hasSys = mInsns.any { ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "system" }
-                val hasReq = mInsns.any { ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type == "Lorg/telegram/tgnet/TLRPC${'$'}TL_messages_translateText;" }
+                val hasReq = mInsns.any { ((it as? ReferenceInstruction)?.reference as? TypeReference)?.type == tlTranslateTextType }
                 hasAlt && hasSys && hasReq
             } ?: return@classDefForEach
             val mMut = mutableClassDefBy(cls.type).methods.firstOrNull {

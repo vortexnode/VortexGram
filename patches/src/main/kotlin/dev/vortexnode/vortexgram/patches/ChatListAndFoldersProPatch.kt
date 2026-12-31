@@ -729,6 +729,16 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var msgUnblockPeerMethod = ""
         var msgBlockedPeersField = ""
         var msgLoadRemoteFiltersMethod = ""
+        val tlUpdateDialogFiltersOrderType = findTlUpdateDialogFiltersOrderType()
+        val tlUpdateDialogFilterType = findTlUpdateDialogFilterType()
+        val tlDialogFilterTlType = findTlDialogFilterType()
+        val tlDialogType = findTlDialogType()
+        val tlChatType = findTlChatType()
+        val tlReadMentionsType = findTlReadMentionsType()
+        val tlMarkDialogUnreadType = findTlMarkDialogUnreadType()
+        val tlGetDialogsType = findTlGetDialogsType()
+        val tlContactsUnblockType = findTlContactsUnblockType()
+        val tlGetDialogFiltersHolderType = findTlGetDialogFiltersHolderType()
         var privacyIsBlockedField = ""
 
         // 5b.1 Resolve DialogsActivity.updateFilterTabs(ZZ)V, FilterTabsView, addTab, scrollToFilterId(I)V
@@ -854,7 +864,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
             val saveOrderM = mutFsa.methods.firstOrNull { m ->
                 m.implementation?.instructions?.any { insn ->
                     val ref = (insn as? ReferenceInstruction)?.reference
-                    ref != null && ref.toString().contains("TL_messages_updateDialogFiltersOrder")
+                    ref != null && (ref.toString().contains("TL_messages_updateDialogFiltersOrder") || ref.toString().contains(tlUpdateDialogFiltersOrderType))
                 } == true
             }
             if (saveOrderM != null) {
@@ -869,7 +879,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     if (ref is FieldReference && ref.type == "I" &&
                         insns[i].opcode == Opcode.IGET &&
                         (insns.getOrNull(i - 1) as? ReferenceInstruction)?.reference?.toString()
-                            ?.contains("TL_messages_updateDialogFiltersOrder;->order") == true
+                            ?.let { it.contains("TL_messages_updateDialogFiltersOrder;->order") || it.contains("$tlUpdateDialogFiltersOrderType->order") } == true
                     ) {
                         dialogFilterType = ref.definingClass
                         dfIdField = ref.name
@@ -891,7 +901,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 // Double-guard: strip virtual Archive ID 99999 from TL_messages_updateDialogFiltersOrder before sendRequest
                 val reqReg = insns.firstOrNull {
                     it.opcode == Opcode.NEW_INSTANCE &&
-                        (it as? ReferenceInstruction)?.reference?.toString()?.contains("TL_messages_updateDialogFiltersOrder") == true
+                        (it as? ReferenceInstruction)?.reference?.toString()?.let { s -> s.contains("TL_messages_updateDialogFiltersOrder") || s.contains(tlUpdateDialogFiltersOrderType) } == true
                 }?.let { (it as OneRegisterInstruction).registerA }
                 val sendIdx = insns.indexOfFirst {
                     val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
@@ -949,7 +959,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 val incM = dfCls.methods.firstOrNull { m ->
                     m.parameters.size == 4 &&
                         m.parameters[1].type == "J" &&
-                        m.parameters[2].type == "Lorg/telegram/tgnet/TLRPC${'$'}Dialog;" &&
+                        m.parameters[2].type == tlDialogType &&
                         m.parameters[3].type == "Z" &&
                         m.returnType == "Z"
                 }
@@ -996,7 +1006,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     m.parameters.size == 3 &&
                         m.parameters[0].type == "J" &&
                         m.parameters[1].type == "J" &&
-                        m.parameters[2].type == "Lorg/telegram/tgnet/TLRPC${'$'}Chat;" &&
+                        m.parameters[2].type == tlChatType &&
                         m.returnType == "Z" &&
                         m.implementation?.instructions?.any { insn ->
                             ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "notify2_"
@@ -1012,7 +1022,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     m.returnType == "V" &&
                         m.parameters.map { it.type } == listOf("J", "J") &&
                         m.implementation?.instructions?.any { insn ->
-                            (insn as? ReferenceInstruction)?.reference?.toString()?.contains("TL_messages_readMentions") == true
+                            (insn as? ReferenceInstruction)?.reference?.toString()?.let { s -> s.contains("TL_messages_readMentions") || s.contains(tlReadMentionsType) } == true
                         } == true
                 }?.name.orEmpty()
 
@@ -1020,7 +1030,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     m.returnType == "V" &&
                         m.parameters.map { it.type } == listOf("J", "Z") &&
                         m.implementation?.instructions?.any { insn ->
-                            (insn as? ReferenceInstruction)?.reference?.toString()?.contains("TL_messages_markDialogUnread") == true
+                            (insn as? ReferenceInstruction)?.reference?.toString()?.let { s -> s.contains("TL_messages_markDialogUnread") || s.contains(tlMarkDialogUnreadType) } == true
                         } == true
                 }?.name.orEmpty()
 
@@ -1032,23 +1042,29 @@ val chatListAndFoldersProPatch = bytecodePatch(
                         m.parameters[2].type == "I" &&
                         m.parameters[3].type == "Z" &&
                         m.implementation?.instructions?.any { insn ->
-                            (insn as? ReferenceInstruction)?.reference?.toString()?.contains("TL_messages_getDialogs") == true
+                            (insn as? ReferenceInstruction)?.reference?.toString()?.let { s -> s.contains("TL_messages_getDialogs") || s.contains(tlGetDialogsType) } == true
                         } == true
                 }?.name.orEmpty()
 
                 msgUnblockPeerMethod = mutMc.methods.firstOrNull { m ->
+                    val pts = m.parameters.map { it.type }
                     m.returnType == "V" &&
-                        m.parameters.map { it.type } == listOf("J") &&
+                        (pts == listOf("J") || pts == listOf("Ljava/lang/Runnable;", "J")) &&
                         m.implementation?.instructions?.any { insn ->
-                            (insn as? ReferenceInstruction)?.reference?.toString()?.contains("TL_contacts_unblock") == true
+                            (insn as? ReferenceInstruction)?.reference?.toString()?.let { s ->
+                                s.contains("TL_contacts_unblock") || s.contains(tlContactsUnblockType)
+                            } == true
                         } == true
                 }?.name.orEmpty()
 
                 msgLoadRemoteFiltersMethod = mutMc.methods.firstOrNull { m ->
+                    val pts = m.parameters.map { it.type }
                     m.returnType == "V" &&
-                        m.parameters.map { it.type } == listOf("Z") &&
+                        (pts == listOf("Z") || (pts.size == 2 && pts[0] == "Z" && pts[1].startsWith("L"))) &&
                         m.implementation?.instructions?.any { insn ->
-                            (insn as? ReferenceInstruction)?.reference?.toString()?.contains("TL_messages_getDialogFilters") == true
+                            (insn as? ReferenceInstruction)?.reference?.toString()?.let { s ->
+                                s.contains("TL_messages_getDialogFilters") || s.contains(tlGetDialogFiltersHolderType)
+                            } == true
                         } == true
                 }?.name.orEmpty()
 
@@ -1637,7 +1653,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 return-object v0
                 """.trimIndent(),
             )
-            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField|$dfDialogsOnlyField|$dlgFilterTabsField|$dlgUpdateTabsPosMethod|$dlgUpdateListPaddingMethod"
+            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField|$dfDialogsOnlyField|$dlgFilterTabsField|$dlgUpdateTabsPosMethod|$dlgUpdateListPaddingMethod|${tlUpdateDialogFilterType.toJavaClassName()}|${tlDialogFilterTlType.toJavaClassName()}"
             mutHelper.methods.firstOrNull {
                 it.name == "getFoldersMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
             }?.addInstructions(

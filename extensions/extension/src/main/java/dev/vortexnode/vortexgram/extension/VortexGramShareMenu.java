@@ -657,8 +657,7 @@ public final class VortexGramShareMenu {
         if (state == null || !state.removeLinkPreview) return;
         try {
             for (Field f : sendParams.getClass().getDeclaredFields()) {
-                String tName = f.getType().getName();
-                if (tName.endsWith("TLRPC$WebPage")) {
+                if (VortexGramHooks.isTlWebPageClass(f.getType())) {
                     f.setAccessible(true);
                     f.set(sendParams, null);
                 }

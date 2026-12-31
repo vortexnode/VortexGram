@@ -383,7 +383,7 @@ val extendedMessageActionsPatch = bytecodePatch(
                 val cvImpl = cvMut.implementation
                 if (cvImpl != null) {
                     val insns = cvImpl.instructions.toList()
-                    // 1) Find headerItem field & addSubItem(IILjava/lang/String;) via msg_clear (0x7f080569)
+                    // 1) Find headerItem field & addSubItem(IILjava/lang/String;) via msg_clear (0x7f080570)
                     // or fallback to first invoke-virtual (IILjava/lang/String;) on a ChatActivity field
                     for (idx in insns.indices) {
                         val insn = insns[idx]
@@ -447,7 +447,7 @@ val extendedMessageActionsPatch = bytecodePatch(
                     if (headerItemFieldName != null && addSubItemMethodName != null) {
                         for (idx in insns.indices.reversed()) {
                             if (insns[idx].opcode == Opcode.RETURN_OBJECT) {
-                                // Check preceding iget-object for this register (v1 in 13.4.6)
+                                // Check preceding iget-object for this register (v1 in 13.5.0)
                                 var thisReg = -1
                                 if (idx > 0 && insns[idx - 1].opcode == Opcode.IGET_OBJECT) {
                                     val prev = insns[idx - 1] as TwoRegisterInstruction
@@ -1030,10 +1030,11 @@ val extendedMessageActionsPatch = bytecodePatch(
 
         // Extended Share Menu (ShareAlert structural hooks: compact Author/Caption bar, overflow menu, folder tabs)
         val SHARE_MENU_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramShareMenu;"
+        val tlExportedLinkType = findTlExportedMessageLinkType()
         var shareAlertType: String? = null
         classDefForEach { cls ->
             if (shareAlertType != null) return@classDefForEach
-            val hasExportedLink = cls.fields.any { it.type == "Lorg/telegram/tgnet/TLRPC\$TL_exportedMessageLink;" }
+            val hasExportedLink = cls.fields.any { it.type == tlExportedLinkType }
             if (!hasExportedLink) return@classDefForEach
             val hasSingleStr = cls.methods.any { m ->
                 m.implementation?.instructions?.any { insn ->

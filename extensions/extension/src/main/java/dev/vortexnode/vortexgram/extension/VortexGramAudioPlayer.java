@@ -900,7 +900,7 @@ public final class VortexGramAudioPlayer {
             Object rec = mBackupGetImageReceiver.invoke(backupView);
             if (rec == null) return null;
             if (mImageReceiverGetBitmap == null) {
-                // In R8-obfuscated Telegram (13.4.6), ImageReceiver.getBitmap() is renamed to n()Landroid/graphics/Bitmap;
+                // In R8-obfuscated Telegram (13.5.0), ImageReceiver.getBitmap() is renamed to n()Landroid/graphics/Bitmap;
                 Method found = null;
                 try {
                     found = rec.getClass().getMethod("getBitmap");
