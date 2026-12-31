@@ -653,12 +653,15 @@ val vortexGramCorePatch = bytecodePatch(
                     val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
                     if (ref.definingClass == "Lorg/telegram/tgnet/ConnectionsManager;" &&
                         ref.name == "sendRequest" &&
-                        ref.parameterTypes == listOf("Lorg/telegram/tgnet/TLObject;", "Lorg/telegram/tgnet/RequestDelegate;")
+                        ref.parameterTypes.size == 2 &&
+                        (ref.parameterTypes[0] == "Lorg/telegram/tgnet/TLObject;" || ref.parameterTypes[0] == "Lorg/telegram/tgnet/TLMethod;") &&
+                        ref.parameterTypes[1] == "Lorg/telegram/tgnet/RequestDelegate;"
                     ) {
                         val fi = insn as? FiveRegisterInstruction ?: continue
                         val cmReg = fi.registerC
                         val reqReg = fi.registerD
                         val cbReg = fi.registerE
+                        val reqParamType = ref.parameterTypes[0]
                         if (cmReg in 0..15 && reqReg in 0..15 && cbReg in 0..15) {
                             regMethod.replaceInstruction(
                                 k,
@@ -667,7 +670,7 @@ val vortexGramCorePatch = bytecodePatch(
                                 move-result v$cbReg
                                 if-nez v$cbReg, :vg_skip_applog_send
                                 const/4 v$cbReg, 0x0
-                                invoke-virtual {v$cmReg, v$reqReg, v$cbReg}, Lorg/telegram/tgnet/ConnectionsManager;->sendRequest(Lorg/telegram/tgnet/TLObject;Lorg/telegram/tgnet/RequestDelegate;)I
+                                invoke-virtual {v$cmReg, v$reqReg, v$cbReg}, Lorg/telegram/tgnet/ConnectionsManager;->sendRequest(${reqParamType}Lorg/telegram/tgnet/RequestDelegate;)I
                                 :vg_skip_applog_send
                                 nop
                                 """.trimIndent(),
