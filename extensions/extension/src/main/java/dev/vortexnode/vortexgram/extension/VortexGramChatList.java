@@ -322,6 +322,49 @@ public final class VortexGramChatList {
         });
     }
 
+    private static volatile Method cachedTabSetSelectedMethod;
+
+    public static void onMainTabsSelected(final Object mainTabsActivity) {
+        if (mainTabsActivity == null) return;
+        ensureMetaParsed();
+        mainHandler.post(() -> enforceContactsShortcutUnselected(mainTabsActivity));
+    }
+
+    private static void enforceContactsShortcutUnselected(Object mainTabsActivity) {
+        if (mainTabsActivity == null) return;
+        try {
+            Context ctx = getFragmentContext(mainTabsActivity);
+            if (ctx == null) return;
+            int mask = VortexGramPrefs.getBottomBarTabsMask(ctx);
+            boolean showNews = (mask & TAB_BIT_NEWS) != 0;
+            boolean showContacts = (mask & TAB_BIT_CONTACTS) != 0;
+            boolean hasNews = getBooleanField(mainTabsActivity, mtHasNewsField, false);
+            if (!(showNews && showContacts && hasNews)) return;
+
+            Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
+            if (!(tabsObj instanceof View[])) return;
+            View[] tabs = (View[]) tabsObj;
+            if (tabs.length < 3 || tabs[2] == null) return;
+
+            Method m = cachedTabSetSelectedMethod;
+            if (m == null) {
+                for (Method cand : tabs[2].getClass().getDeclaredMethods()) {
+                    Class<?>[] pts = cand.getParameterTypes();
+                    if (pts.length == 2 && pts[0] == boolean.class && pts[1] == boolean.class
+                            && cand.getReturnType() == void.class) {
+                        cand.setAccessible(true);
+                        m = cand;
+                        cachedTabSetSelectedMethod = m;
+                        break;
+                    }
+                }
+            }
+            if (m != null) {
+                m.invoke(tabs[2], false, false);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /** Called immediately when user changes bottom bar settings in VortexGramSettingsActivity. */
     public static void refreshActiveBottomBar(Context ctx) {
         if (ctx == null) return;
@@ -489,6 +532,7 @@ public final class VortexGramChatList {
                     openContactsFragment(mainTabsActivity);
                 } catch (Throwable ignored) {}
             });
+            enforceContactsShortcutUnselected(mainTabsActivity);
         }
     }
 

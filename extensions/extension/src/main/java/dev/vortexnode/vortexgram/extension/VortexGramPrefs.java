@@ -143,6 +143,8 @@ public final class VortexGramPrefs {
     private static final String KEY_HIDE_ALL_CHATS = "vg_hide_all_chats";
     private static final String KEY_FOLDER_UNREAD_MODE = "vg_folder_unread_mode";
     private static final String KEY_CUSTOM_FOLDER_ORDER = "vg_custom_folder_order";
+    private static final String KEY_LOG_EXPORT_TREE_URI = "vg_log_export_tree_uri";
+    private static final String KEY_LAST_EMERGENCY_DUMP_MS = "vg_last_emergency_dump_ms";
 
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
@@ -1568,5 +1570,25 @@ public final class VortexGramPrefs {
     public static void setCustomFolderOrder(Context ctx, String csv) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putString(KEY_CUSTOM_FOLDER_ORDER, csv != null ? csv : "").apply();
+    }
+
+    public static String getLogExportTreeUri(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getString(KEY_LOG_EXPORT_TREE_URI, "") : "";
+    }
+
+    public static void setLogExportTreeUri(Context ctx, String uriStr) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putString(KEY_LOG_EXPORT_TREE_URI, uriStr != null ? uriStr : "").commit();
+    }
+
+    public static long getLastEmergencyDumpMs(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getLong(KEY_LAST_EMERGENCY_DUMP_MS, 0L) : 0L;
+    }
+
+    public static void setLastEmergencyDumpMs(Context ctx, long ms) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putLong(KEY_LAST_EMERGENCY_DUMP_MS, ms).commit();
     }
 }

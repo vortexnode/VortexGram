@@ -240,7 +240,6 @@ public final class VortexGramMonet {
         "featuredStickers_addedIcon",
         "featuredStickers_unread",
         "undo_cancelColor",
-        "share_linkBackground",
         "groupcreate_cursor"
     };
 
@@ -255,7 +254,8 @@ public final class VortexGramMonet {
         "chat_messagePanelVoiceBackground",
         "chat_attachCheckBoxBackground",
         "chat_reactionServiceButtonBackgroundSelected",
-        "chat_outReactionButtonBackground"
+        "chat_outReactionButtonBackground",
+        "share_linkBackground"
     };
 
     private static final String[] MONET_ACCENT_PRESSED_KEYS = new String[] {
@@ -283,7 +283,9 @@ public final class VortexGramMonet {
         "featuredStickers_buttonText",
         "chat_attachCheckBoxCheck",
         "chat_recordedVoicePlayPause",
-        "chat_reactionServiceButtonTextSelected"
+        "chat_reactionServiceButtonTextSelected",
+        "share_icon",
+        "share_linkText"
     };
 
     private static final String[] MONET_SELECTION_KEYS = new String[] {

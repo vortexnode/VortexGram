@@ -254,6 +254,32 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 )
             }
 
+            // Hook MainTabsActivity.selectTab(IZ)V (u0(IZ)V: loops over tabsArrayField and calls tab.setSelected(ZZ)V)
+            // at index 0 so simultaneous News + Contacts never leaves Contacts falsely highlighted when News is active.
+            if (mtTabsArrayField.isNotEmpty()) {
+                val tabElemType = mtCls.fields.firstOrNull { it.name == mtTabsArrayField }?.type?.removePrefix("[").orEmpty()
+                if (tabElemType.isNotEmpty()) {
+                    mutMt.methods.firstOrNull { m ->
+                        m.parameters.size == 2 &&
+                            m.parameters[0].type == "I" &&
+                            m.parameters[1].type == "Z" &&
+                            m.returnType == "V" &&
+                            m.implementation?.instructions?.any { insn ->
+                                val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                                fRef != null && fRef.definingClass == mtCls.type && fRef.name == mtTabsArrayField
+                            } == true &&
+                            m.implementation?.instructions?.any { insn ->
+                                val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                mRef != null && mRef.definingClass == tabElemType &&
+                                    mRef.parameterTypes == listOf("Z", "Z") && mRef.returnType == "V"
+                            } == true
+                    }?.addInstructions(
+                        0,
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onMainTabsSelected(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+
             // Hook bottom-fade updater (j0()V: reads mtFadeViewField and calls setAlpha + setVisibility)
             // at index 0 (R8 overwrites p0 before return-void) so hidden/scrolled bar never restores the dark gradient!
             if (mtFadeViewField.isNotEmpty()) {

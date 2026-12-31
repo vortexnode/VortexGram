@@ -56,6 +56,7 @@ public class VortexGramSettingsActivity extends Activity {
 
     private static final int REQ_EXPORT_BACKUP = 9101;
     private static final int REQ_IMPORT_BACKUP = 9102;
+    private static final int REQ_PICK_LOG_FOLDER = 9103;
 
     private TextView headerTitleTv;
     private EditText searchEt;
@@ -3148,6 +3149,25 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.w(this, "Backup import parse failed: " + t);
                 Toast.makeText(this, VortexGramLocales.t(this, "backup_import_err"), Toast.LENGTH_LONG).show();
             }
+        } else if (requestCode == REQ_PICK_LOG_FOLDER) {
+            try {
+                int takeFlags = data.getFlags()
+                    & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                if (takeFlags == 0) {
+                    takeFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                }
+                getContentResolver().takePersistableUriPermission(uri, takeFlags);
+                VortexGramPrefs.setLogExportTreeUri(this, uri.toString());
+                Toast.makeText(
+                    this,
+                    VortexGramLocales.t(this, "log_folder_updated") + VortexGramLogManager.getLogExportFolderDisplay(this),
+                    Toast.LENGTH_LONG
+                ).show();
+                showPage(PAGE_LOGS, false, false);
+            } catch (Throwable t) {
+                VortexGramLogManager.w(this, "Log folder picker persist failed: " + t);
+                Toast.makeText(this, VortexGramLocales.t(this, "log_folder_err"), Toast.LENGTH_LONG).show();
+            }
         }
     }
 
@@ -3198,7 +3218,7 @@ public class VortexGramSettingsActivity extends Activity {
         card.addView(VortexGramOneUi.createActionRow(
             this,
             VortexGramLocales.t(this, "log_save"),
-            VortexGramLocales.t(this, "log_save_sub"),
+            VortexGramLogManager.getLogExportFolderDisplay(this),
             false,
             v -> {
                 String path = VortexGramLogManager.exportLogToDownloads(this);
@@ -3208,6 +3228,35 @@ public class VortexGramSettingsActivity extends Activity {
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
             }
         ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        View folderRow = VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "log_folder"),
+            VortexGramLogManager.getLogExportFolderDisplay(this),
+            false,
+            v -> {
+                try {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    pick.addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                    );
+                    startActivityForResult(pick, REQ_PICK_LOG_FOLDER);
+                } catch (Throwable t) {
+                    VortexGramLogManager.w(this, "Log folder picker launch failed: " + t);
+                    Toast.makeText(this, VortexGramLocales.t(this, "log_folder_err"), Toast.LENGTH_LONG).show();
+                }
+            }
+        );
+        folderRow.setOnLongClickListener(v -> {
+            VortexGramPrefs.setLogExportTreeUri(this, "");
+            Toast.makeText(this, VortexGramLocales.t(this, "log_folder_reset"), Toast.LENGTH_SHORT).show();
+            showPage(PAGE_LOGS, false, false);
+            return true;
+        });
+        card.addView(folderRow);
         card.addView(VortexGramOneUi.createDivider(this));
         card.addView(VortexGramOneUi.createActionRow(
             this, VortexGramLocales.t(this, "log_share"), VortexGramLocales.t(this, "log_share_sub"),
@@ -3323,6 +3372,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_SYSTEM, VortexGramLocales.t(this, "in_app_codes"), "login passkey sms code вход коды" },
             { PAGE_LOGS, VortexGramLocales.t(this, "verbose_log"), "debug log battery логи батарея" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_save"), "download export log экспорт" },
+            { PAGE_LOGS, VortexGramLocales.t(this, "log_folder"), "folder path crash emergency папка путь лог аварийный" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_share"), "share log поделиться" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_crash"), "crash error сбой ошибка" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_clear"), "clear delete logs очистить удалить логи" },

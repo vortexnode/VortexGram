@@ -138,14 +138,28 @@ public final class VortexGramShareMenu {
         final int secondaryBtnBg;
         final int secondaryBtnBorder;
 
+        private static int blendRgb(int base, int overlay, float ratio) {
+            float inv = 1f - ratio;
+            int r = Math.round(Color.red(base) * inv + Color.red(overlay) * ratio);
+            int g = Math.round(Color.green(base) * inv + Color.green(overlay) * ratio);
+            int b = Math.round(Color.blue(base) * inv + Color.blue(overlay) * ratio);
+            return Color.rgb(
+                Math.max(0, Math.min(255, r)),
+                Math.max(0, Math.min(255, g)),
+                Math.max(0, Math.min(255, b))
+            );
+        }
+
         Palette(Context ctx) {
             boolean dark = isDarkTheme(ctx);
             boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
+            int fallbackAccent = dark ? 0xFF64B5F6 : 0xFF2481CC;
+            int liveAccent = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteBlueButton", fallbackAccent);
+            accent = 0xFF000000 | (liveAccent & 0x00FFFFFF);
             if (amoled) {
                 bg = 0xFF000000;
-                chipBgOn = 0xFF172B3F;
+                chipBgOn = blendRgb(bg, accent, 0.24f);
                 chipBgOff = 0xFF161616;
-                accent = 0xFF64B5F6;
                 textPrimary = 0xFFFFFFFF;
                 textMuted = 0xFF8E8E93;
                 divider = 0x1FFFFFFF;
@@ -154,28 +168,26 @@ public final class VortexGramShareMenu {
                 secondaryBtnBg = 0xFF2A2A2E;
                 secondaryBtnBorder = 0x38FFFFFF;
             } else if (dark) {
-                bg = 0xFF1F2936;
-                chipBgOn = 0xFF244361;
-                chipBgOff = 0xFF2B3848;
-                accent = 0xFF64B5F6;
+                bg = VortexGramHooks.getTelegramThemeColor(ctx, "dialogBackground", 0xFF1F2936);
+                chipBgOn = blendRgb(bg, accent, 0.26f);
+                chipBgOff = blendRgb(bg, 0xFFFFFFFF, 0.08f);
                 textPrimary = 0xFFECEFF1;
                 textMuted = 0xFF8A99A8;
                 divider = 0x22FFFFFF;
-                popupBg = 0xFF222E3C;
+                popupBg = blendRgb(bg, 0xFFFFFFFF, 0.04f);
                 popupBorder = 0x24FFFFFF;
-                secondaryBtnBg = 0xFF334355;
+                secondaryBtnBg = blendRgb(bg, 0xFFFFFFFF, 0.12f);
                 secondaryBtnBorder = 0x30FFFFFF;
             } else {
-                bg = 0xFFFFFFFF;
-                chipBgOn = 0xFFE3F2FD;
-                chipBgOff = 0xFFF1F3F5;
-                accent = 0xFF2481CC;
+                bg = VortexGramHooks.getTelegramThemeColor(ctx, "dialogBackground", 0xFFFFFFFF);
+                chipBgOn = blendRgb(bg, accent, 0.14f);
+                chipBgOff = blendRgb(bg, 0xFF000000, 0.05f);
                 textPrimary = 0xFF212121;
                 textMuted = 0xFF757575;
                 divider = 0x16000000;
-                popupBg = 0xFFFFFFFF;
+                popupBg = bg;
                 popupBorder = 0x1A000000;
-                secondaryBtnBg = 0xFFE8ECEF;
+                secondaryBtnBg = blendRgb(bg, 0xFF000000, 0.07f);
                 secondaryBtnBorder = 0x20000000;
             }
         }

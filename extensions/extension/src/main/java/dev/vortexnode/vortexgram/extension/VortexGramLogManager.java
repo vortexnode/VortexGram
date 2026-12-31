@@ -2,6 +2,7 @@ package dev.vortexnode.vortexgram.extension;
 
 import android.app.Activity;
 import android.app.Application;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
@@ -19,7 +20,9 @@ import android.os.Environment;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import java.lang.reflect.Method;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -799,6 +802,7 @@ public final class VortexGramLogManager {
                     writeCrashFile(app, report);
                     VortexGramPrefs.setPendingCrashDialog(app, true);
                     appendRaw(app, "CRASH", report);
+                    writeEmergencyCrashDump(app, report);
                 } catch (Throwable ignored) {
                 }
                 if (prev != null) {
@@ -970,35 +974,119 @@ public final class VortexGramLogManager {
         return sb.toString();
     }
 
-    public static String exportLogToDownloads(Context ctx) {
-        String fileName = "vortexgram-log-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
-        String content = readFullLog(ctx);
+    private static final String DEFAULT_LOG_EXPORT_SUBDIR = "VortexGram-logs";
+    private static final long EMERGENCY_DUMP_COOLDOWN_MS = 10_000L;
+    private static volatile Method sLogFileProviderGetUri;
+    private static volatile boolean sLogFileProviderChecked;
+
+    /**
+     * Human-readable display path of the currently bound log export folder
+     * (either the user-selected SAF folder or default Download/VortexGram-logs).
+     */
+    public static String getLogExportFolderDisplay(Context ctx) {
+        if (ctx != null) {
+            String treeStr = VortexGramPrefs.getLogExportTreeUri(ctx);
+            if (treeStr != null && !treeStr.isEmpty()) {
+                try {
+                    Uri treeUri = Uri.parse(treeStr);
+                    String docId = DocumentsContract.getTreeDocumentId(treeUri);
+                    if (docId != null && !docId.isEmpty()) {
+                        int colon = docId.indexOf(':');
+                        String rel = (colon >= 0 && colon + 1 < docId.length()) ? docId.substring(colon + 1) : docId;
+                        if (!rel.isEmpty()) return rel;
+                    }
+                } catch (Throwable ignored) {}
+                return treeStr;
+            }
+        }
+        return "Download/" + DEFAULT_LOG_EXPORT_SUBDIR;
+    }
+
+    private static void writeEmergencyCrashDump(Context ctx, String crashReport) {
+        if (ctx == null || crashReport == null) return;
+        try {
+            long now = System.currentTimeMillis();
+            long prev = VortexGramPrefs.getLastEmergencyDumpMs(ctx);
+            if (prev > 0L && now >= prev && (now - prev) < EMERGENCY_DUMP_COOLDOWN_MS) {
+                return;
+            }
+            VortexGramPrefs.setLastEmergencyDumpMs(ctx, now);
+
+            StringBuilder sb = new StringBuilder();
+            sb.append(crashReport).append("
+");
+            File cur = new File(getLogDir(ctx), CURRENT_LOG);
+            if (cur.exists()) {
+                String tail = readFile(cur);
+                if (tail.length() > 65536) {
+                    tail = tail.substring(tail.length() - 65536);
+                }
+                sb.append("=== Runtime Log (tail before crash) ===
+");
+                sb.append(tail);
+            }
+            String fileName = "vortexgram-EMERGENCY-crash-"
+                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(now)) + ".txt";
+            writeExternalLogFile(ctx, fileName, sb.toString(), true);
+        } catch (Throwable ignored) {}
+    }
+
+    private static String writeExternalLogFile(Context ctx, String fileName, String content, boolean silent) {
         byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
 
+        // 1. Smart SAF tree binding: if user selected a custom log folder, always write there first.
+        String treeStr = VortexGramPrefs.getLogExportTreeUri(ctx);
+        if (treeStr != null && !treeStr.isEmpty()) {
+            try {
+                ContentResolver cr = ctx.getContentResolver();
+                Uri treeUri = Uri.parse(treeStr);
+                String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+                Uri parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+                Uri docUri = DocumentsContract.createDocument(cr, parentDocUri, "text/plain", fileName);
+                if (docUri != null) {
+                    try (OutputStream os = cr.openOutputStream(docUri)) {
+                        if (os != null) {
+                            os.write(bytes);
+                            os.flush();
+                            return getLogExportFolderDisplay(ctx) + "/" + fileName;
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                if (!silent) {
+                    e(ctx, "SAF log export failed, falling back to Downloads", t);
+                }
+            }
+        }
+
+        // 2. Default MediaStore Downloads/VortexGram-logs (API 29+)
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 ContentResolver cr = ctx.getContentResolver();
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
                 cv.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
-                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/VortexGram-logs");
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + DEFAULT_LOG_EXPORT_SUBDIR);
                 Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                 if (uri != null) {
                     try (OutputStream os = cr.openOutputStream(uri)) {
                         if (os != null) {
                             os.write(bytes);
                             os.flush();
-                            return "Download/VortexGram-logs/" + fileName;
+                            return "Download/" + DEFAULT_LOG_EXPORT_SUBDIR + "/" + fileName;
                         }
                     }
                 }
             } catch (Throwable t) {
-                e(ctx, "MediaStore export failed", t);
+                if (!silent) {
+                    e(ctx, "MediaStore export failed", t);
+                }
             }
         }
 
+        // 3. Legacy direct file write fallback
         try {
-            File dl = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VortexGram-logs");
+            File dl = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DEFAULT_LOG_EXPORT_SUBDIR);
             if (!dl.exists()) dl.mkdirs();
             File out = new File(dl, fileName);
             try (FileOutputStream fos = new FileOutputStream(out)) {
@@ -1006,20 +1094,116 @@ public final class VortexGramLogManager {
             }
             return out.getAbsolutePath();
         } catch (Throwable t) {
-            e(ctx, "Legacy export failed", t);
+            if (!silent) {
+                e(ctx, "Legacy export failed", t);
+            }
             return null;
         }
     }
 
+    public static String exportLogToDownloads(Context ctx) {
+        String fileName = "vortexgram-log-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
+        String content = readFullLog(ctx);
+        return writeExternalLogFile(ctx, fileName, content, false);
+    }
+
+    private static Uri resolveFileProviderUri(Context ctx, File file) {
+        try {
+            if (!sLogFileProviderChecked) {
+                sLogFileProviderChecked = true;
+                Class<?> fpCls = Class.forName("androidx.core.content.FileProvider");
+                for (Method m : fpCls.getMethods()) {
+                    if ("getUriForFile".equals(m.getName())) {
+                        Class<?>[] pts = m.getParameterTypes();
+                        if (pts.length == 3
+                                && Context.class.isAssignableFrom(pts[0])
+                                && pts[1] == String.class
+                                && pts[2] == File.class) {
+                            sLogFileProviderGetUri = m;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (sLogFileProviderGetUri != null) {
+                String authority = ctx.getPackageName() + ".provider";
+                return (Uri) sLogFileProviderGetUri.invoke(null, ctx, authority, file);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     public static void shareLog(Activity activity) {
+        if (activity == null) return;
+        String fileName = "vortexgram-log-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
         String content = readFullLog(activity);
-        if (content.length() > 80000) {
-            content = content.substring(content.length() - 80000);
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+
+        Uri shareUri = null;
+        try {
+            File baseDir = activity.getExternalCacheDir();
+            if (baseDir == null) baseDir = activity.getCacheDir();
+            File shareDir = new File(baseDir, "vgram_share_logs");
+            if (!shareDir.exists()) shareDir.mkdirs();
+
+            long nowMs = System.currentTimeMillis();
+            File[] oldFiles = shareDir.listFiles();
+            if (oldFiles != null) {
+                for (File f : oldFiles) {
+                    if (nowMs - f.lastModified() > 2L * 60L * 60L * 1000L) {
+                        f.delete();
+                    }
+                }
+            }
+
+            File out = new File(shareDir, fileName);
+            try (FileOutputStream fos = new FileOutputStream(out, false)) {
+                fos.write(bytes);
+                fos.flush();
+            }
+            shareUri = resolveFileProviderUri(activity, out);
+        } catch (Throwable t) {
+            e(activity, "shareLog FileProvider export failed", t);
         }
+
+        // Fallback: create a real MediaStore Downloads .txt URI if FileProvider is unavailable
+        if (shareUri == null && Build.VERSION.SDK_INT >= 29) {
+            try {
+                ContentResolver cr = activity.getContentResolver();
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                cv.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + DEFAULT_LOG_EXPORT_SUBDIR);
+                Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri != null) {
+                    try (OutputStream os = cr.openOutputStream(uri)) {
+                        if (os != null) {
+                            os.write(bytes);
+                            os.flush();
+                            shareUri = uri;
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                e(activity, "shareLog MediaStore fallback failed", t);
+            }
+        }
+
+        if (shareUri == null) {
+            android.widget.Toast.makeText(
+                activity,
+                VortexGramLocales.t(activity, "log_share_err"),
+                android.widget.Toast.LENGTH_LONG
+            ).show();
+            return;
+        }
+
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "VortexGram Diagnostic Log");
-        send.putExtra(Intent.EXTRA_TEXT, content);
+        send.putExtra(Intent.EXTRA_STREAM, shareUri);
+        send.putExtra(Intent.EXTRA_SUBJECT, fileName);
+        send.setClipData(ClipData.newRawUri(fileName, shareUri));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         activity.startActivity(Intent.createChooser(send, VortexGramLocales.t(activity, "log_share")));
     }
 
