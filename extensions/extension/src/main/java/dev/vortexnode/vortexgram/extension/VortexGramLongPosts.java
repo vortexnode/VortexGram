@@ -339,9 +339,15 @@ public final class VortexGramLongPosts {
         va.start();
     }
 
-    // UI-thread-only active Canvas save counts for nested-safe restore
+    // UI-thread-only active draw context & Canvas save counts (0-arg exit hooks immune to R8 p-reg reuse)
     private static int activeTextSaveCount = -1;
+    private static Object activeTextCell;
+    private static Canvas activeTextCanvas;
     private static int activeCaptionSaveCount = -1;
+    private static Object activeCaptionCell;
+    private static Canvas activeCaptionCanvas;
+    private static Object activeCaptionLayout;
+    private static float activeCaptionAlpha = 1.0f;
 
     // Reusable UI-thread drawing objects
     private static final Paint gradientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -491,6 +497,8 @@ public final class VortexGramLongPosts {
      */
     public static void beforeDrawMessageText(Object cellObj, Canvas canvas) {
         activeTextSaveCount = -1;
+        activeTextCell = cellObj;
+        activeTextCanvas = canvas;
         if (!(cellObj instanceof View) || canvas == null) return;
         View cell = (View) cellObj;
         try {
@@ -535,9 +543,12 @@ public final class VortexGramLongPosts {
     /**
      * Hook before early return-void of ChatMessageCell.drawMessageText(Canvas) (f1): restore clip only.
      */
-    public static void restoreMessageTextClip(Object cellObj, Canvas canvas) {
+    public static void restoreMessageTextClip() {
         int save = activeTextSaveCount;
+        Canvas canvas = activeTextCanvas;
         activeTextSaveCount = -1;
+        activeTextCell = null;
+        activeTextCanvas = null;
         if (save >= 0 && canvas != null) {
             try {
                 canvas.restoreToCount(save);
@@ -547,11 +558,16 @@ public final class VortexGramLongPosts {
     }
 
     /**
-     * Hook before early return-void of ChatMessageCell.drawCaptionLayout (Q0): restore clip only.
+     * Hook before early return-void of ChatMessageCell.drawCaptionLayout (S0): restore clip only.
      */
-    public static void restoreCaptionClip(Object cellObj, Canvas canvas, Object captionLayout, boolean p3, boolean p4, float alpha) {
+    public static void restoreCaptionClip() {
         int save = activeCaptionSaveCount;
+        Canvas canvas = activeCaptionCanvas;
         activeCaptionSaveCount = -1;
+        activeCaptionCell = null;
+        activeCaptionCanvas = null;
+        activeCaptionLayout = null;
+        activeCaptionAlpha = 1.0f;
         if (save >= 0 && canvas != null) {
             try {
                 canvas.restoreToCount(save);
@@ -563,9 +579,13 @@ public final class VortexGramLongPosts {
     /**
      * Hook right before return-void of ChatMessageCell.drawMessageText(Canvas) (f1).
      */
-    public static void afterDrawMessageText(Object cellObj, Canvas canvas) {
+    public static void afterDrawMessageText() {
         int save = activeTextSaveCount;
+        Object cellObj = activeTextCell;
+        Canvas canvas = activeTextCanvas;
         activeTextSaveCount = -1;
+        activeTextCell = null;
+        activeTextCanvas = null;
         try {
             if (save >= 0 && canvas != null) {
                 canvas.restoreToCount(save);
@@ -596,10 +616,14 @@ public final class VortexGramLongPosts {
     }
 
     /**
-     * Hook at entry of ChatMessageCell.drawCaptionLayout(Canvas, TextLayoutBlocks, boolean, boolean, float) (Q0).
+     * Hook at entry of ChatMessageCell.drawCaptionLayout(Canvas, TextLayoutBlocks, boolean, boolean, float) (S0).
      */
     public static void beforeDrawCaption(Object cellObj, Canvas canvas, Object captionLayout, boolean p3, boolean p4, float alpha) {
         activeCaptionSaveCount = -1;
+        activeCaptionCell = cellObj;
+        activeCaptionCanvas = canvas;
+        activeCaptionLayout = captionLayout;
+        activeCaptionAlpha = alpha;
         if (!(cellObj instanceof View) || canvas == null || captionLayout == null) return;
         View cell = (View) cellObj;
         try {
@@ -647,9 +671,17 @@ public final class VortexGramLongPosts {
     /**
      * Hook right before return-void of ChatMessageCell.drawCaptionLayout(Canvas, TextLayoutBlocks, boolean, boolean, float) (Q0).
      */
-    public static void afterDrawCaption(Object cellObj, Canvas canvas, Object captionLayout, boolean p3, boolean p4, float alpha) {
+    public static void afterDrawCaption() {
         int save = activeCaptionSaveCount;
+        Object cellObj = activeCaptionCell;
+        Canvas canvas = activeCaptionCanvas;
+        Object captionLayout = activeCaptionLayout;
+        float alpha = activeCaptionAlpha;
         activeCaptionSaveCount = -1;
+        activeCaptionCell = null;
+        activeCaptionCanvas = null;
+        activeCaptionLayout = null;
+        activeCaptionAlpha = 1.0f;
         try {
             if (save >= 0 && canvas != null) {
                 canvas.restoreToCount(save);

@@ -3254,7 +3254,7 @@ val vortexGramCorePatch = bytecodePatch(
                 for (idx in retIndices) {
                     drawTextM.replaceInstruction(
                         idx,
-                        "invoke-static/range {p0 .. p1}, $LONG_POSTS_CLASS->afterDrawMessageText(Ljava/lang/Object;Landroid/graphics/Canvas;)V",
+                        "invoke-static {}, $LONG_POSTS_CLASS->afterDrawMessageText()V",
                     )
                     drawTextM.addInstructions(idx + 1, "return-void")
                 }
@@ -3286,7 +3286,7 @@ val vortexGramCorePatch = bytecodePatch(
                     val target = if (idx == lastRet) "afterDrawCaption" else "restoreCaptionClip"
                     drawCapM.replaceInstruction(
                         idx,
-                        "invoke-static/range {p0 .. p5}, $LONG_POSTS_CLASS->$target(Ljava/lang/Object;Landroid/graphics/Canvas;Ljava/lang/Object;ZZF)V",
+                        "invoke-static {}, $LONG_POSTS_CLASS->$target()V",
                     )
                     drawCapM.addInstructions(idx + 1, "return-void")
                 }

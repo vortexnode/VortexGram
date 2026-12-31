@@ -370,22 +370,31 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         var updateParamsMethodName: String? = null
         classDefForEach { cls ->
             if (fileLoadOpType != null) return@classDefForEach
+            val hasDocCtor = cls.methods.any { ctor ->
+                ctor.name == "<init>" &&
+                    ctor.parameters.size == 2 &&
+                    ctor.parameters[0].type == "Ljava/lang/Object;" &&
+                    ctor.parameters[1].type == "Lorg/telegram/tgnet/TLRPC\$Document;"
+            }
+            if (!hasDocCtor) return@classDefForEach
             val m = cls.methods.firstOrNull { method ->
                 if (method.parameters.isNotEmpty() || method.returnType != "V") return@firstOrNull false
                 val insns = method.implementation?.instructions?.toList() ?: return@firstOrNull false
+                if (insns.size > 100) return@firstOrNull false
                 var has128k = false
                 var has512k = false
-                var has2000m = false
+                var hasIputByte = false
                 for (insn in insns) {
                     if (insn is WideLiteralInstruction) {
                         when (insn.wideLiteral) {
                             0x20000L -> has128k = true
                             0x80000L -> has512k = true
-                            0x7d000000L -> has2000m = true
                         }
+                    } else if (insn.opcode == Opcode.IPUT_BYTE) {
+                        hasIputByte = true
                     }
                 }
-                has128k && has512k && has2000m
+                has128k && has512k && hasIputByte
             }
             if (m != null) {
                 fileLoadOpType = cls.type
