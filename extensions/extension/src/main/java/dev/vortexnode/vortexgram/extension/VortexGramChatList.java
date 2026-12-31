@@ -2644,41 +2644,72 @@ public final class VortexGramChatList {
         }
     }
 
-    private static volatile int cachedActiveCounterColor = 0xFF64ADFF;
+    private static volatile int cachedTabCounterActiveColor = 0;
+    private static volatile int cachedTabCounterInactiveColor = 0;
+    private static volatile long cachedTabCounterColorAtMs = 0L;
+
+    public static void invalidateTabCounterColorCache() {
+        cachedTabCounterColorAtMs = 0L;
+    }
 
     /**
-     * Stage 5.2a fix4: Hooked in FilterTabsView$TabView.onDraw(Canvas) right before drawRoundRect.
-     * In "Unmuted only" mode, softly tints inactive gray folder counter badges with the theme's accent
-     * color (68% accent + 32% inactive gray, preserving alpha) so unmuted badges stand out clearly while
-     * keeping the currently selected tab visually brighter.
+     * Hooked in FilterTabsView$TabView.onDraw(Canvas) right before drawRoundRect.
+     * In "Unmuted only" mode, softly tints inactive folder counter badges toward the live
+     * theme active counter color (68% active + 32% inactive, preserving alpha and swipe
+     * interpolation progress) using real Theme.getColor values instead of chroma heuristics,
+     * so Monet palettes, stock Telegram accent changes, and folder swipes never wash out or
+     * drift the badge colors.
      */
     public static void tintUnmutedTabCounter(View tabView, Paint counterPaint) {
         if (tabView == null || counterPaint == null) return;
         try {
             Context ctx = tabView.getContext();
             if (ctx == null || VortexGramPrefs.getFolderUnreadMode(ctx) != FOLDER_UNREAD_UNMUTED) return;
-            int color = counterPaint.getColor();
+
+            long now = android.os.SystemClock.uptimeMillis();
+            int activeColor = cachedTabCounterActiveColor;
+            int inactiveColor = cachedTabCounterInactiveColor;
+            if (now - cachedTabCounterColorAtMs >= 120L || activeColor == 0 || inactiveColor == 0) {
+                activeColor = VortexGramHooks.getTelegramThemeColor(ctx, "chats_tabUnreadActiveBackground", 0);
+                inactiveColor = VortexGramHooks.getTelegramThemeColor(ctx, "chats_tabUnreadUnactiveBackground", 0);
+                cachedTabCounterActiveColor = activeColor;
+                cachedTabCounterInactiveColor = inactiveColor;
+                cachedTabCounterColorAtMs = now;
+            }
+            if (activeColor == 0 || inactiveColor == 0) return;
+
+            int aR = (activeColor >> 16) & 0xFF;
+            int aG = (activeColor >> 8) & 0xFF;
+            int aB = activeColor & 0xFF;
+            int iR = (inactiveColor >> 16) & 0xFF;
+            int iG = (inactiveColor >> 8) & 0xFF;
+            int iB = inactiveColor & 0xFF;
+
+            int dr = aR - iR;
+            int dg = aG - iG;
+            int db = aB - iB;
+            int len2 = dr * dr + dg * dg + db * db;
+            if (len2 == 0) return;
+
+            int cur = counterPaint.getColor();
             int alpha = counterPaint.getAlpha();
-            int r = (color >> 16) & 0xFF;
-            int g = (color >> 8) & 0xFF;
-            int b = color & 0xFF;
-            int maxC = Math.max(r, Math.max(g, b));
-            int minC = Math.min(r, Math.min(g, b));
-            int chroma = maxC - minC;
-            if (chroma >= 45) {
-                cachedActiveCounterColor = 0xFF000000 | (color & 0x00FFFFFF);
-                return;
-            }
-            if (chroma < 28) {
-                int acc = cachedActiveCounterColor;
-                int ar = (acc >> 16) & 0xFF;
-                int ag = (acc >> 8) & 0xFF;
-                int ab = acc & 0xFF;
-                int nr = (ar * 68 + r * 32) / 100;
-                int ng = (ag * 68 + g * 32) / 100;
-                int nb = (ab * 68 + b * 32) / 100;
-                counterPaint.setColor((alpha << 24) | (nr << 16) | (ng << 8) | nb);
-            }
+            int cR = (cur >> 16) & 0xFF;
+            int cG = (cur >> 8) & 0xFF;
+            int cB = cur & 0xFF;
+
+            float t = ((cR - iR) * dr + (cG - iG) * dg + (cB - iB) * db) / (float) len2;
+            if (t < 0f) t = 0f;
+            else if (t > 1f) t = 1f;
+
+            // Inactive (t=0) -> 68% active + 32% inactive; Active (t=1) -> 100% active.
+            float w = 0.68f + 0.32f * t;
+            int nr = Math.round(iR + dr * w);
+            int ng = Math.round(iG + dg * w);
+            int nb = Math.round(iB + db * w);
+            if (nr < 0) nr = 0; else if (nr > 255) nr = 255;
+            if (ng < 0) ng = 0; else if (ng > 255) ng = 255;
+            if (nb < 0) nb = 0; else if (nb > 255) nb = 255;
+            counterPaint.setColor((alpha << 24) | (nr << 16) | (ng << 8) | nb);
         } catch (Throwable ignored) {}
     }
 }

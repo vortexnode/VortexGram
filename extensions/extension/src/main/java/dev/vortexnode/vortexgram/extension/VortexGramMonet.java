@@ -141,6 +141,7 @@ public final class VortexGramMonet {
     private static final String[] MONET_ACCENT_KEYS = new String[] {
         "actionBarTabActiveText",
         "actionBarTabLine",
+        "glass_tabSelected",
         "glass_tabSelectedText",
         "profile_tabSelectedLine",
         "profile_tabSelectedText",
@@ -307,6 +308,7 @@ public final class VortexGramMonet {
     public static void invalidate() {
         mapsReady = false;
         lastSignature = 0;
+        VortexGramChatList.invalidateTabCounterColorCache();
         Context ctx = VortexGramPrefs.getAppContext();
         if (ctx != null) {
             overridesActive = VortexGramPrefs.isAmoledBlack(ctx) || VortexGramPrefs.isMaterialYou(ctx);
@@ -476,7 +478,6 @@ public final class VortexGramMonet {
                 putAll(lookup, darkMap, MONET_ACCENT_PRESSED_KEYS, a1_600);
                 putAll(lookup, darkMap, MONET_ON_ACCENT_CONTAINER_KEYS, 0xFFFFFFFF);
                 putAll(lookup, darkMap, MONET_SELECTION_KEYS, withAlpha(a1_200, 0x33));
-                putOne(lookup, darkMap, "glass_tabSelected", withAlpha(a1_200, 0x26));
                 putOne(lookup, darkMap, "chats_unreadCounterMuted", n2_600);
                 putOne(lookup, darkMap, "chats_tabUnreadUnactiveBackground", n2_600);
                 putOne(lookup, darkMap, "chat_inAudioSeekbar", withAlpha(a1_200, 0x4D));
@@ -541,7 +542,6 @@ public final class VortexGramMonet {
                 putAll(lookup, lightMap, MONET_ACCENT_PRESSED_KEYS, a1_700);
                 putAll(lookup, lightMap, MONET_ON_ACCENT_CONTAINER_KEYS, 0xFFFFFFFF);
                 putAll(lookup, lightMap, MONET_SELECTION_KEYS, withAlpha(a1_600, 0x26));
-                putOne(lookup, lightMap, "glass_tabSelected", withAlpha(a1_600, 0x20));
                 putOne(lookup, lightMap, "chats_unreadCounterMuted", n2_300);
                 putOne(lookup, lightMap, "chats_tabUnreadUnactiveBackground", n2_300);
                 putOne(lookup, lightMap, "chat_inAudioSeekbar", withAlpha(a1_600, 0x40));
