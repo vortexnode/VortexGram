@@ -1088,13 +1088,14 @@ val vortexGramCorePatch = bytecodePatch(
                     nop
                     """.trimIndent(),
                 )
-                // Hook Theme.getColor(int, ResourcesProvider) -> w0 (Material You + AMOLED Black, provider-aware)
+                // Hook Theme.getColor(int, ResourcesProvider) -> w0 (dark mode AMOLED/Monet override; light default flows through x0)
                 themeGetColorProvider?.addInstructions(
                     0,
                     """
                     invoke-static {}, $themeType->$themeIsDarkMethod()Z
                     move-result v0
-                    invoke-static {p0, p1, v0}, $HOOKS_CLASS->getThemeOverrideColorForProvider(ILjava/lang/Object;Z)I
+                    if-eqz v0, :vg_theme_w0_skip
+                    invoke-static {p0, v0}, $HOOKS_CLASS->getThemeOverrideColor(IZ)I
                     move-result v0
                     if-eqz v0, :vg_theme_w0_skip
                     return v0

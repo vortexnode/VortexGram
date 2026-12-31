@@ -470,9 +470,6 @@ public final class VortexGramHooks {
         return VortexGramMonet.getThemeOverrideColor(key, isDark);
     }
 
-    public static int getThemeOverrideColorForProvider(int key, Object provider, boolean isDark) {
-        return VortexGramMonet.getThemeOverrideColorForProvider(key, provider, isDark);
-    }
 
     public static boolean shouldDisableChatSwipe() {
         try {

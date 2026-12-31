@@ -10,12 +10,11 @@ import android.provider.Settings;
 import android.util.SparseIntArray;
 
 import java.lang.reflect.Method;
-import java.util.WeakHashMap;
 
 /**
  * Unified Material You (Monet) dynamic system palette & AMOLED Black theme engine.
  *
- * Uses Android 12+ system tonal palettes (system_accent1..3, system_neutral1..2) when
+ * Uses Android 12+ system tonal palettes (system_accent1..2, system_neutral1..2) when
  * enabled in the OS (including Samsung One UI Color Palette detection via wallpapertheme_state).
  * Combines cleanly with AMOLED Black in dark mode: pure black surfaces + full Monet accents.
  */
@@ -30,10 +29,6 @@ public final class VortexGramMonet {
     private static volatile SparseIntArray darkColorMap;
     private static volatile SparseIntArray lightColorMap;
     private static volatile ColorDrawable amoledWallpaperDrawable;
-
-    private static volatile int keyWindowBgWhite = -1;
-    private static volatile int keyDialogBg = -1;
-    private static final WeakHashMap<Object, Boolean> providerDarkCache = new WeakHashMap<>();
     private static volatile String lastLoggedSummary;
 
     private static final String[] AMOLED_PURE_BLACK_KEYS = new String[] {
@@ -312,9 +307,6 @@ public final class VortexGramMonet {
     public static void invalidate() {
         mapsReady = false;
         lastSignature = 0;
-        synchronized (providerDarkCache) {
-            providerDarkCache.clear();
-        }
         Context ctx = VortexGramPrefs.getAppContext();
         if (ctx != null) {
             overridesActive = VortexGramPrefs.isAmoledBlack(ctx) || VortexGramPrefs.isMaterialYou(ctx);
@@ -339,8 +331,8 @@ public final class VortexGramMonet {
                 }
             }
             Resources res = ctx.getResources();
-            res.getColor(android.R.color.system_accent1_500, ctx.getTheme());
-            res.getColor(android.R.color.system_neutral1_900, ctx.getTheme());
+            res.getColor(android.R.color.system_accent1_500, null);
+            res.getColor(android.R.color.system_neutral1_900, null);
             return true;
         } catch (Throwable ignored) {
             return false;
@@ -383,27 +375,6 @@ public final class VortexGramMonet {
         }
     }
 
-    public static int getThemeOverrideColorForProvider(int key, Object provider, boolean isDark) {
-        if (!overridesActive) return 0;
-        try {
-            if (!mapsReady) {
-                Context ctx = VortexGramPrefs.getAppContext();
-                if (ctx == null) return 0;
-                checkAndRefreshIfNeeded(ctx);
-            }
-            boolean effectiveDark = isDark;
-            if (!isDark && provider != null) {
-                if (isDarkResourcesProvider(provider)) {
-                    effectiveDark = true;
-                }
-            }
-            SparseIntArray map = effectiveDark ? darkColorMap : lightColorMap;
-            return map != null ? map.get(key, 0) : 0;
-        } catch (Throwable ignored) {
-            return 0;
-        }
-    }
-
     public static Drawable getAmoledWallpaperDrawable() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
@@ -420,61 +391,15 @@ public final class VortexGramMonet {
         return null;
     }
 
-    private static boolean isDarkResourcesProvider(Object provider) {
-        if (provider == null) return false;
-        synchronized (providerDarkCache) {
-            Boolean cached = providerDarkCache.get(provider);
-            if (cached != null) return cached;
-        }
-        boolean dark = false;
-        try {
-            int checkKey = keyDialogBg >= 0 ? keyDialogBg : keyWindowBgWhite;
-            if (checkKey >= 0) {
-                Method m = findProviderGetColor(provider.getClass());
-                if (m != null) {
-                    Object res = m.invoke(provider, checkKey);
-                    if (res instanceof Integer) {
-                        int c = (Integer) res;
-                        if (c != 0 && Color.alpha(c) > 128) {
-                            dark = luminance(c) < 0.35;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-        synchronized (providerDarkCache) {
-            providerDarkCache.put(provider, dark);
-        }
-        return dark;
-    }
-
-    private static Method findProviderGetColor(Class<?> cls) {
-        try {
-            for (Method m : cls.getMethods()) {
-                if (m.getReturnType() == int.class) {
-                    Class<?>[] pts = m.getParameterTypes();
-                    if (pts.length == 1 && pts[0] == int.class) {
-                        String n = m.getName();
-                        if ("getColor".equals(n) || n.length() <= 2) {
-                            return m;
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
     private static int computeSignature(Context ctx, boolean amoled, boolean monetPref) {
         int sig = (amoled ? 1 : 0) | (monetPref ? 2 : 0);
         if (monetPref && isSystemMonetActive(ctx)) {
             sig |= 4;
             try {
                 Resources res = ctx.getResources();
-                Resources.Theme th = ctx.getTheme();
-                int a1 = res.getColor(android.R.color.system_accent1_500, th);
-                int a2 = res.getColor(android.R.color.system_accent2_500, th);
-                int n1 = res.getColor(android.R.color.system_neutral1_900, th);
+                int a1 = res.getColor(android.R.color.system_accent1_500, null);
+                int a2 = res.getColor(android.R.color.system_accent2_500, null);
+                int n1 = res.getColor(android.R.color.system_neutral1_900, null);
                 sig = sig * 31 + a1;
                 sig = sig * 31 + a2;
                 sig = sig * 31 + n1;
@@ -494,9 +419,6 @@ public final class VortexGramMonet {
             Class<?> cls = Class.forName(clsName, false, ctx.getClassLoader());
             Method lookup = cls.getMethod(mName, String.class);
 
-            keyWindowBgWhite = resolveKey(lookup, "windowBackgroundWhite");
-            keyDialogBg = resolveKey(lookup, "dialogBackground");
-
             boolean monetActive = monetPref && isSystemMonetActive(ctx);
             SparseIntArray darkMap = (amoled || monetActive) ? new SparseIntArray(220) : null;
             SparseIntArray lightMap = monetActive ? new SparseIntArray(220) : null;
@@ -504,32 +426,31 @@ public final class VortexGramMonet {
             String logSummary;
             if (monetActive && Build.VERSION.SDK_INT >= 31) {
                 Resources res = ctx.getResources();
-                Resources.Theme th = ctx.getTheme();
 
-                int a1_50  = res.getColor(android.R.color.system_accent1_50, th);
-                int a1_100 = res.getColor(android.R.color.system_accent1_100, th);
-                int a1_200 = res.getColor(android.R.color.system_accent1_200, th);
-                int a1_500 = res.getColor(android.R.color.system_accent1_500, th);
-                int a1_600 = res.getColor(android.R.color.system_accent1_600, th);
-                int a1_700 = res.getColor(android.R.color.system_accent1_700, th);
-                int a1_800 = res.getColor(android.R.color.system_accent1_800, th);
+                int a1_50  = res.getColor(android.R.color.system_accent1_50, null);
+                int a1_100 = res.getColor(android.R.color.system_accent1_100, null);
+                int a1_200 = res.getColor(android.R.color.system_accent1_200, null);
+                int a1_500 = res.getColor(android.R.color.system_accent1_500, null);
+                int a1_600 = res.getColor(android.R.color.system_accent1_600, null);
+                int a1_700 = res.getColor(android.R.color.system_accent1_700, null);
+                int a1_800 = res.getColor(android.R.color.system_accent1_800, null);
 
-                int a2_100 = res.getColor(android.R.color.system_accent2_100, th);
-                int a2_200 = res.getColor(android.R.color.system_accent2_200, th);
-                int a2_700 = res.getColor(android.R.color.system_accent2_700, th);
-                int a2_800 = res.getColor(android.R.color.system_accent2_800, th);
+                int a2_100 = res.getColor(android.R.color.system_accent2_100, null);
+                int a2_200 = res.getColor(android.R.color.system_accent2_200, null);
+                int a2_700 = res.getColor(android.R.color.system_accent2_700, null);
+                int a2_800 = res.getColor(android.R.color.system_accent2_800, null);
 
-                int n1_0   = res.getColor(android.R.color.system_neutral1_0, th);
-                int n1_10  = res.getColor(android.R.color.system_neutral1_10, th);
-                int n1_50  = res.getColor(android.R.color.system_neutral1_50, th);
-                int n1_800 = res.getColor(android.R.color.system_neutral1_800, th);
-                int n1_900 = res.getColor(android.R.color.system_neutral1_900, th);
+                int n1_0   = res.getColor(android.R.color.system_neutral1_0, null);
+                int n1_10  = res.getColor(android.R.color.system_neutral1_10, null);
+                int n1_50  = res.getColor(android.R.color.system_neutral1_50, null);
+                int n1_800 = res.getColor(android.R.color.system_neutral1_800, null);
+                int n1_900 = res.getColor(android.R.color.system_neutral1_900, null);
 
-                int n2_50  = res.getColor(android.R.color.system_neutral2_50, th);
-                int n2_100 = res.getColor(android.R.color.system_neutral2_100, th);
-                int n2_300 = res.getColor(android.R.color.system_neutral2_300, th);
-                int n2_600 = res.getColor(android.R.color.system_neutral2_600, th);
-                int n2_800 = res.getColor(android.R.color.system_neutral2_800, th);
+                int n2_50  = res.getColor(android.R.color.system_neutral2_50, null);
+                int n2_100 = res.getColor(android.R.color.system_neutral2_100, null);
+                int n2_300 = res.getColor(android.R.color.system_neutral2_300, null);
+                int n2_600 = res.getColor(android.R.color.system_neutral2_600, null);
+                int n2_800 = res.getColor(android.R.color.system_neutral2_800, null);
 
                 // --- DARK PALETTE (Monet Dark or Monet + AMOLED) ---
                 int darkMainSurface = blend(n1_900, 0xFF000000, 0.25f);
@@ -738,10 +659,6 @@ public final class VortexGramMonet {
 
     private static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
-    }
-
-    private static double luminance(int color) {
-        return (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0;
     }
 
     private static String hexRgb(int color) {
