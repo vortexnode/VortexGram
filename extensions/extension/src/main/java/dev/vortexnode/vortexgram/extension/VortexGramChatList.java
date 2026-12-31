@@ -125,6 +125,7 @@ public final class VortexGramChatList {
     // Weak references to active UI objects
     private static volatile WeakReference<Object> activeMainTabsRef = new WeakReference<>(null);
     private static volatile WeakReference<FrameLayout> activeBottomBarRef = new WeakReference<>(null);
+    private static volatile WeakReference<View> activeBottomTabsViewRef = new WeakReference<>(null);
     private static volatile WeakReference<View> activeBottomFadeRef = new WeakReference<>(null);
     private static volatile WeakReference<Object> activeDialogsRef = new WeakReference<>(null);
     private static volatile WeakReference<DownloadsBadgeView> activeDlViewRef = new WeakReference<>(null);
@@ -136,7 +137,9 @@ public final class VortexGramChatList {
     private static volatile float currentBottomFoldersTy = 0f;
     private static volatile android.animation.ValueAnimator bottomFoldersTyAnimator = null;
     private static volatile int lastLoggedBottomFoldersMode = -1;
-    private static volatile int lastLoggedBottomFoldersMargin = -1;
+    private static volatile int lastLoggedBottomFoldersTargetTop = -1;
+    private static final int[] tmpBottomLocA = new int[2];
+    private static final int[] tmpBottomLocB = new int[2];
     private static volatile long lastCancelAllScanMs = 0L;
     private static final Map<Class<?>, Method> textMethodCache = new HashMap<>();
 
@@ -492,6 +495,7 @@ public final class VortexGramChatList {
         boolean compact = (mode == BOTTOM_BAR_COMPACT);
         View tabsLayoutView = getFieldAs(mainTabsActivity, mtLayoutField, View.class);
         if (tabsLayoutView != null) {
+            activeBottomTabsViewRef = new WeakReference<>(tabsLayoutView);
             ViewGroup.LayoutParams tlp = tabsLayoutView.getLayoutParams();
             int wantTabsH = compact ? dp(ctx, 56) : dp(ctx, 72);
             if (tlp != null && tlp.height != wantTabsH) {
@@ -3738,6 +3742,59 @@ public final class VortexGramChatList {
         }
     }
 
+    private static float computeTargetBottomFoldersTy(Context ctx, View filterTabs, boolean hiddenScrollState, int[] outDebug) {
+        View root = filterTabs.getRootView();
+        int screenH = (root != null && root.getHeight() > 0)
+            ? root.getHeight()
+            : ctx.getResources().getDisplayMetrics().heightPixels;
+        int navH = getNavBarInsetPx(ctx, filterTabs);
+        int mode = VortexGramPrefs.getBottomBarMode(ctx);
+        int ftH = filterTabs.getHeight() > 0 ? filterTabs.getHeight() : dp(ctx, 44);
+
+        int barVisualTop = -1;
+        int targetWindowBottom;
+        if (mode == BOTTOM_BAR_HIDDEN || hiddenScrollState) {
+            targetWindowBottom = screenH - navH - dp(ctx, 8);
+        } else {
+            View tabsView = activeBottomTabsViewRef.get();
+            FrameLayout wrapper = activeBottomBarRef.get();
+            if (tabsView != null && tabsView.getVisibility() == View.VISIBLE && tabsView.getHeight() > 0 && tabsView.isAttachedToWindow()) {
+                tabsView.getLocationInWindow(tmpBottomLocA);
+                float ancTy = (wrapper != null ? wrapper.getTranslationY() : 0f) + tabsView.getTranslationY();
+                int restTop = tmpBottomLocA[1] - Math.round(ancTy) + tabsView.getPaddingTop();
+                if (restTop > screenH / 2 && restTop < screenH) {
+                    barVisualTop = restTop;
+                }
+            }
+            if (barVisualTop < 0 && wrapper != null && wrapper.getVisibility() == View.VISIBLE && wrapper.getHeight() > 0 && wrapper.isAttachedToWindow()) {
+                wrapper.getLocationInWindow(tmpBottomLocA);
+                int restTop = tmpBottomLocA[1] - Math.round(wrapper.getTranslationY()) + wrapper.getPaddingTop();
+                if (restTop > screenH / 2 && restTop < screenH) {
+                    barVisualTop = restTop;
+                }
+            }
+            if (barVisualTop > 0) {
+                targetWindowBottom = barVisualTop - dp(ctx, 8);
+            } else {
+                int fallbackBarDp = (mode == BOTTOM_BAR_COMPACT) ? 62 : 78;
+                targetWindowBottom = screenH - navH - dp(ctx, fallbackBarDp);
+            }
+        }
+
+        filterTabs.getLocationInWindow(tmpBottomLocB);
+        float laidOutWindowTop = tmpBottomLocB[1] - filterTabs.getTranslationY();
+        float targetWindowTop = targetWindowBottom - ftH;
+        float wantTy = targetWindowTop - laidOutWindowTop;
+        if (outDebug != null && outDebug.length >= 5) {
+            outDebug[0] = screenH;
+            outDebug[1] = navH;
+            outDebug[2] = barVisualTop;
+            outDebug[3] = Math.round(laidOutWindowTop);
+            outDebug[4] = Math.round(targetWindowTop);
+        }
+        return wantTy;
+    }
+
     private static void ensureBottomFoldersPreDrawGuard(final View filterTabs) {
         if (filterTabs == null || filterTabs.getTag(TAG_BOTTOM_FOLDERS_PREDRAW) != null) return;
         filterTabs.setTag(TAG_BOTTOM_FOLDERS_PREDRAW, Boolean.TRUE);
@@ -3747,7 +3804,9 @@ public final class VortexGramChatList {
                     Context c = filterTabs.getContext();
                     if (c == null || !VortexGramPrefs.isFoldersAtBottomEnabled(c)) return true;
                     if (bottomFoldersTyAnimator != null && bottomFoldersTyAnimator.isRunning()) return true;
-                    float want = currentBottomFoldersTy;
+                    int mode = VortexGramPrefs.getBottomBarMode(c);
+                    boolean hiddenScroll = (mode == BOTTOM_BAR_HIDE_ON_SCROLL && bottomBarHiddenByScroll);
+                    float want = computeTargetBottomFoldersTy(c, filterTabs, hiddenScroll, null);
                     if (Math.abs(filterTabs.getTranslationY() - want) > 0.5f) {
                         setBottomFoldersTranslationYDirect(filterTabs, want);
                     }
@@ -3755,47 +3814,6 @@ public final class VortexGramChatList {
                 return true;
             });
         } catch (Throwable ignored) {}
-    }
-
-    private static int computeBottomFoldersMarginPx(Context ctx, View filterTabs) {
-        int navH = getNavBarInsetPx(ctx, filterTabs);
-        int mode = VortexGramPrefs.getBottomBarMode(ctx);
-        if (mode == BOTTOM_BAR_HIDDEN) {
-            return navH + dp(ctx, 8);
-        }
-        FrameLayout bar = activeBottomBarRef.get();
-        if (bar != null && bar.getVisibility() == View.VISIBLE && bar.getHeight() > 0) {
-            int barTopFromBottom = 0;
-            if (bar.getParent() instanceof View) {
-                int ph = ((View) bar.getParent()).getHeight();
-                if (ph > 0 && bar.getTop() > 0 && bar.getTop() < ph) {
-                    barTopFromBottom = ph - bar.getTop();
-                }
-            }
-            if (barTopFromBottom <= 0) {
-                int extraMargin = 0;
-                ViewGroup.LayoutParams blp = bar.getLayoutParams();
-                if (blp instanceof ViewGroup.MarginLayoutParams) {
-                    extraMargin = Math.max(0, ((ViewGroup.MarginLayoutParams) blp).bottomMargin);
-                }
-                barTopFromBottom = bar.getHeight() + extraMargin;
-            }
-            if (barTopFromBottom > navH + dp(ctx, 24)) {
-                return barTopFromBottom + dp(ctx, 6);
-            }
-        }
-        int fallbackBarDp = (mode == BOTTOM_BAR_COMPACT) ? 62 : 78;
-        return navH + dp(ctx, fallbackBarDp);
-    }
-
-    private static float computeBottomFoldersScrollTranslationY(Context ctx, View filterTabs, int bottomMarginPx) {
-        int mode = VortexGramPrefs.getBottomBarMode(ctx);
-        if (mode == BOTTOM_BAR_HIDE_ON_SCROLL && bottomBarHiddenByScroll) {
-            int navH = getNavBarInsetPx(ctx, filterTabs);
-            int hiddenMargin = navH + dp(ctx, 8);
-            return Math.max(0, bottomMarginPx - hiddenMargin);
-        }
-        return 0f;
     }
 
     public static void syncFilterTabsBottomPosition(Object dialogsActivity) {
@@ -3814,28 +3832,29 @@ public final class VortexGramChatList {
             boolean atBottom = VortexGramPrefs.isFoldersAtBottomEnabled(ctx);
             if (atBottom) {
                 ensureBottomFoldersPreDrawGuard(filterTabs);
-                int wantBottom = computeBottomFoldersMarginPx(ctx, filterTabs);
-                boolean changed = (lp.gravity != (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL))
-                    || (lp.topMargin != 0)
-                    || (lp.bottomMargin != wantBottom);
-                if (changed) {
-                    lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                // Keep stock Gravity.TOP layout (0 margins) and position via exact window-space translationY,
+                // completely immune to parent ContentView height/offset differences.
+                if (lp.gravity != Gravity.TOP || lp.topMargin != 0 || lp.bottomMargin != 0) {
+                    lp.gravity = Gravity.TOP;
                     lp.topMargin = 0;
-                    lp.bottomMargin = wantBottom;
+                    lp.bottomMargin = 0;
                     filterTabs.setLayoutParams(lp);
                 }
-                float wantTy = computeBottomFoldersScrollTranslationY(ctx, filterTabs, wantBottom);
+                int mode = VortexGramPrefs.getBottomBarMode(ctx);
+                boolean hiddenScroll = (mode == BOTTOM_BAR_HIDE_ON_SCROLL && bottomBarHiddenByScroll);
+                int[] dbg = new int[5];
+                float wantTy = computeTargetBottomFoldersTy(ctx, filterTabs, hiddenScroll, dbg);
                 if (bottomFoldersTyAnimator == null || !bottomFoldersTyAnimator.isRunning()) {
                     setBottomFoldersTranslationYDirect(filterTabs, wantTy);
                 }
-                int mode = VortexGramPrefs.getBottomBarMode(ctx);
-                if (mode != lastLoggedBottomFoldersMode || wantBottom != lastLoggedBottomFoldersMargin) {
+                if (mode != lastLoggedBottomFoldersMode || dbg[4] != lastLoggedBottomFoldersTargetTop) {
                     lastLoggedBottomFoldersMode = mode;
-                    lastLoggedBottomFoldersMargin = wantBottom;
-                    int navH = getNavBarInsetPx(ctx, filterTabs);
+                    lastLoggedBottomFoldersTargetTop = dbg[4];
                     VortexGramLogManager.d(ctx, TAG + "bottomFolders mode=" + mode
-                        + " navH=" + navH + " wantBottom=" + wantBottom
-                        + " ty=" + wantTy + " h=" + filterTabs.getHeight());
+                        + " screenH=" + dbg[0] + " navH=" + dbg[1]
+                        + " barTop=" + dbg[2] + " laidTop=" + dbg[3]
+                        + " targetTop=" + dbg[4] + " ty=" + Math.round(wantTy)
+                        + " h=" + filterTabs.getHeight());
                 }
             } else {
                 if (bottomFoldersTyAnimator != null) {
@@ -3844,7 +3863,7 @@ public final class VortexGramChatList {
                 }
                 currentBottomFoldersTy = 0f;
                 lastLoggedBottomFoldersMode = -1;
-                lastLoggedBottomFoldersMargin = -1;
+                lastLoggedBottomFoldersTargetTop = -1;
                 if (lp.gravity != Gravity.TOP || lp.bottomMargin != 0) {
                     lp.gravity = Gravity.TOP;
                     lp.topMargin = 0;
@@ -3863,11 +3882,7 @@ public final class VortexGramChatList {
             if (ctx == null || !VortexGramPrefs.isFoldersAtBottomEnabled(ctx)) return;
             View filterTabs = getFieldAs(dlg, fDlgFilterTabsField, View.class);
             if (filterTabs == null || filterTabs.getVisibility() != View.VISIBLE) return;
-            ViewGroup.LayoutParams rawLp = filterTabs.getLayoutParams();
-            int curBottomMargin = (rawLp instanceof ViewGroup.MarginLayoutParams)
-                ? ((ViewGroup.MarginLayoutParams) rawLp).bottomMargin : computeBottomFoldersMarginPx(ctx, filterTabs);
-            int navH = getNavBarInsetPx(ctx, filterTabs);
-            float targetY = hide ? Math.max(0, curBottomMargin - (navH + dp(ctx, 8))) : 0f;
+            float targetY = computeTargetBottomFoldersTy(ctx, filterTabs, hide, null);
             if (bottomFoldersTyAnimator != null) {
                 bottomFoldersTyAnimator.cancel();
                 bottomFoldersTyAnimator = null;
