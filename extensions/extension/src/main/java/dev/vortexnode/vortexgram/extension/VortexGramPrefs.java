@@ -150,6 +150,12 @@ public final class VortexGramPrefs {
     private static final String KEY_ARCHIVE_AS_TAB = "vg_archive_as_tab";
     private static final String KEY_FOLDER_UNREAD_MODE = "vg_folder_unread_mode";
     private static final String KEY_FOLDERS_AT_BOTTOM = "vg_folders_at_bottom";
+    private static final String KEY_UNREAD_CHATS_FIRST = "vg_unread_chats_first";
+    private static final String KEY_RECENT_CHATS_BAR = "vg_recent_chats_bar";
+    private static final String KEY_RECENT_CHATS_COUNT = "vg_recent_chats_count";
+    private static final String KEY_RECENT_CHATS_SIDE = "vg_recent_chats_side";
+    private static final String KEY_RECENT_CHATS_Y_FRAC = "vg_recent_chats_y_frac";
+    private static final String KEY_RECENT_CHATS_HISTORY = "vg_recent_chats_history";
     private static final String KEY_PLAY_GIF_AS_VIDEO = "vg_play_gif_as_video";
     private static final String KEY_CUSTOM_FOLDER_ORDER = "vg_custom_folder_order";
     private static final String KEY_LOG_EXPORT_TREE_URI = "vg_log_export_tree_uri";
@@ -206,6 +212,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_ONEUI_FOLDER_CHIP_089 = "feat_oneui_folder_chip_089";
     public static final String FEATURE_CHAT_LIST_PRO_090 = "feat_chat_list_pro_090";
     public static final String FEATURE_CHAT_LIST_FOLDERS_091 = "feat_chat_list_folders_091";
+    public static final String FEATURE_CHAT_LIST_STAGE53_129 = "feat_chat_list_stage53_129";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -258,7 +265,8 @@ public final class VortexGramPrefs {
         FEATURE_LOCKSCREEN_PLAYER_086,
         FEATURE_ONEUI_FOLDER_CHIP_089,
         FEATURE_CHAT_LIST_PRO_090,
-        FEATURE_CHAT_LIST_FOLDERS_091
+        FEATURE_CHAT_LIST_FOLDERS_091,
+        FEATURE_CHAT_LIST_STAGE53_129
     };
 
     private static volatile Context appContext;
@@ -1612,6 +1620,71 @@ public final class VortexGramPrefs {
     public static void setFoldersAtBottomEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_FOLDERS_AT_BOTTOM, enabled).apply();
+    }
+
+    public static int getUnreadChatsFirstMode(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = (p != null) ? p.getInt(KEY_UNREAD_CHATS_FIRST, 0) : 0;
+        return (v >= 0 && v <= 2) ? v : 0;
+    }
+
+    public static void setUnreadChatsFirstMode(Context ctx, int mode) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_UNREAD_CHATS_FIRST, Math.max(0, Math.min(2, mode))).apply();
+    }
+
+    public static boolean isRecentChatsBarEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_RECENT_CHATS_BAR, false);
+    }
+
+    public static void setRecentChatsBarEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_RECENT_CHATS_BAR, enabled).apply();
+    }
+
+    public static int getRecentChatsCount(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = (p != null) ? p.getInt(KEY_RECENT_CHATS_COUNT, 7) : 7;
+        return (v == 5 || v == 7 || v == 10) ? v : 7;
+    }
+
+    public static void setRecentChatsCount(Context ctx, int count) {
+        int c = (count == 5 || count == 7 || count == 10) ? count : 7;
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putInt(KEY_RECENT_CHATS_COUNT, c).apply();
+    }
+
+    public static int getRecentChatsSide(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = (p != null) ? p.getInt(KEY_RECENT_CHATS_SIDE, 0) : 0;
+        return (v == 1) ? 1 : 0;
+    }
+
+    public static float getRecentChatsYFrac(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        float v = (p != null) ? p.getFloat(KEY_RECENT_CHATS_Y_FRAC, 0f) : 0f;
+        return Math.max(0f, Math.min(1f, v));
+    }
+
+    public static void setRecentChatsPosition(Context ctx, int side, float yFrac) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) {
+            p.edit()
+                .putInt(KEY_RECENT_CHATS_SIDE, (side == 1) ? 1 : 0)
+                .putFloat(KEY_RECENT_CHATS_Y_FRAC, Math.max(0f, Math.min(1f, yFrac)))
+                .apply();
+        }
+    }
+
+    public static String getRecentChatsHistory(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getString(KEY_RECENT_CHATS_HISTORY, "") : "";
+    }
+
+    public static void setRecentChatsHistory(Context ctx, String csv) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putString(KEY_RECENT_CHATS_HISTORY, csv != null ? csv : "").apply();
     }
 
     public static boolean isPlayGifAsVideoEnabled(Context ctx) {

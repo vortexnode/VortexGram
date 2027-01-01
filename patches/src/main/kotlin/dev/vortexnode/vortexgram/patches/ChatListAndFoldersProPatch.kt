@@ -14,6 +14,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
 
 private const val CHAT_LIST_HELPER_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramChatList;"
+private const val RECENT_CHATS_HELPER_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramRecentChats;"
 
 private fun String.toJavaClassName(): String =
     removePrefix("L").removeSuffix(";").replace('/', '.')
@@ -45,7 +46,9 @@ val chatListAndFoldersProPatch = bytecodePatch(
         "• Folder unread counters (Standard / Unmuted only / Hidden)" +
         "\n• Virtual Archive as a separate local folder tab (isolated from Telegram servers)" +
         "\n• 1-tap Mark all as read in folder tab menu, Create folders by type, Unblock all & Recalculate counters" +
-        "\n• Folder tabs at the bottom of the screen (syncs with all 4 bottom-bar modes & removes top gap)",
+        "\n• Folder tabs at the bottom of the screen (syncs with all 4 bottom-bar modes & removes top gap)" +
+        "\n• Unread chats first (All unread / Unmuted only, placed right below pinned chats)" +
+        "\n• Floating frosted-glass Recent Chats button inside open chats (draggable to either edge with 5/7/10 quick-switch avatars)",
     default = true,
 ) {
     compatibleWith(TELEGRAM_COMPAT)
@@ -1342,20 +1345,57 @@ val chatListAndFoldersProPatch = bytecodePatch(
                     val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
                     fRef != null && fRef.definingClass == dialogFilterType && fRef.name in targetFields
                 }.reversed()
+                // Stage 5.3.1: also collect normal MessagesController.getDialogs(I) return sites
+                val getDialogsRetSites = mutableListOf<Pair<Int, Int>>() // (returnIdx, retReg)
+                if (msgCtrlType.isNotEmpty() && msgGetDialogsMethod.isNotEmpty()) {
+                    for (i in 0 until insns.size - 2) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (ref != null && ref.definingClass == msgCtrlType && ref.name == msgGetDialogsMethod
+                            && ref.parameterTypes.size == 1 && ref.parameterTypes[0] == "I"
+                            && insns[i + 1].opcode == Opcode.MOVE_RESULT_OBJECT
+                            && insns[i + 2].opcode == Opcode.RETURN_OBJECT
+                        ) {
+                            val r = (insns[i + 2] as OneRegisterInstruction).registerA
+                            getDialogsRetSites.add((i + 2) to r)
+                        }
+                    }
+                }
+                // Merge folder-return sites and getDialogs(I) return sites in strict descending index order
+                val allSites = mutableListOf<Triple<Int, String, Int>>() // (idx, kind, reg)
                 for (i in matchIndices) {
                     val iget = insns[i] as TwoRegisterInstruction
-                    val filterReg = iget.registerB
-                    val lbl = "vg_orig_arch_dlgs_$i"
-                    getDialogsArrM.addInstructions(
-                        i + 1,
-                        """
-                        invoke-static/range {v$filterReg .. v$filterReg}, $CHAT_LIST_HELPER_CLASS->resolveVirtualArchiveDialogs(Ljava/lang/Object;)Ljava/util/ArrayList;
-                        move-result-object v0
-                        if-eqz v0, :$lbl
-                        return-object v0
-                        :$lbl
-                        """.trimIndent(),
-                    )
+                    allSites.add(Triple(i, "folder", iget.registerB))
+                }
+                for ((retIdx, retReg) in getDialogsRetSites) {
+                    allSites.add(Triple(retIdx, "main", retReg))
+                }
+                allSites.sortByDescending { it.first }
+                for ((idx, kind, reg) in allSites) {
+                    if (kind == "folder") {
+                        val iget = insns[idx] as TwoRegisterInstruction
+                        val retReg = iget.registerA
+                        val lbl = "vg_orig_arch_dlgs_$idx"
+                        getDialogsArrM.addInstructions(
+                            idx + 1,
+                            """
+                            invoke-static/range {v$reg .. v$reg}, $CHAT_LIST_HELPER_CLASS->resolveVirtualArchiveDialogs(Ljava/lang/Object;)Ljava/util/ArrayList;
+                            move-result-object v0
+                            if-eqz v0, :$lbl
+                            return-object v0
+                            :$lbl
+                            invoke-static/range {v$retReg .. v$retReg}, $CHAT_LIST_HELPER_CLASS->applyUnreadFirst(Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                            move-result-object v$retReg
+                            """.trimIndent(),
+                        )
+                    } else {
+                        getDialogsArrM.addInstructions(
+                            idx,
+                            """
+                            invoke-static/range {v$reg .. v$reg}, $CHAT_LIST_HELPER_CLASS->applyUnreadFirst(Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                            move-result-object v$reg
+                            """.trimIndent(),
+                        )
+                    }
                 }
             }
         }
@@ -1621,6 +1661,159 @@ val chatListAndFoldersProPatch = bytecodePatch(
             }
         }
 
+        // 5c. Stage 5.3.3: Floating frosted-glass Recent Chats button in ChatActivity
+        var chatDialogIdField = ""
+        var msgGetUserMethod = ""
+        var msgGetChatMethod = ""
+        var imgSetForUserOrChat = ""
+        var imgDraw = ""
+        var imgSetCoords = ""
+        var imgAttach = ""
+        var imgDetach = ""
+        var imgClear = ""
+
+        if (msgCtrlType.isNotEmpty()) {
+            classDefByOrNull(msgCtrlType)?.methods?.forEach { m ->
+                if (m.parameters.size == 1 && m.parameters[0].type == "Ljava/lang/Long;") {
+                    val retCls = classDefByOrNull(m.returnType)
+                    if (retCls != null) {
+                        val fNames = retCls.fields.map { it.name }.toSet()
+                        if (msgGetUserMethod.isEmpty() && "first_name" in fNames && "phone" in fNames) {
+                            msgGetUserMethod = m.name
+                        } else if (msgGetChatMethod.isEmpty() && "title" in fNames && "participants_count" in fNames) {
+                            msgGetChatMethod = m.name
+                        }
+                    }
+                }
+            }
+        }
+
+        classDefByOrNull("Lorg/telegram/messenger/ImageReceiver;")?.let { irDef ->
+            var attachFlagField = ""
+            for (m in irDef.methods) {
+                val pTypes = m.parameters.map { it.type }
+                if (imgSetForUserOrChat.isEmpty() && pTypes == listOf("Lorg/telegram/tgnet/TLObject;", "Landroid/graphics/drawable/Drawable;", "Ljava/lang/Object;") && m.returnType == "V") {
+                    imgSetForUserOrChat = m.name
+                } else if (imgDraw.isEmpty() && pTypes == listOf("Landroid/graphics/Canvas;") && m.returnType == "Z") {
+                    imgDraw = m.name
+                } else if (imgSetCoords.isEmpty() && pTypes == listOf("F", "F", "F", "F") && m.returnType == "V") {
+                    imgSetCoords = m.name
+                } else if (imgClear.isEmpty() && pTypes.isEmpty() && m.returnType == "V") {
+                    val mInsns = m.implementation?.instructions?.toList() ?: continue
+                    if (mInsns.size in 4..14) {
+                        val callsCancel = mInsns.any {
+                            val ref = (it as? ReferenceInstruction)?.reference as? MethodReference
+                            ref != null && ref.parameterTypes.size == 2 &&
+                                ref.parameterTypes[0] == "Lorg/telegram/messenger/ImageReceiver;" &&
+                                ref.parameterTypes[1] == "Z" && ref.returnType == "V"
+                        }
+                        if (callsCancel) imgClear = m.name
+                    }
+                }
+            }
+            for (m in irDef.methods) {
+                if (m.parameters.isEmpty() && m.returnType == "Z") {
+                    val mInsns = m.implementation?.instructions?.toList() ?: continue
+                    if (mInsns.size > 15 && mInsns[0].opcode == Opcode.IGET_BOOLEAN) {
+                        val fRef = (mInsns[0] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fRef != null && fRef.definingClass == irDef.type) {
+                            val writesSame = mInsns.take(10).any {
+                                it.opcode == Opcode.IPUT_BOOLEAN &&
+                                    ((it as? ReferenceInstruction)?.reference as? FieldReference)?.name == fRef.name
+                            }
+                            if (writesSame) {
+                                imgAttach = m.name
+                                attachFlagField = fRef.name
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            if (attachFlagField.isNotEmpty()) {
+                for (m in irDef.methods) {
+                    if (m.parameters.isEmpty() && m.returnType == "V") {
+                        val mInsns = m.implementation?.instructions?.toList() ?: continue
+                        if (mInsns.size > 15 && mInsns[0].opcode == Opcode.IGET_BOOLEAN) {
+                            val fRef = (mInsns[0] as? ReferenceInstruction)?.reference as? FieldReference
+                            if (fRef != null && fRef.definingClass == irDef.type && fRef.name == attachFlagField) {
+                                imgDetach = m.name
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (chatActivityType != null) {
+            val chatDef = classDefByOrNull(chatActivityType!!)
+            if (chatDef != null) {
+                val mutChat = mutableClassDefBy(chatDef)
+                // Resolve dialog_id field structurally from onFragmentCreate()Z (iput-wide right after neg-long)
+                val onCreateM = mutChat.methods.firstOrNull {
+                    it.name == "onFragmentCreate" && it.parameters.isEmpty() && it.returnType == "Z"
+                }
+                if (onCreateM?.implementation != null) {
+                    val insns = onCreateM.implementation!!.instructions.toList()
+                    for (i in 0 until insns.size - 1) {
+                        if (insns[i].opcode == Opcode.NEG_LONG) {
+                            for (j in (i + 1) until minOf(insns.size, i + 4)) {
+                                if (insns[j].opcode == Opcode.IPUT_WIDE) {
+                                    val fRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fRef != null && fRef.definingClass == chatActivityType && fRef.type == "J") {
+                                        chatDialogIdField = fRef.name
+                                        break
+                                    }
+                                }
+                            }
+                            if (chatDialogIdField.isNotEmpty()) break
+                        }
+                    }
+                }
+
+                // Hook ChatActivity.createView(Context)View right before return-object
+                val createViewM = mutChat.methods.firstOrNull {
+                    it.name == "createView" && it.parameters.size == 1 &&
+                        it.parameters[0].type == "Landroid/content/Context;" &&
+                        it.returnType == "Landroid/view/View;"
+                }
+                if (createViewM?.implementation != null) {
+                    val insns = createViewM.implementation!!.instructions.toList()
+                    val retIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_OBJECT }
+                    if (retIdx > 0 && insns[retIdx - 1].opcode == Opcode.IGET_OBJECT) {
+                        val iget = insns[retIdx - 1] as TwoRegisterInstruction
+                        val fRef = (insns[retIdx - 1] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (fRef != null && fRef.name == "fragmentView") {
+                            val thisReg = iget.registerB
+                            val viewReg = iget.registerA
+                            if (thisReg in 0..15 && viewReg in 0..15) {
+                                createViewM.addInstructions(
+                                    retIdx,
+                                    "invoke-static {v$thisReg, v$viewReg}, $RECENT_CHATS_HELPER_CLASS->onChatCreated(Ljava/lang/Object;Landroid/view/View;)V",
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Hook ChatActivity.onResume()V right after invoke-super
+                val onResumeM = mutChat.methods.firstOrNull {
+                    it.name == "onResume" && it.parameters.isEmpty() && it.returnType == "V"
+                }
+                if (onResumeM?.implementation != null) {
+                    val insns = onResumeM.implementation!!.instructions.toList()
+                    val superIdx = insns.indexOfFirst { it.opcode == Opcode.INVOKE_SUPER }
+                    if (superIdx >= 0) {
+                        onResumeM.addInstructions(
+                            superIdx + 1,
+                            "invoke-static/range {p0 .. p0}, $RECENT_CHATS_HELPER_CLASS->onChatResumed(Ljava/lang/Object;)V",
+                        )
+                    }
+                }
+            }
+        }
+
         // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
         //    and embed resolved R8 metadata directly in VortexGramChatList meta getters.
         val appLoaderDef = findApplicationLoaderDef()
@@ -1660,6 +1853,20 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 0,
                 """
                 const-string v0, "$foldersMeta"
+                return-object v0
+                """.trimIndent(),
+            )
+        }
+
+        val recentMeta = "${chatActivityType?.toJavaClassName().orEmpty()}|$chatDialogIdField|$msgGetDialogsMethod|$msgIsMutedMethod|$msgGetUserMethod|$msgGetChatMethod|$imgSetForUserOrChat|$imgDraw|$imgSetCoords|$imgAttach|$imgDetach|$imgClear"
+        classDefByOrNull(RECENT_CHATS_HELPER_CLASS)?.let { rcDef ->
+            val mutRc = mutableClassDefBy(rcDef)
+            mutRc.methods.firstOrNull {
+                it.name == "getRecentMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$recentMeta"
                 return-object v0
                 """.trimIndent(),
             )

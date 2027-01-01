@@ -84,6 +84,10 @@ public final class VortexGramChatList {
     public static final int FOLDER_UNREAD_UNMUTED = 1;
     public static final int FOLDER_UNREAD_HIDDEN = 2;
 
+    public static final int UNREAD_FIRST_OFF = 0;
+    public static final int UNREAD_FIRST_ALL = 1;
+    public static final int UNREAD_FIRST_UNMUTED = 2;
+
     private static volatile boolean chatListPatched = false;
 
     // Telemetry counters
@@ -94,6 +98,9 @@ public final class VortexGramChatList {
     private static final AtomicInteger proxyPingCount = new AtomicInteger(0);
     private static final AtomicInteger overflowInjectCount = new AtomicInteger(0);
     private static final AtomicInteger fabHideCount = new AtomicInteger(0);
+    private static final AtomicInteger unreadFirstSortCount = new AtomicInteger(0);
+    private static volatile int cachedUnreadFirstMode = -1;
+    private static volatile Field cachedDlgPinnedField = null;
 
     // Parsed R8 metadata (injected at patch time)
     private static volatile boolean metaParsed = false;
@@ -314,7 +321,9 @@ public final class VortexGramChatList {
             + ",px=" + proxyBtnCount.get()
             + ",pings=" + proxyPingCount.get()
             + ",ovf=" + overflowInjectCount.get()
-            + ",fab=" + fabHideCount.get();
+            + ",fab=" + fabHideCount.get()
+            + ",uf=" + unreadFirstSortCount.get()
+            + "," + VortexGramRecentChats.getBridgeStatus();
     }
 
     // =========================================================================
@@ -3002,7 +3011,7 @@ public final class VortexGramChatList {
                 triggerArchiveColdLoad(mc);
             }
             populateFilterDialogLists(filter, arch);
-            return (arch != null) ? arch : new ArrayList<>();
+            return applyUnreadFirst((arch != null) ? arch : new ArrayList<>());
         } catch (Throwable ignored) {
             return null;
         }
@@ -4178,4 +4187,149 @@ public final class VortexGramChatList {
         });
     }
 
+
+    // =========================================================================
+    // Stage 5.3.1: Unread Chats First (right below pinned & folder rows)
+    // =========================================================================
+
+    public static void refreshUnreadFirst(Context ctx) {
+        cachedUnreadFirstMode = (ctx != null) ? VortexGramPrefs.getUnreadChatsFirstMode(ctx) : -1;
+        refreshFolderTabs(ctx);
+    }
+
+    public static ArrayList<?> applyUnreadFirst(ArrayList<?> source) {
+        if (source == null || source.size() <= 1) return source;
+        int mode = cachedUnreadFirstMode;
+        if (mode < 0) {
+            Context ctx = getActiveDialogsContext();
+            if (ctx == null) return source;
+            mode = VortexGramPrefs.getUnreadChatsFirstMode(ctx);
+            cachedUnreadFirstMode = mode;
+        }
+        if (mode == UNREAD_FIRST_OFF) return source;
+
+        ensureMetaParsed();
+        try {
+            Object mc = (mode == UNREAD_FIRST_UNMUTED) ? getActiveMessagesController() : null;
+            int n = source.size();
+            boolean seenNonPinnedRead = false;
+            boolean needsSort = false;
+            boolean[] unreadFlags = new boolean[n];
+            boolean[] topFlags = new boolean[n];
+
+            for (int i = 0; i < n; i++) {
+                Object d = source.get(i);
+                if (d == null) continue;
+                boolean isTop = isDialogPinnedOrFolder(d);
+                topFlags[i] = isTop;
+                if (isTop) {
+                    if (seenNonPinnedRead) needsSort = true;
+                    continue;
+                }
+                boolean unread = isDialogUnreadMatching(d, mc, mode);
+                unreadFlags[i] = unread;
+                if (unread) {
+                    if (seenNonPinnedRead) needsSort = true;
+                } else {
+                    seenNonPinnedRead = true;
+                }
+            }
+            if (!needsSort) return source;
+
+            ArrayList<Object> sorted = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                if (topFlags[i]) sorted.add(source.get(i));
+            }
+            for (int i = 0; i < n; i++) {
+                if (!topFlags[i] && unreadFlags[i]) sorted.add(source.get(i));
+            }
+            for (int i = 0; i < n; i++) {
+                if (!topFlags[i] && !unreadFlags[i]) sorted.add(source.get(i));
+            }
+            int c = unreadFirstSortCount.incrementAndGet();
+            if (c == 1) {
+                VortexGramLogManager.i(getActiveDialogsContext(), TAG + "UnreadFirst active (mode=" + mode + ", size=" + n + ")");
+            }
+            return sorted;
+        } catch (Throwable ignored) {
+            return source;
+        }
+    }
+
+    private static Context getActiveDialogsContext() {
+        Object dlg = (activeDialogsRef != null) ? activeDialogsRef.get() : null;
+        if (dlg != null) {
+            Context c = getFragmentContext(dlg);
+            if (c != null) return c;
+        }
+        Object mt = (activeMainTabsRef != null) ? activeMainTabsRef.get() : null;
+        if (mt != null) {
+            return getFragmentContext(mt);
+        }
+        return null;
+    }
+
+    private static boolean isDialogPinnedOrFolder(Object d) {
+        if (findFieldInHierarchy(d.getClass(), "folder") != null) return true;
+        try {
+            if (cachedDlgPinnedField == null) {
+                cachedDlgPinnedField = findFieldInHierarchy(d.getClass(), "pinned");
+            }
+            if (cachedDlgPinnedField != null && cachedDlgPinnedField.getBoolean(d)) {
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static volatile Method cachedIsMuted3Method = null;
+
+    private static boolean isDialogMutedInternal(Object mc, long did) {
+        if (mc == null || fMsgIsMutedMethod.isEmpty()) return false;
+        try {
+            if (cachedIsMuted3Method == null) {
+                for (Method m : mc.getClass().getDeclaredMethods()) {
+                    if (fMsgIsMutedMethod.equals(m.getName())) {
+                        Class<?>[] pts = m.getParameterTypes();
+                        if (pts.length == 3 && pts[0] == long.class && pts[1] == long.class) {
+                            m.setAccessible(true);
+                            cachedIsMuted3Method = m;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (cachedIsMuted3Method == null) return false;
+            Object res = cachedIsMuted3Method.invoke(mc, did, 0L, null);
+            return (res instanceof Boolean) && (Boolean) res;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isDialogUnreadMatching(Object d, Object mc, int mode) {
+        try {
+            if (cachedDlgUnreadCountField == null) {
+                cachedDlgUnreadCountField = findFieldInHierarchy(d.getClass(), "unread_count");
+            }
+            if (cachedDlgUnreadMarkField == null) {
+                cachedDlgUnreadMarkField = findFieldInHierarchy(d.getClass(), "unread_mark");
+            }
+            int uc = (cachedDlgUnreadCountField != null) ? cachedDlgUnreadCountField.getInt(d) : 0;
+            boolean um = (cachedDlgUnreadMarkField != null) && cachedDlgUnreadMarkField.getBoolean(d);
+            if (uc <= 0 && !um) return false;
+            if (mode == UNREAD_FIRST_UNMUTED && mc != null) {
+                if (cachedDlgIdField == null) {
+                    cachedDlgIdField = findFieldInHierarchy(d.getClass(), "id");
+                }
+                if (cachedDlgIdField != null) {
+                    long did = cachedDlgIdField.getLong(d);
+                    if (isDialogMutedInternal(mc, did)) return false;
+                }
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
 }

@@ -653,7 +653,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
-                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091))),
+                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -1451,6 +1451,35 @@ public class VortexGramSettingsActivity extends Activity {
                     VortexGramLogManager.i(this, "folders_at_bottom=" + checked);
                     VortexGramChatList.refreshBottomFoldersLayout(this);
                 }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            boolean isNew53 = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129);
+            card.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "cl_unread_first"),
+                getUnreadFirstLabel(),
+                isNew53,
+                v -> showUnreadFirstDialog()
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "cl_recent_chats_bar"),
+                VortexGramLocales.t(this, "cl_recent_chats_bar_sub"),
+                VortexGramPrefs.isRecentChatsBarEnabled(this),
+                isNew53,
+                checked -> {
+                    VortexGramPrefs.setRecentChatsBarEnabled(this, checked);
+                    VortexGramLogManager.i(this, "recent_chats_bar=" + checked);
+                }
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            card.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "cl_recent_chats_count"),
+                getRecentChatsCountLabel(),
+                isNew53,
+                v -> showRecentChatsCountDialog()
             ));
             card.addView(VortexGramOneUi.createDivider(this));
         }
@@ -3384,6 +3413,9 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_archive_as_tab"), "archive tab folder separate архив отдельная вкладка папка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_unread_mode"), "unread counter badge muted folders счетчики непрочитанные заглушенные папки" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folders_at_bottom"), "folder tabs bottom bar layout вкладки папок внизу экрана" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_unread_first"), "unread chats first top unmuted непрочитанные первыми сверху незаглушенные" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_recent_chats_bar"), "recent chats floating glass button switch недавние чаты парящая кнопка переключение" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_recent_chats_count"), "recent chats count limit avatars количество недавних чатов аватарки" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_gif"), "confirm gif animation send подтверждение гиф анимация" },
@@ -3646,6 +3678,64 @@ public class VortexGramSettingsActivity extends Activity {
                     VortexGramPrefs.setFolderUnreadMode(this, which);
                     VortexGramLogManager.i(this, "folder_unread_mode=" + which);
                     VortexGramChatList.refreshFolderTabs(this);
+                    d.dismiss();
+                    showPage(PAGE_CHAT_LIST, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
+    }
+
+    private String getUnreadFirstLabel() {
+        int m = VortexGramPrefs.getUnreadChatsFirstMode(this);
+        if (m == VortexGramChatList.UNREAD_FIRST_ALL) return VortexGramLocales.t(this, "cl_unread_first_all");
+        if (m == VortexGramChatList.UNREAD_FIRST_UNMUTED) return VortexGramLocales.t(this, "cl_unread_first_unmuted");
+        return VortexGramLocales.t(this, "cl_unread_first_off");
+    }
+
+    private void showUnreadFirstDialog() {
+        final String[] labels = {
+            VortexGramLocales.t(this, "cl_unread_first_off"),
+            VortexGramLocales.t(this, "cl_unread_first_all"),
+            VortexGramLocales.t(this, "cl_unread_first_unmuted")
+        };
+        int cur = VortexGramPrefs.getUnreadChatsFirstMode(this);
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "cl_unread_first"))
+            .setSingleChoiceItems(labels, cur, (d, which) -> {
+                if (which >= 0 && which < labels.length) {
+                    VortexGramPrefs.setUnreadChatsFirstMode(this, which);
+                    VortexGramLogManager.i(this, "unread_chats_first=" + which);
+                    VortexGramChatList.refreshUnreadFirst(this);
+                    d.dismiss();
+                    showPage(PAGE_CHAT_LIST, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
+    }
+
+    private String getRecentChatsCountLabel() {
+        int c = VortexGramPrefs.getRecentChatsCount(this);
+        return VortexGramLocales.t(this, "cl_recent_chats_count_val").replace("%d", String.valueOf(c));
+    }
+
+    private void showRecentChatsCountDialog() {
+        final int[] counts = { 5, 7, 10 };
+        final String fmt = VortexGramLocales.t(this, "cl_recent_chats_count_val");
+        final String[] labels = new String[counts.length];
+        int cur = VortexGramPrefs.getRecentChatsCount(this);
+        int checkedIdx = 1;
+        for (int i = 0; i < counts.length; i++) {
+            labels[i] = fmt.replace("%d", String.valueOf(counts[i]));
+            if (counts[i] == cur) checkedIdx = i;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "cl_recent_chats_count"))
+            .setSingleChoiceItems(labels, checkedIdx, (d, which) -> {
+                if (which >= 0 && which < counts.length) {
+                    VortexGramPrefs.setRecentChatsCount(this, counts[which]);
+                    VortexGramLogManager.i(this, "recent_chats_count=" + counts[which]);
                     d.dismiss();
                     showPage(PAGE_CHAT_LIST, false, false);
                 }
