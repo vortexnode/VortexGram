@@ -1383,7 +1383,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             if-eqz v0, :$lbl
                             return-object v0
                             :$lbl
-                            invoke-static/range {v$retReg .. v$retReg}, $CHAT_LIST_HELPER_CLASS->applyUnreadFirst(Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                            invoke-static {v$reg, v$retReg}, $CHAT_LIST_HELPER_CLASS->applyUnreadFirstForFilter(Ljava/lang/Object;Ljava/util/ArrayList;)Ljava/util/ArrayList;
                             move-result-object v$retReg
                             """.trimIndent(),
                         )

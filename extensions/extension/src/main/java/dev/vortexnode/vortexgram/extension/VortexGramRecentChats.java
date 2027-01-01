@@ -38,6 +38,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
@@ -557,10 +558,10 @@ public final class VortexGramRecentChats {
             int btnSize = dp(ctx, 38);
             int marginX = dp(ctx, 10);
 
-            // Detect ActionBar + visible top banners (pinned message / player / call bar)
-            int topBound = dp(ctx, 88);
+            // Accurate topSafeY anchored strictly to BaseFragment.actionBar + visible pinned/player bar
+            int actionBarBottom = resolveActionBarBottom(chatActivityRef.get(), ctx);
+            int topBound = actionBarBottom;
             int bottomBound = ph - dp(ctx, 76) - btnSize;
-            int maxTopBannerScan = dp(ctx, 260);
             int count = root.getChildCount();
             for (int i = 0; i < count; i++) {
                 View c = root.getChildAt(i);
@@ -576,19 +577,24 @@ public final class VortexGramRecentChats {
                     }
                     continue;
                 }
-                // Top bars (ActionBar, pinned message bar, audio/call context bar)
+                // Only actual slim top banners directly under ActionBar (pinned message ~48dp, player ~36dp)
                 int cTop = (int) (c.getTop() + c.getTranslationY());
                 int cBot = cTop + ch;
-                if (cTop >= -dp(ctx, 4) && cBot <= maxTopBannerScan
-                    && ch <= dp(ctx, 120) && c.getWidth() >= pw * 0.7f
-                    && c.getAlpha() > 0.1f) {
+                if (cTop >= actionBarBottom - dp(ctx, 6)
+                    && cTop <= actionBarBottom + dp(ctx, 56)
+                    && ch >= dp(ctx, 28) && ch <= dp(ctx, 64)
+                    && c.getWidth() >= pw * 0.8f
+                    && c.getAlpha() > 0.5f) {
                     if (cBot > topBound) {
                         topBound = cBot;
                     }
                 }
             }
+            // Hard cap so invisible overlay children can never trap the button in the middle of the screen
+            int maxTopBound = actionBarBottom + dp(ctx, 60);
+            if (topBound > maxTopBound) topBound = maxTopBound;
 
-            topSafeY = topBound + dp(ctx, 8);
+            topSafeY = topBound + dp(ctx, 6);
             bottomSafeY = Math.max(topSafeY + dp(ctx, 8), bottomBound);
 
             float targetX = (side == 1) ? marginX : (pw - btnSize - marginX);
@@ -601,11 +607,13 @@ public final class VortexGramRecentChats {
                     .translationY(targetY)
                     .setDuration(220)
                     .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(this::updateGestureExclusion)
                     .start();
             } else {
                 collapsedBtn.setTranslationX(targetX);
                 collapsedBtn.setTranslationY(targetY);
                 positionInitialized = true;
+                updateGestureExclusion();
             }
         }
 
@@ -621,6 +629,9 @@ public final class VortexGramRecentChats {
                     if (expanded) return false;
                     switch (ev.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
+                            if (v.getParent() != null) {
+                                v.getParent().requestDisallowInterceptTouchEvent(true);
+                            }
                             uiHandler.removeCallbacks(restoreAlphaRunnable);
                             v.animate().cancel();
                             v.setAlpha(1f);
@@ -632,6 +643,9 @@ public final class VortexGramRecentChats {
                             return true;
 
                         case MotionEvent.ACTION_MOVE: {
+                            if (v.getParent() != null) {
+                                v.getParent().requestDisallowInterceptTouchEvent(true);
+                            }
                             float dx = ev.getRawX() - downRawX;
                             float dy = ev.getRawY() - downRawY;
                             if (!dragging && (dx * dx + dy * dy) > (touchSlop * touchSlop)) {
@@ -653,6 +667,9 @@ public final class VortexGramRecentChats {
 
                         case MotionEvent.ACTION_UP:
                         case MotionEvent.ACTION_CANCEL:
+                            if (v.getParent() != null) {
+                                v.getParent().requestDisallowInterceptTouchEvent(false);
+                            }
                             if (dragging) {
                                 v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
                                 int pw = getWidth();
@@ -802,6 +819,48 @@ public final class VortexGramRecentChats {
             } catch (Throwable t) {
                 VortexGramLogManager.e(getContext(), TAG + "switch err", t);
             }
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                boolean hit = false;
+                if (!expanded && collapsedBtn.getVisibility() == VISIBLE) {
+                    float bx = collapsedBtn.getTranslationX();
+                    float by = collapsedBtn.getTranslationY();
+                    int pad = dp(getContext(), 6);
+                    float x = ev.getX();
+                    float y = ev.getY();
+                    if (x >= bx - pad && x <= bx + collapsedBtn.getWidth() + pad
+                        && y >= by - pad && y <= by + collapsedBtn.getHeight() + pad) {
+                        hit = true;
+                    }
+                } else if (expanded && expandedPanel.getVisibility() == VISIBLE) {
+                    hit = true;
+                }
+                if (hit && getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                }
+            } else if (ev.getActionMasked() == MotionEvent.ACTION_UP
+                || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                if (getParent() != null) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
+                }
+            }
+            return super.dispatchTouchEvent(ev);
+        }
+
+        private void updateGestureExclusion() {
+            if (Build.VERSION.SDK_INT < 29) return;
+            int w = collapsedBtn.getWidth();
+            int h = collapsedBtn.getHeight();
+            if (w <= 0 || h <= 0) return;
+            int pad = dp(getContext(), 6);
+            int l = Math.max(0, Math.round(collapsedBtn.getTranslationX()) - pad);
+            int t = Math.max(0, Math.round(collapsedBtn.getTranslationY()) - pad);
+            int r = l + w + pad * 2;
+            int b = t + h + pad * 2;
+            setSystemGestureExclusionRects(Collections.singletonList(new Rect(l, t, r, b)));
         }
 
         @Override
@@ -1471,6 +1530,25 @@ public final class VortexGramRecentChats {
             }
         } catch (Throwable ignored) {}
         return 0L;
+    }
+
+    private static int resolveActionBarBottom(Object chatActivity, Context ctx) {
+        if (chatActivity != null) {
+            try {
+                Field f = findFieldInHierarchy(chatActivity.getClass(), "actionBar");
+                if (f != null) {
+                    Object ab = f.get(chatActivity);
+                    if (ab instanceof View) {
+                        View abv = (View) ab;
+                        int bot = (int) (abv.getBottom() + abv.getTranslationY());
+                        if (bot > dp(ctx, 40) && bot < dp(ctx, 180)) {
+                            return bot;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return dp(ctx, 88);
     }
 
     private static View getFragmentView(Object fragment) {

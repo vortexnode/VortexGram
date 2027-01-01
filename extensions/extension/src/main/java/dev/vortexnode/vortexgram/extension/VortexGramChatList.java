@@ -4197,7 +4197,14 @@ public final class VortexGramChatList {
         refreshFolderTabs(ctx);
     }
 
+    private static volatile Field cachedDfPinnedDialogsField = null;
+    private static volatile Method cachedLongSparseIndexOfKey = null;
+
     public static ArrayList<?> applyUnreadFirst(ArrayList<?> source) {
+        return applyUnreadFirstForFilter(null, source);
+    }
+
+    public static ArrayList<?> applyUnreadFirstForFilter(Object filter, ArrayList<?> source) {
         if (source == null || source.size() <= 1) return source;
         int mode = cachedUnreadFirstMode;
         if (mode < 0) {
@@ -4211,6 +4218,7 @@ public final class VortexGramChatList {
         ensureMetaParsed();
         try {
             Object mc = (mode == UNREAD_FIRST_UNMUTED) ? getActiveMessagesController() : null;
+            Object filterPinned = resolveFilterPinnedDialogs(filter);
             int n = source.size();
             boolean seenNonPinnedRead = false;
             boolean needsSort = false;
@@ -4220,7 +4228,7 @@ public final class VortexGramChatList {
             for (int i = 0; i < n; i++) {
                 Object d = source.get(i);
                 if (d == null) continue;
-                boolean isTop = isDialogPinnedOrFolder(d);
+                boolean isTop = isDialogPinnedOrFolder(d, filterPinned);
                 topFlags[i] = isTop;
                 if (isTop) {
                     if (seenNonPinnedRead) needsSort = true;
@@ -4269,8 +4277,48 @@ public final class VortexGramChatList {
         return null;
     }
 
-    private static boolean isDialogPinnedOrFolder(Object d) {
+    private static Object resolveFilterPinnedDialogs(Object filter) {
+        if (filter == null) return null;
+        try {
+            if (cachedDfPinnedDialogsField == null) {
+                for (Field f : filter.getClass().getDeclaredFields()) {
+                    if (f.getType().getName().endsWith("LongSparseIntArray")) {
+                        f.setAccessible(true);
+                        cachedDfPinnedDialogsField = f;
+                        break;
+                    }
+                }
+            }
+            if (cachedDfPinnedDialogsField != null) {
+                return cachedDfPinnedDialogsField.get(filter);
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static boolean isDialogPinnedInFilter(Object filterPinned, Object d) {
+        if (filterPinned == null || d == null) return false;
+        try {
+            if (cachedDlgIdField == null) {
+                cachedDlgIdField = findFieldInHierarchy(d.getClass(), "id");
+            }
+            if (cachedDlgIdField == null) return false;
+            long did = cachedDlgIdField.getLong(d);
+            if (cachedLongSparseIndexOfKey == null) {
+                cachedLongSparseIndexOfKey = filterPinned.getClass().getMethod("indexOfKey", long.class);
+            }
+            Object idx = cachedLongSparseIndexOfKey.invoke(filterPinned, did);
+            return (idx instanceof Integer) && ((Integer) idx) >= 0;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isDialogPinnedOrFolder(Object d, Object filterPinned) {
         if (findFieldInHierarchy(d.getClass(), "folder") != null) return true;
+        if (filterPinned != null) {
+            return isDialogPinnedInFilter(filterPinned, d);
+        }
         try {
             if (cachedDlgPinnedField == null) {
                 cachedDlgPinnedField = findFieldInHierarchy(d.getClass(), "pinned");
