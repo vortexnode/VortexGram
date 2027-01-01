@@ -2169,91 +2169,48 @@ public final class VortexGramHooks {
     }
 
     /**
-     * Full-screen 120 FPS Native-Physics Quick Save Cloud Overlay (batched Canvas.drawPoints):
-     * - Phase 1 (0..520-650ms): Elongated Telegram 13.5.0 Lmsa liquid vortex-comet (4,500 micro-sand
-     *   grains peel tangentially from the Smart Button in a staggered wave across 65% of the arc,
-     *   sweep over an Arch-Up half-arc with Gaussian core + helical braid + tapered brush-tip tail,
-     *   and pour seamlessly into the coalescing volumetric cloud).
-     * - Phase 2 (hold 290ms): Volumetric Monet-gradient Telegram Cloud with subtle 1dp specular rim
-     *   (theme-adaptive Dark/Light palette, zero circular backdrop, safe below top tag bar).
-     * - Phase 3 (dissolve 840ms): Exact Telegram ThanosEffect (res/8wb.glsl) left-to-right diagonal
-     *   stardust dissolve wave (velocity += (19 * sign(vx) * (1 - ef), -65) * dt * dp * pf).
+     * Full-screen 120 FPS autonomous Vortex-Comet Quick Save Overlay (pure Canvas.drawPoints):
+     * 1,800 crisp micro-sand particles (4 batched drawPoints calls, zero-GC in onDraw)
+     * launch from the pressed Smart Action Button along a smooth quadratic Bezier arc with
+     * live Frenet tangent/normal frame, spindle width envelope (narrow nozzle -> billowing
+     * 3D spiral vortex -> razor-sharp tip), and adaptive duration (420..720ms) into the top
+     * "Forwarded to Saved Messages" notification zone.
      */
     private static final class VortexQuickSaveOverlay extends View {
-        private static final int PARTICLE_COUNT = 4500;
-        private static final float HOLD_MS = 290f;
-        private static final float DISSOLVE_MS = 840f;
-
-        // 3 Telegram Lmsa micro-grain sizes x 4 color tones = 12 batched drawPoints calls per frame
-        private static final int SIZE_BUCKETS = 3;
-        private static final int COLOR_BUCKETS = 4;
-        private static final int BUCKET_COUNT = SIZE_BUCKETS * COLOR_BUCKETS;
+        private static final int PARTICLE_COUNT = 1800;
+        private static final int BUCKETS = 4; // 0: bright core, 1: accent, 2: deep shadow, 3: tail dust
 
         private final float startX;
         private final float startY;
         private final float density;
         private final boolean isDarkTheme;
-        private final int[] palette = new int[COLOR_BUCKETS];
-        private final int cloudGradTop;
-        private final int cloudGradMid;
-        private final int cloudGradBot;
-        private final int cloudRimColor;
-        private final int cloudGlowColor;
-        private final int cloudGlowMaxAlpha;
         private final long startTime;
 
-        // Distance-adaptive Phase 1 timing
-        private float p1EndMs = 560f;
-        private float p2EndMs = 560f + HOLD_MS;
-        private float totalMs = 560f + HOLD_MS + DISSOLVE_MS;
-
-        // Per-particle spawn point on Smart Button & target inside Telegram Cloud
-        private final float[] sx = new float[PARTICLE_COUNT];
-        private final float[] sy = new float[PARTICLE_COUNT];
-        private final float[] tx = new float[PARTICLE_COUNT];
-        private final float[] ty = new float[PARTICLE_COUNT];
-        // Cubic Bezier Arch-Up vortex control points P1, P2
-        private final float[] c1x = new float[PARTICLE_COUNT];
-        private final float[] c1y = new float[PARTICLE_COUNT];
-        private final float[] c2x = new float[PARTICLE_COUNT];
-        private final float[] c2y = new float[PARTICLE_COUNT];
-        // Tangential launch peel (no 360-degree messy splat) & helical vortex braid
-        private final float[] bx = new float[PARTICLE_COUNT];
-        private final float[] by = new float[PARTICLE_COUNT];
-        private final float[] twistPhase = new float[PARTICLE_COUNT];
-        private final float[] twistAmp = new float[PARTICLE_COUNT];
-        // Progressive wave timing (creates long 65% comet tail) & appearance
-        private final float[] p1Delay = new float[PARTICLE_COUNT];
-        private final float[] p1Dur = new float[PARTICLE_COUNT];
-        private final byte[] sizeBucket = new byte[PARTICLE_COUNT];
-        private final byte[] colorBucket = new byte[PARTICLE_COUNT];
-
-        // Phase 3 ThanosEffect (res/8wb.glsl) live state
-        private final float[] uvX = new float[PARTICLE_COUNT];
-        private final float[] px = new float[PARTICLE_COUNT];
-        private final float[] py = new float[PARTICLE_COUNT];
-        private final float[] vx = new float[PARTICLE_COUNT];
-        private final float[] vy = new float[PARTICLE_COUNT];
-        private final float[] pTime = new float[PARTICLE_COUNT];
-        private boolean phase3Init = false;
-        private long lastFrameMs = 0L;
-
-        // Zero-GC batched Canvas.drawPoints buffers
-        private final float[][] batchPts = new float[BUCKET_COUNT][PARTICLE_COUNT * 2];
-        private final int[] batchCount = new int[BUCKET_COUNT];
-        private final Paint[] bucketPaints = new Paint[BUCKET_COUNT];
-
-        private final Paint pCloud = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint pCloudRim = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint pCloudGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint pDissolveMask = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path cloudPath = new Path();
         private boolean initialized = false;
-        private float centerX;
-        private float centerY;
-        private float cloudUnit;
-        private float perpX;
-        private float perpY;
+        private float ctrlX;
+        private float ctrlY;
+        private float endX;
+        private float endY;
+        private float maxSpreadPx;
+        private float startRadiusPx;
+        private float endRadiusPx;
+        private float turbAmpPx;
+        private float swirlDir;
+        private float totalDurationSec = 0.62f;
+
+        // Flat zero-GC particle parameter arrays
+        private final float[] delay = new float[PARTICLE_COUNT];
+        private final float[] life = new float[PARTICLE_COUNT];
+        private final float[] radialFactor = new float[PARTICLE_COUNT];
+        private final float[] phase = new float[PARTICLE_COUNT];
+        private final float[] swirlSpeed = new float[PARTICLE_COUNT];
+        private final float[] tailJitter = new float[PARTICLE_COUNT];
+        private final byte[] baseBucket = new byte[PARTICLE_COUNT];
+
+        // Zero-GC batched Canvas.drawPoints buffers (4 draw calls per frame)
+        private final float[][] bucketPts = new float[BUCKETS][PARTICLE_COUNT * 2];
+        private final int[] bucketCounts = new int[BUCKETS];
+        private final Paint[] bucketPaints = new Paint[BUCKETS];
 
         VortexQuickSaveOverlay(Context ctx, float btnX, float btnY, int accent, boolean dark) {
             super(ctx);
@@ -2261,31 +2218,7 @@ public final class VortexGramHooks {
             this.startY = btnY;
             this.density = ctx.getResources().getDisplayMetrics().density;
             this.isDarkTheme = dark;
-            if (dark) {
-                this.palette[0] = Color.WHITE;
-                this.palette[1] = blendWithWhite(accent, 0.68f);
-                this.palette[2] = blendWithWhite(accent, 0.36f);
-                this.palette[3] = accent;
-                this.cloudGradTop = Color.WHITE;
-                this.cloudGradMid = blendWithWhite(accent, 0.74f);
-                this.cloudGradBot = blendWithWhite(accent, 0.44f);
-                this.cloudRimColor = Color.WHITE;
-                this.cloudGlowColor = this.palette[2];
-                this.cloudGlowMaxAlpha = 94;
-            } else {
-                this.palette[0] = darkenColor(accent, 0.70f);
-                this.palette[1] = accent;
-                this.palette[2] = blendWithWhite(accent, 0.28f);
-                this.palette[3] = darkenColor(accent, 0.50f);
-                this.cloudGradTop = blendWithWhite(accent, 0.42f);
-                this.cloudGradMid = accent;
-                this.cloudGradBot = darkenColor(accent, 0.78f);
-                this.cloudRimColor = blendWithWhite(accent, 0.72f);
-                this.cloudGlowColor = darkenColor(accent, 0.76f);
-                this.cloudGlowMaxAlpha = 58;
-            }
             this.startTime = SystemClock.uptimeMillis();
-            this.lastFrameMs = this.startTime;
 
             setClickable(false);
             setFocusable(false);
@@ -2294,46 +2227,54 @@ public final class VortexGramHooks {
                 setElevation(1000f);
             }
 
-            // Ultra-fine Lmsa micro-sand grain widths (0.80dp / 1.30dp / 1.85dp)
-            float[] strokeDp = { 0.80f, 1.30f, 1.85f };
-            for (int sb = 0; sb < SIZE_BUCKETS; sb++) {
-                for (int cb = 0; cb < COLOR_BUCKETS; cb++) {
-                    int idx = sb * COLOR_BUCKETS + cb;
-                    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-                    p.setStyle(Paint.Style.STROKE);
-                    p.setStrokeCap(Paint.Cap.ROUND);
-                    p.setStrokeWidth(strokeDp[sb] * density);
-                    p.setColor(palette[cb]);
-                    bucketPaints[idx] = p;
-                }
+            initPaints(accent, dark);
+        }
+
+        private static int blendColor(int c1, int c2, float ratio) {
+            float inv = 1f - ratio;
+            int r = Math.round(Color.red(c1) * inv + Color.red(c2) * ratio);
+            int g = Math.round(Color.green(c1) * inv + Color.green(c2) * ratio);
+            int b = Math.round(Color.blue(c1) * inv + Color.blue(c2) * ratio);
+            return Color.rgb(
+                Math.max(0, Math.min(255, r)),
+                Math.max(0, Math.min(255, g)),
+                Math.max(0, Math.min(255, b))
+            );
+        }
+
+        private void initPaints(int accentColor, boolean dark) {
+            int[] colors;
+            if (dark) {
+                int coreColor = blendColor(accentColor, Color.WHITE, 0.72f);
+                int midColor = blendColor(accentColor, Color.WHITE, 0.24f);
+                int dustColor = blendColor(accentColor, Color.WHITE, 0.42f);
+                colors = new int[] {
+                    applyAlpha(coreColor, 250),
+                    applyAlpha(midColor, 230),
+                    applyAlpha(accentColor, 195),
+                    applyAlpha(dustColor, 125)
+                };
+            } else {
+                int coreColor = blendColor(accentColor, Color.WHITE, 0.35f);
+                int deepColor = blendColor(accentColor, Color.BLACK, 0.28f);
+                int dustColor = blendColor(accentColor, Color.WHITE, 0.15f);
+                colors = new int[] {
+                    applyAlpha(coreColor, 245),
+                    applyAlpha(accentColor, 225),
+                    applyAlpha(deepColor, 190),
+                    applyAlpha(dustColor, 120)
+                };
             }
+            float[] sizesDp = new float[] { 2.3f, 2.0f, 1.7f, 1.4f };
 
-            pCloud.setStyle(Paint.Style.FILL);
-            pCloudRim.setStyle(Paint.Style.STROKE);
-            pCloudRim.setStrokeWidth(1.1f * density);
-            pCloudGlow.setStyle(Paint.Style.FILL);
-            pCloudGlow.setMaskFilter(new BlurMaskFilter(8.5f * density, BlurMaskFilter.Blur.NORMAL));
-            pDissolveMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
-        }
-
-        private static int darkenColor(int rgb, float factor) {
-            int r = Math.max(0, Math.min(255, Math.round(Color.red(rgb) * factor)));
-            int g = Math.max(0, Math.min(255, Math.round(Color.green(rgb) * factor)));
-            int b = Math.max(0, Math.min(255, Math.round(Color.blue(rgb) * factor)));
-            return Color.rgb(r, g, b);
-        }
-
-        private static boolean isInsideCloudUnit(float x, float y) {
-            if (x >= -5.6f && x <= 5.8f && y >= -0.6f && y <= 4.8f) return true;
-            float dx1 = x + 5.6f, dy1 = y - 2.0f;
-            if (dx1 * dx1 + dy1 * dy1 <= 2.9f * 2.9f) return true;
-            float dx2 = x - 5.8f, dy2 = y - 2.1f;
-            if (dx2 * dx2 + dy2 * dy2 <= 2.8f * 2.8f) return true;
-            float dx3 = x + 2.8f, dy3 = y + 1.0f;
-            if (dx3 * dx3 + dy3 * dy3 <= 3.3f * 3.3f) return true;
-            float dx4 = x - 2.1f, dy4 = y + 1.6f;
-            if (dx4 * dx4 + dy4 * dy4 <= 4.3f * 4.3f) return true;
-            return false;
+            for (int b = 0; b < BUCKETS; b++) {
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(b == 0 ? Paint.Cap.ROUND : Paint.Cap.SQUARE);
+                p.setStrokeWidth(sizesDp[b] * density);
+                p.setColor(colors[b]);
+                bucketPaints[b] = p;
+            }
         }
 
         private static long nextRand(long s) {
@@ -2344,214 +2285,77 @@ public final class VortexGramHooks {
             return ((s >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL;
         }
 
-        private void drawVolumetricCloud(Canvas canvas, float cx, float cy, float unit, float alphaFrac) {
-            if (alphaFrac <= 0.01f) return;
-            buildCloudContourPath(cloudPath, cx, cy, unit);
-
-            pCloudGlow.setColor(applyAlpha(cloudGlowColor, Math.round(cloudGlowMaxAlpha * alphaFrac)));
-            canvas.drawPath(cloudPath, pCloudGlow);
-
-            int mainAlpha = Math.round((isDarkTheme ? 248f : 244f) * alphaFrac);
-            pCloud.setShader(new LinearGradient(
-                cx - 8.5f * unit, cy - 5.5f * unit,
-                cx + 8.5f * unit, cy + 5.0f * unit,
-                new int[] {
-                    applyAlpha(cloudGradTop, mainAlpha),
-                    applyAlpha(cloudGradMid, mainAlpha),
-                    applyAlpha(cloudGradBot, mainAlpha)
-                },
-                new float[] { 0f, 0.48f, 1f },
-                Shader.TileMode.CLAMP
-            ));
-            canvas.drawPath(cloudPath, pCloud);
-
-            pCloudRim.setColor(applyAlpha(cloudRimColor, Math.round((isDarkTheme ? 150f : 128f) * alphaFrac)));
-            canvas.drawPath(cloudPath, pCloudRim);
-        }
-
-        private void ensureParticles(int w, int h) {
+        private void ensureInitialized(int w, int h) {
             if (initialized || w <= 0 || h <= 0) return;
             initialized = true;
-            cloudUnit = 4.15f * density; // ~74dp wide volumetric Telegram Cloud
 
-            // Soft-center gravity: strives gracefully toward center without snapping to one rigid
-            // point, while staying cleanly below Telegram's top "Forwarded + add tag" emoji bar.
-            float screenMidX = w * 0.50f;
-            float screenMidY = h * 0.48f;
-            float minY = Math.max(245f * density, h * 0.30f);
-            float maxY = Math.max(minY, h - 150f * density);
-            centerX = startX * 0.12f + screenMidX * 0.88f;
-            centerY = Math.max(minY, Math.min(maxY, startY * 0.42f + screenMidY * 0.58f - 22f * density));
+            // Target: upper-center Saved Messages banner zone (works cleanly across DMs, groups, channels)
+            this.endX = w * 0.44f;
+            this.endY = Math.max(96f * density, h * 0.145f);
 
-            float dxMain = centerX - startX;
-            float dyMain = centerY - startY;
-            float dist = (float) Math.hypot(dxMain, dyMain);
+            float dx = endX - startX;
+            float dy = endY - startY;
+            float dist = (float) Math.hypot(dx, dy);
             if (dist < 1f) dist = 1f;
 
-            float distFrac = Math.max(0f, Math.min(1f, dist / (320f * density)));
-            p1EndMs = 520f + 130f * distFrac; // 520ms (mid) .. 650ms (bottom) for readable comet sweep
-            p2EndMs = p1EndMs + HOLD_MS;
-            totalMs = p2EndMs + DISSOLVE_MS;
+            // Distance-adaptive duration (420ms from top posts .. 720ms from bottom of screen)
+            float distFrac = Math.max(0f, Math.min(1f, (dist - 140f * density) / (480f * density)));
+            this.totalDurationSec = (420f + 300f * distFrac) / 1000f;
 
-            float dirX = dxMain / dist;
-            float dirY = dyMain / dist;
+            // Smooth single quadratic Bezier arc curving gracefully outward & upward
+            this.swirlDir = (dx <= 0f) ? 1f : -1f;
+            float nx = -dy / dist;
+            float ny = dx / dist;
+            float bend = Math.min(dist * 0.30f, 108f * density) * swirlDir;
 
-            // Guaranteed Arch-Up normal: always bows gracefully UPWARD over the chord, never sags down
-            float nx = -dirY;
-            float ny = dirX;
-            if (ny > 0.08f) {
-                nx = -nx;
-                ny = -ny;
-            } else if (Math.abs(ny) <= 0.08f) {
-                nx = (startX >= screenMidX) ? 1f : -1f;
-                ny = 0f;
-            }
-            perpX = nx;
-            perpY = ny;
+            this.ctrlX = (startX + endX) * 0.5f + nx * bend;
+            this.ctrlY = (startY + endY) * 0.5f + ny * bend;
 
-            // Sculpted Arch-Up Bezier spine so bottom, middle, and top launches all draw a high graceful arc
-            float archUp = Math.max(64f * density, Math.min(106f * density, dist * 0.36f));
-            float sideBow1 = Math.max(22f * density, Math.min(54f * density, dist * 0.18f));
-            float sideBow2 = Math.max(10f * density, Math.min(24f * density, dist * 0.08f));
-            float btnRadius = 9.5f * density; // Tight sleek launch mouth on the Smart Button
+            this.startRadiusPx = 11f * density;
+            this.endRadiusPx = 3.5f * density;
+            this.maxSpreadPx = Math.min(Math.max(dist * 0.13f, 26f * density), 42f * density);
+            this.turbAmpPx = 7.5f * density;
 
-            // Tangential launch vector along the opening slope of the arch
-            float tanX = dxMain * 0.28f + perpX * sideBow1;
-            float tanY = dyMain * 0.28f + perpY * sideBow1 - archUp;
-            float tanLen = (float) Math.hypot(tanX, tanY);
-            if (tanLen < 1f) tanLen = 1f;
-            float tanUx = tanX / tanLen;
-            float tanUy = tanY / tanLen;
+            float maxDelay = totalDurationSec * 0.34f;
+            float minLife = totalDurationSec * 0.50f;
+            float lifeSpan = totalDurationSec * 0.16f;
 
             long seed = startTime ^ 0x5DEECE66DL;
-            int i = 0;
-            int tries = 0;
-            while (i < PARTICLE_COUNT && tries < 95000) {
-                tries++;
-                seed = nextRand(seed);
-                float rx = rand01(seed) * 18.0f - 9.0f;
-                seed = nextRand(seed);
-                float ry = rand01(seed) * 11.2f - 6.0f;
-                if (!isInsideCloudUnit(rx, ry)) continue;
-
-                tx[i] = rx * cloudUnit;
-                ty[i] = ry * cloudUnit;
-
-                float normX = (rx + 9.0f) / 18.0f;
-                float normY = (6.0f - ry) / 11.2f;
-                seed = nextRand(seed);
-                float r1 = rand01(seed);
-                seed = nextRand(seed);
-                float r2 = rand01(seed);
-                seed = nextRand(seed);
-                float r3 = rand01(seed);
-                seed = nextRand(seed);
-                float r4 = rand01(seed);
-                seed = nextRand(seed);
-                float r5 = rand01(seed);
-                seed = nextRand(seed);
-                float r6 = rand01(seed);
-
-                uvX[i] = Math.max(0f, Math.min(1f, normX * 0.80f + normY * 0.20f + (r1 - 0.5f) * 0.14f));
-
-                // Spawn tightly inside the Smart Button icon so the stream emerges razor-clean
-                float spawnAngle = r5 * 6.283185f;
-                float spawnRad = (float) Math.sqrt(r6) * btnRadius;
-                sx[i] = startX + (float) Math.cos(spawnAngle) * spawnRad;
-                sy[i] = startY + (float) Math.sin(spawnAngle) * spawnRad;
-
-                // 86% dense silky comet core + 14% fine trailing outer halo
-                boolean isMist = (r4 > 0.86f);
-                float gauss = (r3 + r6 - 1.0f); // [-1..1] concentrated around spine
-
-                // Progressive wave stagger (0.00..0.54) with uniform ~0.46 travel window ->
-                // stretches the comet ribbon across 65% of the arch simultaneously (like Lmsa!)
-                float delay = isMist ? (0.14f + r2 * 0.42f) : (r2 * 0.48f);
-                float dur = Math.min(1f - delay, 0.48f + (r1 - 0.5f) * 0.06f);
-                if (dur < 0.36f) dur = 0.36f;
-                p1Delay[i] = delay;
-                p1Dur[i] = dur;
-
-                // Tapered brush-tip silhouette: lush sculpted head -> needle-sharp tail tip
-                float wavePos = Math.min(1f, delay / 0.54f);
-                float tailTaper = 1.0f - 0.72f * wavePos;
-
-                // Tangential launch peel (zero 360-degree messy splat around the button)
-                float peelFwd = (6f + r1 * 14f) * density * tailTaper;
-                float peelSide = gauss * (isMist ? 10f : 4.5f) * density * tailTaper;
-                bx[i] = tanUx * peelFwd + perpX * peelSide;
-                by[i] = tanUy * peelFwd + perpY * peelSide;
-
-                // Cubic Bezier Arch-Up spine with tapered Gaussian width
-                float spread1 = (isMist ? 32f : 15f) * density * tailTaper;
-                float spread2 = (isMist ? 18f : 9.5f) * density * tailTaper;
-                float arc1 = sideBow1 + gauss * spread1;
-                c1x[i] = startX + dxMain * 0.28f + perpX * arc1;
-                c1y[i] = startY + dyMain * 0.28f + perpY * arc1 - archUp;
-
-                float arc2 = sideBow2 + gauss * spread2;
-                c2x[i] = centerX + tx[i] * 0.85f - dirX * (dist * 0.22f) + perpX * arc2;
-                c2y[i] = centerY + ty[i] * 0.85f - dirY * (dist * 0.22f) + perpY * arc2 - archUp * 0.40f;
-
-                // Subtle helical vortex braid tapering smoothly toward the brush tip
-                twistPhase[i] = r5 * 6.283185f;
-                twistAmp[i] = (isMist ? (9f + r1 * 10f) : (3.5f + r1 * 7.5f)) * density * tailTaper;
-
-                // Fine Lmsa micro-grain distribution (tail leans ultra-fine 0.80dp)
-                sizeBucket[i] = (isMist || wavePos > 0.72f)
-                    ? (byte) (r1 < 0.80f ? 0 : 1)
-                    : (byte) (r1 < 0.56f ? 0 : (r1 < 0.88f ? 1 : 2));
-                colorBucket[i] = (byte) (r2 < 0.38f ? 0 : (r2 < 0.70f ? 1 : (r2 < 0.89f ? 2 : 3)));
-                i++;
-            }
-        }
-
-        private void initPhase3Thanos(float cloudCx, float cloudCy) {
-            if (phase3Init) return;
-            phase3Init = true;
-            long seed = (startTime ^ 0x9E3779B97F4A7C15L);
             for (int i = 0; i < PARTICLE_COUNT; i++) {
-                px[i] = cloudCx + tx[i];
-                py[i] = cloudCy + ty[i];
-                // Exact res/8wb.glsl initial scatter velocity & particle lifetime
                 seed = nextRand(seed);
-                float dir = rand01(seed) * 6.283185f;
+                float rDelay = rand01(seed);
                 seed = nextRand(seed);
-                float spd = (0.10f + rand01(seed) * 0.14f) * 260f * density;
-                vx[i] = (float) Math.cos(dir) * spd + 18f * density;
-                vy[i] = (float) Math.sin(dir) * spd - 14f * density;
+                float rLife = rand01(seed);
                 seed = nextRand(seed);
-                pTime[i] = (0.58f + rand01(seed) * 0.55f) / 1.15f;
-            }
-        }
+                float rRad = rand01(seed);
+                seed = nextRand(seed);
+                float rPhase = rand01(seed);
+                seed = nextRand(seed);
+                float rSwirl = rand01(seed);
+                seed = nextRand(seed);
+                float rJitter = rand01(seed);
 
-        private void resetBatches() {
-            for (int b = 0; b < BUCKET_COUNT; b++) {
-                batchCount[b] = 0;
-            }
-        }
+                // Power-biased stagger: dense comet head + cleanly detaching tail
+                float d = (float) Math.pow(rDelay, 1.35) * maxDelay;
+                delay[i] = d;
+                life[i] = Math.max(0.05f, Math.min(minLife + rLife * lifeSpan, totalDurationSec - d));
 
-        private void addPoint(int sb, int cb, float x, float y) {
-            int b = sb * COLOR_BUCKETS + cb;
-            int idx = batchCount[b];
-            if (idx + 2 <= batchPts[b].length) {
-                batchPts[b][idx] = x;
-                batchPts[b][idx + 1] = y;
-                batchCount[b] = idx + 2;
-            }
-        }
+                // Radial distribution concentrated closer to the vortex axis
+                float r = (float) Math.pow(rRad, 0.72);
+                radialFactor[i] = r;
 
-        private void flushBatches(Canvas canvas, int alpha) {
-            if (alpha <= 2) return;
-            for (int sb = 0; sb < SIZE_BUCKETS; sb++) {
-                for (int cb = 0; cb < COLOR_BUCKETS; cb++) {
-                    int b = sb * COLOR_BUCKETS + cb;
-                    int cnt = batchCount[b];
-                    if (cnt > 0) {
-                        Paint p = bucketPaints[b];
-                        p.setAlpha(alpha);
-                        canvas.drawPoints(batchPts[b], 0, cnt, p);
-                    }
+                phase[i] = rPhase * 6.2831853f;
+                swirlSpeed[i] = 1.2f + rSwirl * 1.6f;
+                tailJitter[i] = (rJitter - 0.5f) * 26f * density;
+
+                if (r < 0.32f) {
+                    baseBucket[i] = 0;
+                } else if (r < 0.65f) {
+                    baseBucket[i] = 1;
+                } else if (r < 0.86f) {
+                    baseBucket[i] = 2;
+                } else {
+                    baseBucket[i] = 3;
                 }
             }
         }
@@ -2560,155 +2364,78 @@ public final class VortexGramHooks {
         protected void onDraw(Canvas canvas) {
             int w = getWidth();
             int h = getHeight();
-            ensureParticles(w, h);
-            long now = SystemClock.uptimeMillis();
-            long elapsed = now - startTime;
-            float dt = Math.min(0.033f, Math.max(0.001f, (now - lastFrameMs) / 1000f));
-            lastFrameMs = now;
+            ensureInitialized(w, h);
 
-            if (elapsed >= totalMs) {
+            float t = (SystemClock.uptimeMillis() - startTime) / 1000f;
+            if (t >= totalDurationSec) {
                 removeSelf();
                 return;
             }
 
-            // Gentle weightless upward drift across Phases 2 & 3
-            float driftProgress = Math.max(0f, (elapsed - p1EndMs) / (totalMs - p1EndMs));
-            float cloudCx = centerX + 5f * density * driftProgress;
-            float cloudCy = centerY - 16f * density * driftProgress;
+            bucketCounts[0] = 0;
+            bucketCounts[1] = 0;
+            bucketCounts[2] = 0;
+            bucketCounts[3] = 0;
 
-            if (elapsed < p1EndMs) {
-                // Phase 1: Elongated liquid vortex-comet pouring seamlessly into volumetric cloud
-                float p1 = elapsed / p1EndMs;
+            for (int i = 0; i < PARTICLE_COUNT; i++) {
+                float localT = t - delay[i];
+                if (localT <= 0f) continue;
 
-                // Seamless coalescence: volumetric cloud begins blooming on the final 42% of flight
-                // while the silky comet tail is still pouring right into it (zero visual seam!)
-                if (p1 > 0.58f) {
-                    float c = Math.min(1f, (p1 - 0.58f) / 0.42f);
-                    float smooth = c * c * (3f - 2f * c);
-                    float scale = 0.88f + 0.12f * smooth;
-                    drawVolumetricCloud(canvas, cloudCx, cloudCy, cloudUnit * scale, smooth * 0.92f);
+                float p = localT / life[i];
+                if (p >= 1f) continue;
+
+                // Accelerated suction into the top banner (Lmsa / ThanosEffect feel)
+                float u = 0.30f * p + 0.70f * p * p;
+                float oneMinusU = 1f - u;
+
+                // Point on quadratic Bezier B(u)
+                float bx = oneMinusU * oneMinusU * startX + 2f * oneMinusU * u * ctrlX + u * u * endX;
+                float by = oneMinusU * oneMinusU * startY + 2f * oneMinusU * u * ctrlY + u * u * endY;
+
+                // Live Frenet tangent B'(u) and normal (nx, ny)
+                float tx = 2f * oneMinusU * (ctrlX - startX) + 2f * u * (endX - ctrlX);
+                float ty = 2f * oneMinusU * (ctrlY - startY) + 2f * u * (endY - ctrlY);
+                float tLen = (float) Math.hypot(tx, ty);
+                if (tLen < 0.001f) tLen = 0.001f;
+                tx /= tLen;
+                ty /= tLen;
+                float nx = -ty;
+                float ny = tx;
+
+                // Spindle envelope: narrow nozzle -> billowing vortex -> sharp tapered tip
+                float env = (float) Math.sin(Math.PI * Math.pow(u, 0.82));
+                float rf = radialFactor[i];
+                float radius = maxSpreadPx * env * rf
+                        + startRadiusPx * oneMinusU * rf
+                        + endRadiusPx * u * rf;
+
+                // 3D helical vortex rotation around the arc axis + dusty turbulence
+                float angle = phase[i] + swirlDir * swirlSpeed[i] * p * 6.2831853f;
+                float perp = (float) Math.cos(angle) * radius;
+                float along = (float) Math.sin(angle) * radius * 0.38f + tailJitter[i] * env;
+                float turb = (float) Math.sin(phase[i] * 3.1f + p * 8.0f) * turbAmpPx * env;
+
+                float px = bx + nx * (perp + turb) + tx * along;
+                float py = by + ny * (perp + turb) + ty * along;
+
+                int b = baseBucket[i];
+                if (p < 0.08f || p > 0.84f) {
+                    b = 3;
                 }
 
-                resetBatches();
-                for (int i = 0; i < PARTICLE_COUNT; i++) {
-                    float t = (p1 - p1Delay[i]) / p1Dur[i];
-                    if (t <= 0f) continue;
-
-                    // Once a grain has settled inside the coalescing cloud, gently absorb it
-                    if (t >= 1f) {
-                        if (p1 < 0.92f) {
-                            addPoint(0, colorBucket[i], cloudCx + tx[i], cloudCy + ty[i]);
-                        }
-                        continue;
-                    }
-
-                    // Exact Lmsa accelerated suction curve: u = t + (1 - t) * 0.8 * t^2
-                    float u = t + (1f - t) * (0.80f * t * t);
-                    float inv = 1f - u;
-                    float b0 = inv * inv * inv;
-                    float b1 = 3f * inv * inv * u;
-                    float b2 = 3f * inv * u * u;
-                    float b3 = u * u * u;
-
-                    float endX = cloudCx + tx[i];
-                    float endY = cloudCy + ty[i];
-                    float x = b0 * sx[i] + b1 * c1x[i] + b2 * c2x[i] + b3 * endX;
-                    float y = b0 * sy[i] + b1 * c1y[i] + b2 * c2y[i] + b3 * endY;
-
-                    // Helical vortex braid along the arch, tapering cleanly to zero at both ends
-                    float envelope = (float) Math.sin(u * Math.PI) * (1f - 0.35f * u);
-                    float braid = (float) Math.sin(twistPhase[i] + u * 7.2f) * twistAmp[i] * envelope;
-                    x += perpX * braid;
-                    y += perpY * braid;
-
-                    // Smooth tangential launch peel (zero 360-degree puff)
-                    float ageSec = t * (p1Dur[i] * p1EndMs / 1000f);
-                    float burstDecay = (1f - (float) Math.exp(-ageSec / 0.045f)) * inv * inv;
-                    x += bx[i] * burstDecay;
-                    y += by[i] * burstDecay;
-
-                    // Exact Lmsa dynamic size shrink as grains lock into the cloud (u > 0.60, u > 0.85)
-                    int sb = sizeBucket[i];
-                    if (u > 0.85f) {
-                        sb = 0;
-                    } else if (u > 0.60f && sb > 0) {
-                        sb--;
-                    }
-                    addPoint(sb, colorBucket[i], x, y);
+                int idx = bucketCounts[b] * 2;
+                if (idx + 2 <= bucketPts[b].length) {
+                    bucketPts[b][idx] = px;
+                    bucketPts[b][idx + 1] = py;
+                    bucketCounts[b]++;
                 }
-                int streamAlpha = Math.round(252f * Math.min(1f, p1 * 6.0f));
-                flushBatches(canvas, streamAlpha);
-            } else if (elapsed < p2EndMs) {
-                // Phase 2: Volumetric Monet-gradient Telegram Cloud breathes gently before dissolve
-                float p2 = (elapsed - p1EndMs) / (p2EndMs - p1EndMs);
-                float cloudAlpha = 0.92f + 0.08f * Math.min(1f, p2 / 0.25f);
-                float scale = 1.0f + 0.03f * (float) Math.sin(p2 * Math.PI);
+            }
 
-                drawVolumetricCloud(canvas, cloudCx, cloudCy, cloudUnit * scale, cloudAlpha);
-
-                // Final shimmer of tail stardust settling into the cloud surface
-                float dustFade = 1f - Math.min(1f, p2 / 0.48f);
-                if (dustFade > 0.02f) {
-                    resetBatches();
-                    for (int i = 0; i < PARTICLE_COUNT; i += 2) {
-                        addPoint(0, colorBucket[i], cloudCx + tx[i] * scale, cloudCy + ty[i] * scale);
-                    }
-                    flushBatches(canvas, Math.round(180f * dustFade));
-                }
-            } else {
-                // Phase 3: Exact Telegram ThanosEffect (res/8wb.glsl) diagonal wave dissolve
-                initPhase3Thanos(cloudCx, cloudCy);
-                float phaseSec = (elapsed - p2EndMs) / 1000f;
-                float p3 = Math.min(1f, (elapsed - p2EndMs) / (totalMs - p2EndMs));
-
-                // Feathered DST_IN dissolve of the volumetric cloud synced with uvX wave front
-                float cloudRemain = Math.max(0f, 1f - p3 / 0.68f);
-                if (cloudRemain > 0.01f) {
-                    float left = cloudCx - 11f * cloudUnit;
-                    float right = cloudCx + 11f * cloudUnit;
-                    float top = cloudCy - 8f * cloudUnit;
-                    float bottom = cloudCy + 7f * cloudUnit;
-                    int layer = canvas.saveLayer(left, top, right, bottom, null);
-                    drawVolumetricCloud(canvas, cloudCx, cloudCy, cloudUnit, cloudRemain);
-
-                    float edgeX = left + (right - left) * Math.min(1.18f, p3 * 1.42f);
-                    float feather = 4.2f * cloudUnit;
-                    pDissolveMask.setShader(new LinearGradient(
-                        edgeX - feather, top, edgeX + feather, bottom,
-                        0x00FFFFFF, 0xFFFFFFFF, Shader.TileMode.CLAMP
-                    ));
-                    canvas.drawRect(left, top, right, bottom, pDissolveMask);
-                    canvas.restoreToCount(layer);
-                }
-
-                // Step all 4,500 ThanosEffect grains using exact res/8wb.glsl equations
-                float effectFraction = Math.max(0f, Math.min(0.35f, phaseSec)) / 0.35f;
-                int[] bandAlpha = { 248, 165, 82 };
-                for (int band = 0; band < 3; band++) {
-                    resetBatches();
-                    for (int i = 0; i < PARTICLE_COUNT; i++) {
-                        float pf = Math.max(0f, Math.min(0.20f, 0.10f + phaseSec - uvX[i] * 0.52f)) / 0.20f;
-                        if (pf <= 0f) continue;
-
-                        if (band == 0) {
-                            px[i] += vx[i] * dt * pf;
-                            py[i] += vy[i] * dt * pf;
-                            float signX = (vx[i] >= 0f) ? 1f : -1f;
-                            vx[i] += (19.0f * signX * (1f - effectFraction)) * dt * density * pf;
-                            vy[i] += (-65.0f) * dt * density * pf;
-                            pTime[i] = Math.max(0f, pTime[i] - 1.2f * dt * pf);
-                        }
-
-                        float a = Math.max(0f, Math.min(0.55f, pTime[i]) / 0.55f);
-                        if (a <= 0.02f) continue;
-
-                        int pBand = (a > 0.66f) ? 0 : ((a > 0.30f) ? 1 : 2);
-                        if (pBand != band) continue;
-
-                        int sb = (a > 0.55f) ? sizeBucket[i] : 0;
-                        addPoint(sb, colorBucket[i], px[i], py[i]);
-                    }
-                    flushBatches(canvas, bandAlpha[band]);
+            // Draw back-to-front (dust -> shadow -> accent -> bright core) in 4 batched calls
+            for (int b = BUCKETS - 1; b >= 0; b--) {
+                int count = bucketCounts[b];
+                if (count > 0) {
+                    canvas.drawPoints(bucketPts[b], 0, count * 2, bucketPaints[b]);
                 }
             }
 
@@ -2752,7 +2479,7 @@ public final class VortexGramHooks {
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
             overlay.postInvalidateOnAnimation();
-            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (vortex_comet_v2, particles=4500, theme="
+            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex, particles=1800, theme="
                 + (dark ? "dark" : "light")
                 + ", start=(" + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");
         } catch (Throwable t) {
