@@ -2174,19 +2174,20 @@ public final class VortexGramHooks {
     }
 
     /**
-     * Full-screen 120 FPS autonomous 3D Silk-Ribbon Vortex-Comet Overlay v8 (Canvas Max, zero-GC):
-     * - True polygonal 3D twisting ribbons (closed filled Paths with cosine-projected width & sharp fold edges)
-     * - Optical ADD blending on dark/AMOLED themes for genuine plasma bloom; deep 3-tier contrast on light theme
-     * - Short tapered incandescent cone behind a 3-layer spherical head (no fat neon tube)
-     * - Dual dust texture: 3,000 ultra-fine 3D micro-sand grains + 160 pre-baked soft glow Bitmap motes
-     * - Symmetrical left/right launch sweeping boldly across screen center with a 265-deg curl & wispy dissolve
+     * Full-screen 120 FPS autonomous 3D Hybrid Vortex-Comet Overlay v9 (Canvas Max, zero-GC):
+     * - Native Telegram theme & Monet color resolution (via getTelegramThemeColor / isTelegramThemeDark)
+     * - Hue-shifted luminous shadow layer on Dark/AMOLED so volume & width match Light theme
+     * - Silky floating pacing (1.28s head glide, 2.18s total dissolve) with wide airy 3D silk ribbons
+     * - Hybrid Thanos wind dissolve: 3,200 micro-sand grains + 160 soft bokeh motes drift away in an
+     *   upward breeze while 6 tiny translucent outline clouds emerge from the fading mist
      */
     private static final class VortexQuickSaveOverlay extends View {
-        private static final int SAND_COUNT = 3000;
+        private static final int SAND_COUNT = 3200;
         private static final int MOTE_COUNT = 160;
+        private static final int CLOUD_COUNT = 6;
         private static final int BURST_COUNT = 200;
         private static final int BUCKETS = 5;
-        private static final int RIBBON_SAMPLES = 26;
+        private static final int RIBBON_SAMPLES = 28;
         private static final int CONE_SEGMENTS = 14;
 
         private final float startX;
@@ -2203,8 +2204,10 @@ public final class VortexGramHooks {
         private float swirlDir = 1f;
         private float curlBaseAngle = 0f;
         private float curlMaxRadiusPx;
-        private float headDurationSec = 1.00f;
-        private float totalDurationSec = 1.72f;
+        private float windX;
+        private float windY;
+        private float headDurationSec = 1.28f;
+        private float totalDurationSec = 2.18f;
 
         // Reusable geometry buffers (zero-GC in onDraw)
         private final float[] headPos = new float[4]; // [x, y, tx, ty]
@@ -2227,6 +2230,7 @@ public final class VortexGramHooks {
         private final float[] helixPhase = new float[SAND_COUNT];
         private final float[] helixRadius = new float[SAND_COUNT];
         private final float[] helixSpeed = new float[SAND_COUNT];
+        private final float[] windScale = new float[SAND_COUNT];
         private final byte[] baseBucket = new byte[SAND_COUNT];
 
         // Pre-baked soft bokeh dust motes (drawn with cached 16x16 Bitmap)
@@ -2240,6 +2244,16 @@ public final class VortexGramHooks {
         private final float[] moteOrbit = new float[MOTE_COUNT];
         private final float[] moteSize = new float[MOTE_COUNT];
 
+        // Pre-baked mini Saved-Messages outline clouds emerging in the dissolve phase
+        private final float[] cloudSpawnT = new float[CLOUD_COUNT];
+        private final float[] cloudLife = new float[CLOUD_COUNT];
+        private final float[] cloudOx = new float[CLOUD_COUNT];
+        private final float[] cloudOy = new float[CLOUD_COUNT];
+        private final float[] cloudVx = new float[CLOUD_COUNT];
+        private final float[] cloudVy = new float[CLOUD_COUNT];
+        private final float[] cloudScale = new float[CLOUD_COUNT];
+        private final float[] cloudRot = new float[CLOUD_COUNT];
+
         // Batched drawPoints buffers split by 3D depth (back vs front)
         private final float[][] backPts = new float[BUCKETS][SAND_COUNT * 2];
         private final int[] backCounts = new int[BUCKETS];
@@ -2249,10 +2263,11 @@ public final class VortexGramHooks {
         private final int[] frontCounts = new int[BUCKETS];
         private final Paint[] frontPaints = new Paint[BUCKETS];
 
-        // Polygonal 3D ribbon, plasma cone & spherical head paints
+        // Polygonal 3D ribbon, plasma cone, spherical head & mini-cloud paints
         private final Path ribbonPolyPath = new Path();
         private final Path ribbonEdgePath = new Path();
         private final Path conePath = new Path();
+        private final Path miniCloudPath = new Path();
         private final RectF moteDstRect = new RectF();
 
         private final Paint ribbonFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2264,12 +2279,14 @@ public final class VortexGramHooks {
         private final Paint headCoreGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint burstRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint motePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint miniCloudStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint miniCloudFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private Bitmap softMoteBitmap;
         private float headHaloRadiusPx;
         private float headSphereRadiusPx;
         private float headCoreRadiusPx;
-        private int deepShadowColor;
+        private int deepLayerColor;
         private int vividAccentColor;
         private int brightCoreColor;
 
@@ -2288,14 +2305,24 @@ public final class VortexGramHooks {
                 setElevation(1000f);
             }
 
-            initPaints(boostSaturation(accent, dark), dark);
+            initPaints(tuneAccent(accent, dark), dark);
         }
 
-        private static int boostSaturation(int color, boolean dark) {
+        private static int tuneAccent(int color, boolean dark) {
             float[] hsv = new float[3];
             Color.colorToHSV(color, hsv);
-            hsv[1] = Math.min(1f, Math.max(hsv[1] * 1.42f, dark ? 0.65f : 0.78f));
-            hsv[2] = dark ? Math.max(hsv[2], 0.92f) : Math.min(Math.max(hsv[2], 0.52f), 0.74f);
+            // Keep native Telegram/Monet hue intact while ensuring luminous saturation
+            hsv[1] = Math.min(1f, Math.max(hsv[1] * 1.25f, dark ? 0.62f : 0.72f));
+            hsv[2] = dark ? Math.max(hsv[2], 0.92f) : Math.min(Math.max(hsv[2], 0.54f), 0.76f);
+            return Color.HSVToColor(hsv);
+        }
+
+        private static int shiftHueLuminous(int color, float degDelta, float satMin, float valMin) {
+            float[] hsv = new float[3];
+            Color.colorToHSV(color, hsv);
+            hsv[0] = (hsv[0] + degDelta + 360f) % 360f;
+            hsv[1] = Math.min(1f, Math.max(hsv[1], satMin));
+            hsv[2] = Math.min(1f, Math.max(hsv[2], valMin));
             return Color.HSVToColor(hsv);
         }
 
@@ -2320,7 +2347,7 @@ public final class VortexGramHooks {
                 sz * 0.5f, sz * 0.5f, sz * 0.5f,
                 new int[] {
                     applyAlpha(coreColor, 240),
-                    applyAlpha(edgeColor, 140),
+                    applyAlpha(edgeColor, 145),
                     applyAlpha(edgeColor, 0)
                 },
                 new float[] { 0f, 0.45f, 1f },
@@ -2331,19 +2358,22 @@ public final class VortexGramHooks {
         }
 
         private void initPaints(int accentColor, boolean dark) {
-            int brightCore = blendColor(accentColor, Color.WHITE, dark ? 0.88f : 0.72f);
+            int brightCore = blendColor(accentColor, Color.WHITE, dark ? 0.86f : 0.72f);
             int vividAccent = dark
-                ? blendColor(accentColor, Color.WHITE, 0.24f)
-                : blendColor(accentColor, Color.BLACK, 0.12f);
-            int deepTone = blendColor(accentColor, Color.BLACK, dark ? 0.38f : 0.56f);
+                ? blendColor(accentColor, Color.WHITE, 0.22f)
+                : blendColor(accentColor, Color.BLACK, 0.10f);
+            // On Dark/AMOLED never darken to black: use a luminous hue-shifted depth color instead
+            int deepLayer = dark
+                ? shiftHueLuminous(accentColor, 22f, 0.68f, 0.74f)
+                : blendColor(accentColor, Color.BLACK, 0.46f);
 
             this.vividAccentColor = vividAccent;
             this.brightCoreColor = brightCore;
-            this.deepShadowColor = deepTone;
+            this.deepLayerColor = deepLayer;
 
-            this.headHaloRadiusPx = 48f * density;
-            this.headSphereRadiusPx = 22f * density;
-            this.headCoreRadiusPx = 12f * density;
+            this.headHaloRadiusPx = 52f * density;
+            this.headSphereRadiusPx = 24f * density;
+            this.headCoreRadiusPx = 13f * density;
 
             initSoftMoteBitmap(dark ? Color.WHITE : brightCore, vividAccent);
 
@@ -2360,7 +2390,12 @@ public final class VortexGramHooks {
             coneCorePaint.setStrokeCap(Paint.Cap.ROUND);
             coneCorePaint.setStrokeJoin(Paint.Join.ROUND);
 
-            // Optical ADD blending on dark/AMOLED themes for genuine plasma glow
+            miniCloudStrokePaint.setStyle(Paint.Style.STROKE);
+            miniCloudStrokePaint.setStrokeCap(Paint.Cap.ROUND);
+            miniCloudStrokePaint.setStrokeJoin(Paint.Join.ROUND);
+            miniCloudStrokePaint.setStrokeWidth(1.25f * density);
+            miniCloudFillPaint.setStyle(Paint.Style.FILL);
+
             PorterDuffXfermode addMode = dark ? new PorterDuffXfermode(PorterDuff.Mode.ADD) : null;
             if (addMode != null) {
                 headOuterHaloPaint.setXfermode(addMode);
@@ -2374,11 +2409,11 @@ public final class VortexGramHooks {
             headOuterHaloPaint.setShader(new android.graphics.RadialGradient(
                 0f, 0f, headHaloRadiusPx,
                 new int[] {
-                    applyAlpha(vividAccent, dark ? 150 : 165),
-                    applyAlpha(accentColor, dark ? 68 : 78),
+                    applyAlpha(vividAccent, dark ? 160 : 165),
+                    applyAlpha(accentColor, dark ? 76 : 78),
                     applyAlpha(accentColor, 0)
                 },
-                new float[] { 0f, 0.44f, 1f },
+                new float[] { 0f, 0.46f, 1f },
                 Shader.TileMode.CLAMP
             ));
 
@@ -2387,8 +2422,8 @@ public final class VortexGramHooks {
                 0f, 0f, headSphereRadiusPx,
                 new int[] {
                     applyAlpha(Color.WHITE, 245),
-                    applyAlpha(brightCore, 225),
-                    applyAlpha(vividAccent, 125),
+                    applyAlpha(brightCore, 228),
+                    applyAlpha(vividAccent, 130),
                     applyAlpha(vividAccent, 0)
                 },
                 new float[] { 0f, 0.34f, 0.72f, 1f },
@@ -2409,46 +2444,50 @@ public final class VortexGramHooks {
 
             burstRingPaint.setStyle(Paint.Style.STROKE);
             burstRingPaint.setStrokeWidth(2.4f * density);
-            burstRingPaint.setColor(applyAlpha(vividAccent, 215));
+            burstRingPaint.setColor(applyAlpha(vividAccent, 210));
 
             int[] frontColors;
             int[] backColors;
             if (dark) {
+                // Bright & luminous on both front and back layers so AMOLED volume matches Light theme
                 frontColors = new int[] {
-                    applyAlpha(Color.WHITE, 250),
-                    applyAlpha(brightCore, 238),
-                    applyAlpha(vividAccent, 210),
-                    applyAlpha(accentColor, 145),
-                    applyAlpha(brightCore, 54)
+                    applyAlpha(Color.WHITE, 252),
+                    applyAlpha(brightCore, 242),
+                    applyAlpha(vividAccent, 224),
+                    applyAlpha(deepLayer, 172),
+                    applyAlpha(brightCore, 72)
                 };
                 backColors = new int[] {
-                    applyAlpha(vividAccent, 200),
-                    applyAlpha(accentColor, 178),
-                    applyAlpha(deepTone, 168),
-                    applyAlpha(deepTone, 118),
-                    applyAlpha(accentColor, 44)
+                    applyAlpha(brightCore, 220),
+                    applyAlpha(vividAccent, 205),
+                    applyAlpha(deepLayer, 195),
+                    applyAlpha(deepLayer, 142),
+                    applyAlpha(vividAccent, 60)
                 };
             } else {
-                // High-contrast 3-tier palette so folds & edges pop cleanly on white chat backgrounds
                 frontColors = new int[] {
-                    applyAlpha(vividAccent, 252),
-                    applyAlpha(deepTone, 246),
-                    applyAlpha(deepTone, 224),
-                    applyAlpha(accentColor, 154),
-                    applyAlpha(accentColor, 60)
+                    applyAlpha(vividAccent, 250),
+                    applyAlpha(deepLayer, 238),
+                    applyAlpha(deepLayer, 210),
+                    applyAlpha(accentColor, 148),
+                    applyAlpha(accentColor, 58)
                 };
                 backColors = new int[] {
-                    applyAlpha(deepTone, 226),
-                    applyAlpha(deepTone, 202),
-                    applyAlpha(deepTone, 174),
-                    applyAlpha(deepTone, 118),
-                    applyAlpha(accentColor, 46)
+                    applyAlpha(deepLayer, 212),
+                    applyAlpha(deepLayer, 190),
+                    applyAlpha(deepLayer, 162),
+                    applyAlpha(deepLayer, 112),
+                    applyAlpha(accentColor, 44)
                 };
             }
 
-            // Ultra-fine silky Thanos-style sand grain (0.82dp .. 1.95dp)
-            float[] frontSizesDp = new float[] { 1.95f, 1.70f, 1.45f, 1.20f, 0.96f };
-            float[] backSizesDp  = new float[] { 1.48f, 1.30f, 1.12f, 0.95f, 0.82f };
+            // Slightly fuller grain on Dark/AMOLED so visual thickness matches Light theme
+            float[] frontSizesDp = dark
+                ? new float[] { 2.15f, 1.88f, 1.62f, 1.34f, 1.06f }
+                : new float[] { 1.98f, 1.72f, 1.48f, 1.22f, 0.98f };
+            float[] backSizesDp  = dark
+                ? new float[] { 1.75f, 1.54f, 1.34f, 1.12f, 0.92f }
+                : new float[] { 1.50f, 1.32f, 1.14f, 0.96f, 0.84f };
 
             for (int b = 0; b < BUCKETS; b++) {
                 Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2475,38 +2514,40 @@ public final class VortexGramHooks {
             return ((s >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL;
         }
 
-        private static float smoothGlide(float s) {
+        private static float floatingGlide(float s) {
+            // Soft floating ease-in-out with gentle deceleration into weightlessness on the loop
             float s2 = s * s;
             float smooth = s2 * (3f - 2f * s);
-            return 0.70f * smooth + 0.30f * s;
+            float easeOut = 1f - (1f - s) * (1f - s);
+            return 0.62f * smooth + 0.38f * easeOut;
         }
 
         private void evaluateHead(float s, float[] out) {
             if (s < 0f) s = 0f;
             if (s > 1f) s = 1f;
 
-            float u = smoothGlide(s);
+            float u = floatingGlide(s);
             float invU = 1f - u;
 
             float bx = invU * invU * startX + 2f * invU * u * ctrlX + u * u * anchorX;
             float by = invU * invU * startY + 2f * invU * u * ctrlY + u * u * anchorY;
 
-            // Wide sweeping 265-deg vortex curl across the center of the screen
-            float curlProg = Math.max(0f, (s - 0.19f) / 0.81f);
+            // Wide airy 265-deg floating curl across the center zone
+            float curlProg = Math.max(0f, (s - 0.18f) / 0.82f);
             float curlSmooth = curlProg * curlProg * (3f - 2f * curlProg);
             float curlRadius = curlMaxRadiusPx * (float) Math.sin(Math.PI * Math.pow(curlProg, 0.72));
-            float curlAngle = curlBaseAngle + swirlDir * curlSmooth * 4.62f; // ~265 deg
+            float curlAngle = curlBaseAngle + swirlDir * curlSmooth * 4.62f;
 
             float hx = bx + (float) Math.cos(curlAngle) * curlRadius;
             float hy = by + (float) Math.sin(curlAngle) * curlRadius;
 
             float eps = 0.01f;
             float s2 = Math.min(1f, s + eps);
-            float u2 = smoothGlide(s2);
+            float u2 = floatingGlide(s2);
             float invU2 = 1f - u2;
             float bx2 = invU2 * invU2 * startX + 2f * invU2 * u2 * ctrlX + u2 * u2 * anchorX;
             float by2 = invU2 * invU2 * startY + 2f * invU2 * u2 * ctrlY + u2 * u2 * anchorY;
-            float cp2 = Math.max(0f, (s2 - 0.19f) / 0.81f);
+            float cp2 = Math.max(0f, (s2 - 0.18f) / 0.82f);
             float cs2 = cp2 * cp2 * (3f - 2f * cp2);
             float cr2 = curlMaxRadiusPx * (float) Math.sin(Math.PI * Math.pow(cp2, 0.72));
             float ca2 = curlBaseAngle + swirlDir * cs2 * 4.62f;
@@ -2534,7 +2575,6 @@ public final class VortexGramHooks {
             if (initialized || w <= 0 || h <= 0) return;
             initialized = true;
 
-            // Symmetrical left/right targeting crossing cleanly through the center zone
             boolean fromLeft = startX < (w * 0.50f);
             this.anchorX = fromLeft ? (w * 0.52f) : (w * 0.48f);
 
@@ -2556,12 +2596,15 @@ public final class VortexGramHooks {
             }
 
             this.swirlDir = fromLeft ? -1f : 1f;
+            // Gentle Thanos breeze drifting upward & slightly away from the start edge
+            this.windX = (fromLeft ? 28f : -28f) * density;
+            this.windY = -46f * density;
 
             float nx = -dy / dist;
             float ny = dx / dist;
             float midX = (startX + anchorX) * 0.5f;
             float midY = (startY + anchorY) * 0.5f;
-            float bendMag = Math.min(dist * 0.38f, 114f * density);
+            float bendMag = Math.min(dist * 0.40f, 118f * density);
 
             float cand1Y = midY + ny * bendMag;
             float cand2Y = midY - ny * bendMag;
@@ -2570,16 +2613,16 @@ public final class VortexGramHooks {
             this.ctrlX = midX + nx * bendMag * bendSign;
             this.ctrlY = midY + ny * bendMag * bendSign;
 
-            this.curlMaxRadiusPx = Math.min(112f * density, Math.max(82f * density, dist * 0.45f));
+            this.curlMaxRadiusPx = Math.min(118f * density, Math.max(86f * density, dist * 0.46f));
             this.curlBaseAngle = (float) Math.atan2(anchorY - ctrlY, anchorX - ctrlX) - swirlDir * 1.5707963f;
 
-            this.headDurationSec = 1.00f;
-            this.totalDurationSec = 1.72f;
+            this.headDurationSec = 1.28f;
+            this.totalDurationSec = 2.18f;
 
             long seed = startTime ^ 0x5DEECE66DL;
             float[] tmp = new float[4];
 
-            // 1. Pre-bake 3,000 ultra-fine sand particles hugging the 3 twisting ribbon edges
+            // 1. Pre-bake 3,200 airy micro-sand grains with Thanos wind-dissolve
             for (int i = 0; i < SAND_COUNT; i++) {
                 seed = nextRand(seed);
                 float r1 = rand01(seed);
@@ -2593,23 +2636,24 @@ public final class VortexGramHooks {
                 float r5 = rand01(seed);
 
                 if (i < BURST_COUNT) {
-                    spawnT[i] = r1 * 0.06f;
-                    life[i] = 0.38f + r2 * 0.28f;
+                    spawnT[i] = r1 * 0.08f;
+                    life[i] = 0.52f + r2 * 0.36f;
                     float ang = r3 * 6.2831853f;
-                    float rad = (4f + r4 * 12f) * density;
+                    float rad = (5f + r4 * 14f) * density;
                     originX[i] = startX + (float) Math.cos(ang) * rad;
                     originY[i] = startY + (float) Math.sin(ang) * rad;
-                    float spd = (26f + r5 * 58f) * density;
+                    float spd = (22f + r5 * 50f) * density;
                     velX[i] = (float) Math.cos(ang) * spd;
                     velY[i] = (float) Math.sin(ang) * spd;
                     helixPhase[i] = ang;
-                    helixRadius[i] = (5f + r4 * 9f) * density;
-                    helixSpeed[i] = 3.2f + r5 * 2.0f;
+                    helixRadius[i] = (6f + r4 * 11f) * density;
+                    helixSpeed[i] = 2.6f + r5 * 1.8f;
+                    windScale[i] = 0.35f + r4 * 0.65f;
                     baseBucket[i] = (byte) (r5 < 0.35f ? 0 : (r5 < 0.72f ? 1 : 2));
                 } else {
                     float s = r1 * 0.98f;
                     spawnT[i] = s * headDurationSec;
-                    life[i] = 0.56f + r2 * 0.48f;
+                    life[i] = 0.72f + r2 * 0.62f;
 
                     evaluateHead(s, tmp);
                     float hx = tmp[0];
@@ -2619,31 +2663,30 @@ public final class VortexGramHooks {
                     float pnx = -ty;
                     float pny = tx;
 
-                    // 3 sharp silk-ribbon edges (tight phase jitter keeps filaments crisp, never noisy snow)
                     int strand = i % 3;
-                    float strandBaseAngle = strand * 2.0943951f + s * 11.8f;
-                    float jitterAngle = (r3 - 0.5f) * 0.24f;
+                    float strandBaseAngle = strand * 2.0943951f + s * 11.2f;
+                    float jitterAngle = (r3 - 0.5f) * 0.34f;
                     float phase = strandBaseAngle + jitterAngle;
 
-                    // Concentrate 80% of sand right along the sharp outer ribbon folds
-                    float radialBand = (r4 < 0.80f)
-                        ? (0.58f + 0.38f * (r4 / 0.80f))
-                        : (0.15f + 0.43f * ((r4 - 0.80f) / 0.20f));
-                    float spawnR = (15f * (1f - s * 0.16f)) * density * radialBand;
+                    // Fuller, fluffier band around the wider ribbons
+                    float radialBand = (r4 < 0.76f)
+                        ? (0.45f + 0.55f * (r4 / 0.76f))
+                        : (0.12f + 0.45f * ((r4 - 0.76f) / 0.24f));
+                    float spawnR = (19f * (1f - s * 0.14f)) * density * radialBand;
 
-                    originX[i] = hx + pnx * (float) Math.cos(phase) * spawnR + tx * ((r5 - 0.5f) * 4.5f * density);
-                    originY[i] = hy + pny * (float) Math.cos(phase) * spawnR + ty * ((r5 - 0.5f) * 4.5f * density);
+                    originX[i] = hx + pnx * (float) Math.cos(phase) * spawnR + tx * ((r5 - 0.5f) * 6f * density);
+                    originY[i] = hy + pny * (float) Math.cos(phase) * spawnR + ty * ((r5 - 0.5f) * 6f * density);
 
-                    // Coherent flow-field peel-off: follows tangent & curves gently into wispy tendrils
-                    float whipBoost = 1f + (s > 0.52f ? ((s - 0.52f) / 0.48f) * 1.15f : 0f);
+                    float whipBoost = 1f + (s > 0.50f ? ((s - 0.50f) / 0.50f) * 0.95f : 0f);
                     float outSpeed = (float) Math.cos(phase) * (12f + r5 * 22f) * density * whipBoost;
-                    float alongSpeed = (s > 0.60f ? (14f + r4 * 24f) : -(4f + r4 * 10f)) * density;
+                    float alongSpeed = (s > 0.58f ? (10f + r4 * 18f) : -(3f + r4 * 8f)) * density;
                     velX[i] = pnx * outSpeed + tx * alongSpeed;
                     velY[i] = pny * outSpeed + ty * alongSpeed;
 
                     helixPhase[i] = phase;
-                    helixRadius[i] = (9f + radialBand * 16f) * density * (0.85f + 0.35f * s);
-                    helixSpeed[i] = 3.6f + (strand * 0.38f) + r5 * 0.85f;
+                    helixRadius[i] = (12f + radialBand * 20f) * density * (0.88f + 0.34f * s);
+                    helixSpeed[i] = 2.9f + (strand * 0.32f) + r5 * 0.75f;
+                    windScale[i] = 0.55f + r4 * 1.10f;
 
                     if (radialBand < 0.45f) {
                         baseBucket[i] = 0;
@@ -2657,7 +2700,7 @@ public final class VortexGramHooks {
                 }
             }
 
-            // 2. Pre-bake 160 soft glowing bokeh dust motes
+            // 2. Pre-bake 160 soft luminous bokeh motes
             for (int i = 0; i < MOTE_COUNT; i++) {
                 seed = nextRand(seed);
                 float r1 = rand01(seed);
@@ -2670,30 +2713,52 @@ public final class VortexGramHooks {
 
                 float s = r1 * 0.96f;
                 moteSpawnT[i] = s * headDurationSec;
-                moteLife[i] = 0.50f + r2 * 0.46f;
+                moteLife[i] = 0.68f + r2 * 0.58f;
 
                 evaluateHead(s, tmp);
                 float pnx = -tmp[3];
                 float pny = tmp[2];
-                float ang = (i % 3) * 2.0943951f + s * 11.8f + (r3 - 0.5f) * 0.5f;
-                float rOff = (8f + r4 * 14f) * density;
+                float ang = (i % 3) * 2.0943951f + s * 11.2f + (r3 - 0.5f) * 0.55f;
+                float rOff = (10f + r4 * 18f) * density;
 
                 moteOx[i] = tmp[0] + pnx * (float) Math.cos(ang) * rOff;
                 moteOy[i] = tmp[1] + pny * (float) Math.cos(ang) * rOff;
-                moteVx[i] = pnx * (float) Math.cos(ang) * (14f + r3 * 24f) * density + tmp[2] * (8f * density);
-                moteVy[i] = pny * (float) Math.cos(ang) * (14f + r3 * 24f) * density + tmp[3] * (8f * density);
+                moteVx[i] = pnx * (float) Math.cos(ang) * (12f + r3 * 20f) * density + tmp[2] * (6f * density);
+                moteVy[i] = pny * (float) Math.cos(ang) * (12f + r3 * 20f) * density + tmp[3] * (6f * density);
                 motePhase[i] = ang;
-                moteOrbit[i] = (8f + r4 * 15f) * density;
-                moteSize[i] = (3.2f + r2 * 4.2f) * density;
+                moteOrbit[i] = (10f + r4 * 18f) * density;
+                moteSize[i] = (3.6f + r2 * 4.8f) * density;
+            }
+
+            // 3. Pre-bake 6 delicate Saved-Messages mini-clouds emerging along the fading curl
+            for (int i = 0; i < CLOUD_COUNT; i++) {
+                seed = nextRand(seed);
+                float r1 = rand01(seed);
+                seed = nextRand(seed);
+                float r2 = rand01(seed);
+                seed = nextRand(seed);
+                float r3 = rand01(seed);
+
+                float s = 0.54f + (i / (float) CLOUD_COUNT) * 0.42f;
+                cloudSpawnT[i] = s * headDurationSec + 0.08f;
+                cloudLife[i] = 0.72f + r1 * 0.34f;
+
+                evaluateHead(s, tmp);
+                float pnx = -tmp[3];
+                float pny = tmp[2];
+                float spread = ((i % 2 == 0 ? 1f : -1f) * (12f + r2 * 18f)) * density;
+
+                cloudOx[i] = tmp[0] + pnx * spread;
+                cloudOy[i] = tmp[1] + pny * spread;
+                cloudVx[i] = windX * (0.55f + r3 * 0.45f) + pnx * (spread * 0.45f);
+                cloudVy[i] = windY * (0.65f + r1 * 0.45f) - (12f * density);
+                cloudScale[i] = (0.48f + r2 * 0.34f) * density; // ~8..14dp subtle airy clouds
+                cloudRot[i] = (r3 - 0.5f) * 18f;
             }
         }
 
-        /**
-         * Builds and draws 3 closed polygonal 3D twisting silk ribbons with cosine-projected
-         * variable width (pinching to sharp edges on twists) and crisp shaded fold contours.
-         */
         private void drawPolygonalSilkRibbons(Canvas canvas, float sNow, float wakeFade, float tSec) {
-            float ribbonSpan = 0.52f;
+            float ribbonSpan = 0.54f;
             float sHead = Math.min(1f, sNow);
             int valid = 0;
             for (int k = 0; k <= RIBBON_SAMPLES; k++) {
@@ -2709,23 +2774,21 @@ public final class VortexGramHooks {
             }
             if (valid < 3) return;
 
-            // 3 intertwined 3D ribbons: shadow fold, main vivid silk veil, bright highlight fold
+            // 3 wide airy 3D ribbons (~28% fuller than v8, dissolving earlier than sand)
             for (int strand = 0; strand < 3; strand++) {
                 float strandPhase = strand * 2.0943951f;
-                float maxHalfW = (strand == 0 ? 18f : (strand == 1 ? 15f : 10f)) * density;
-                float orbitAmp = (strand == 0 ? 11f : (strand == 1 ? 9f : 6f)) * density;
+                float maxHalfW = (strand == 0 ? 23f : (strand == 1 ? 19f : 13f)) * density;
+                float orbitAmp = (strand == 0 ? 14f : (strand == 1 ? 11f : 7.5f)) * density;
 
                 for (int k = 0; k < valid; k++) {
-                    float frac = k / (float) RIBBON_SAMPLES; // 0 = near head, 1 = tail tip
-                    // Envelope: tapers cleanly at both head and tail tip
-                    float env = (float) Math.sin(Math.PI * Math.pow(frac, 0.72));
-                    float twist = strandPhase + frac * 7.8f - tSec * 4.6f * swirlDir;
+                    float frac = k / (float) RIBBON_SAMPLES;
+                    float env = (float) Math.sin(Math.PI * Math.pow(frac, 0.70));
+                    float twist = strandPhase + frac * 7.2f - tSec * 3.6f * swirlDir;
                     float cosT = (float) Math.cos(twist);
                     float sinT = (float) Math.sin(twist);
 
                     float centerShift = sinT * orbitAmp * (0.25f + 0.75f * frac);
-                    // Cosine projection gives genuine 3D ribbon pinch at twist inflection points
-                    float halfW = maxHalfW * env * (0.14f + 0.86f * Math.abs(cosT));
+                    float halfW = maxHalfW * env * (0.18f + 0.82f * Math.abs(cosT));
 
                     float cx = rX[k] + rNx[k] * centerShift;
                     float cy = rY[k] + rNy[k] * centerShift;
@@ -2751,20 +2814,20 @@ public final class VortexGramHooks {
                 int edgeColor;
                 int edgeAlpha;
                 if (strand == 0) {
-                    fillColor = deepShadowColor;
-                    fillAlpha = Math.round((isDark ? 62f : 72f) * wakeFade);
-                    edgeColor = deepShadowColor;
-                    edgeAlpha = Math.round((isDark ? 125f : 165f) * wakeFade);
+                    fillColor = deepLayerColor;
+                    fillAlpha = Math.round((isDark ? 68f : 56f) * wakeFade);
+                    edgeColor = deepLayerColor;
+                    edgeAlpha = Math.round((isDark ? 92f : 62f) * wakeFade * wakeFade);
                 } else if (strand == 1) {
                     fillColor = vividAccentColor;
-                    fillAlpha = Math.round((isDark ? 56f : 62f) * wakeFade);
-                    edgeColor = isDark ? vividAccentColor : deepShadowColor;
-                    edgeAlpha = Math.round((isDark ? 140f : 150f) * wakeFade);
+                    fillAlpha = Math.round((isDark ? 64f : 52f) * wakeFade);
+                    edgeColor = isDark ? vividAccentColor : deepLayerColor;
+                    edgeAlpha = Math.round((isDark ? 105f : 56f) * wakeFade * wakeFade);
                 } else {
                     fillColor = brightCoreColor;
-                    fillAlpha = Math.round((isDark ? 48f : 44f) * wakeFade);
+                    fillAlpha = Math.round((isDark ? 52f : 42f) * wakeFade);
                     edgeColor = isDark ? brightCoreColor : vividAccentColor;
-                    edgeAlpha = Math.round((isDark ? 145f : 135f) * wakeFade);
+                    edgeAlpha = Math.round((isDark ? 108f : 48f) * wakeFade * wakeFade);
                 }
 
                 if (fillAlpha > 3) {
@@ -2772,7 +2835,7 @@ public final class VortexGramHooks {
                     canvas.drawPath(ribbonPolyPath, ribbonFillPaint);
                 }
 
-                // Crisp outer fold contour (gives the unmistakable 3D inked-smoke edge from the reference)
+                // Subtle soft edge that fades out before the sand so it never looks pen-drawn
                 if (edgeAlpha > 4) {
                     ribbonEdgePath.reset();
                     ribbonEdgePath.moveTo(rLeftX[0], rLeftY[0]);
@@ -2780,18 +2843,14 @@ public final class VortexGramHooks {
                         ribbonEdgePath.lineTo(rLeftX[k], rLeftY[k]);
                     }
                     ribbonEdgePaint.setColor(applyAlpha(edgeColor, edgeAlpha));
-                    ribbonEdgePaint.setStrokeWidth((strand == 0 ? 1.45f : 1.15f) * density);
+                    ribbonEdgePaint.setStrokeWidth((strand == 0 ? 1.25f : 1.0f) * density);
                     canvas.drawPath(ribbonEdgePath, ribbonEdgePaint);
                 }
             }
         }
 
-        /**
-         * Short, razor-tapered incandescent plasma cone right behind the spherical head
-         * (only 22% of path length so it never looks like a fat neon tube).
-         */
         private void drawShortPlasmaCone(Canvas canvas, float sNow, float headScale, float headFade) {
-            float coneSpan = 0.22f;
+            float coneSpan = 0.24f;
             int valid = 0;
             for (int k = 0; k <= CONE_SEGMENTS; k++) {
                 float frac = k / (float) CONE_SEGMENTS;
@@ -2813,17 +2872,17 @@ public final class VortexGramHooks {
                 conePath.moveTo(rX[i], rY[i]);
                 conePath.lineTo(rX[i - 1], rY[i - 1]);
 
-                int outerAlpha = Math.round(135f * w3 * headFade);
+                int outerAlpha = Math.round(140f * w3 * headFade);
                 if (outerAlpha > 3) {
                     coneOuterPaint.setColor(applyAlpha(vividAccentColor, outerAlpha));
-                    coneOuterPaint.setStrokeWidth((2.0f + 20f * w3) * density * headScale);
+                    coneOuterPaint.setStrokeWidth((2.5f + 24f * w3) * density * headScale);
                     canvas.drawPath(conePath, coneOuterPaint);
                 }
 
                 int coreAlpha = Math.round(235f * w3 * headFade);
                 if (coreAlpha > 4) {
                     coneCorePaint.setColor(applyAlpha(0xFFFFFFFF, coreAlpha));
-                    coneCorePaint.setStrokeWidth((1.0f + 9.0f * w3) * density * headScale);
+                    coneCorePaint.setStrokeWidth((1.2f + 10.5f * w3) * density * headScale);
                     canvas.drawPath(conePath, coneCorePaint);
                 }
             }
@@ -2841,16 +2900,16 @@ public final class VortexGramHooks {
                 return;
             }
 
-            // 1. Expanding tap flash ring (first 220ms)
-            if (t < 0.22f) {
-                float bp = t / 0.22f;
+            // 1. Expanding tap flash ring (first 260ms)
+            if (t < 0.26f) {
+                float bp = t / 0.26f;
                 float easeOut = 1f - (1f - bp) * (1f - bp);
-                float ringR = (16f + 42f * easeOut) * density;
-                burstRingPaint.setAlpha(Math.round(190f * (1f - bp)));
+                float ringR = (16f + 46f * easeOut) * density;
+                burstRingPaint.setAlpha(Math.round(185f * (1f - bp)));
                 canvas.drawCircle(startX, startY, ringR, burstRingPaint);
             }
 
-            // 2. Compute 3D positions for 3,000 ultra-fine sand grains and split by Z-depth
+            // 2. Compute 3D positions for 3,200 micro-sand grains with Thanos wind-dissolve
             for (int b = 0; b < BUCKETS; b++) {
                 backCounts[b] = 0;
                 frontCounts[b] = 0;
@@ -2864,19 +2923,21 @@ public final class VortexGramHooks {
                 if (age >= lf) continue;
 
                 float p = age / lf;
-                float dragT = age * (1f - 0.40f * p);
+                float dragT = age * (1f - 0.36f * p);
 
+                // Thanos breeze kicks in smoothly during the second half of each particle's life
+                float windCurve = p * p * p * windScale[i];
                 float ang = helixPhase[i] + swirlDir * p * helixSpeed[i];
                 float zDepth = (float) Math.sin(ang);
-                float orbitR = helixRadius[i] * (0.18f + 0.82f * p);
+                float orbitR = helixRadius[i] * (0.20f + 0.80f * p);
 
-                float px = originX[i] + velX[i] * dragT + (float) Math.cos(ang) * orbitR;
-                float py = originY[i] + velY[i] * dragT + zDepth * orbitR * 0.48f;
+                float px = originX[i] + velX[i] * dragT + (float) Math.cos(ang) * orbitR + windX * windCurve;
+                float py = originY[i] + velY[i] * dragT + zDepth * orbitR * 0.50f + windY * windCurve;
 
                 int b = baseBucket[i];
-                if (p > 0.82f) {
+                if (p > 0.80f) {
                     b = 4;
-                } else if (p > 0.58f) {
+                } else if (p > 0.56f) {
                     b = Math.max(b, 3);
                 } else if (p > 0.34f) {
                     b = Math.max(b, 2);
@@ -2907,20 +2968,20 @@ public final class VortexGramHooks {
                 }
             }
 
-            // 4. Layer 2: Polygonal 3D twisting silk ribbons with sharp fold edges
+            // 4. Layer 2: Wide airy polygonal 3D silk ribbons (fade slightly earlier than sand)
             float sNow = t / headDurationSec;
-            float wakeFade = (t > headDurationSec)
-                ? Math.max(0f, 1f - (t - headDurationSec) / (totalDurationSec - headDurationSec))
+            float ribbonFade = (t > headDurationSec * 0.86f)
+                ? Math.max(0f, 1f - (t - headDurationSec * 0.86f) / (totalDurationSec * 0.58f - headDurationSec * 0.42f))
                 : 1f;
-            if (wakeFade > 0.02f) {
-                drawPolygonalSilkRibbons(canvas, sNow, wakeFade, t);
+            if (ribbonFade > 0.02f) {
+                drawPolygonalSilkRibbons(canvas, sNow, ribbonFade, t);
             }
 
             // 5. Layer 3: Short plasma cone + 3-layer spherical comet head
             if (t < headDurationSec) {
-                float headFade = (sNow > 0.78f) ? (1f - (sNow - 0.78f) / 0.22f) : 1f;
+                float headFade = (sNow > 0.76f) ? (1f - (sNow - 0.76f) / 0.24f) : 1f;
                 float headIntro = (sNow < 0.08f) ? (sNow / 0.08f) : 1f;
-                float headScale = (0.58f + 0.42f * headIntro) * (0.48f + 0.52f * headFade);
+                float headScale = (0.60f + 0.40f * headIntro) * (0.48f + 0.52f * headFade);
 
                 drawShortPlasmaCone(canvas, sNow, headScale, headFade);
 
@@ -2940,10 +3001,10 @@ public final class VortexGramHooks {
                     canvas.drawCircle(0f, 0f, headHaloRadiusPx, headOuterHaloPaint);
 
                     headSpherePaint.setAlpha(glowAlpha);
-                    canvas.drawCircle(tx * 2.2f * density, ty * 2.2f * density, headSphereRadiusPx, headSpherePaint);
+                    canvas.drawCircle(tx * 2.4f * density, ty * 2.4f * density, headSphereRadiusPx, headSpherePaint);
 
                     headCoreGlowPaint.setAlpha(Math.round(255f * headFade));
-                    canvas.drawCircle(tx * 3.6f * density, ty * 3.6f * density, headCoreRadiusPx, headCoreGlowPaint);
+                    canvas.drawCircle(tx * 3.8f * density, ty * 3.8f * density, headCoreRadiusPx, headCoreGlowPaint);
 
                     canvas.restore();
                 }
@@ -2957,7 +3018,7 @@ public final class VortexGramHooks {
                 }
             }
 
-            // 7. Layer 5: Soft luminous bokeh dust motes (pre-baked Bitmap)
+            // 7. Layer 5: Soft luminous bokeh motes drifting on the breeze
             if (softMoteBitmap != null && !softMoteBitmap.isRecycled()) {
                 for (int i = 0; i < MOTE_COUNT; i++) {
                     float age = t - moteSpawnT[i];
@@ -2966,21 +3027,50 @@ public final class VortexGramHooks {
                     if (age >= lf) continue;
 
                     float p = age / lf;
-                    float dragT = age * (1f - 0.38f * p);
-                    float ang = motePhase[i] + swirlDir * p * 3.8f;
+                    float dragT = age * (1f - 0.34f * p);
+                    float windCurve = p * p * p * 0.85f;
+                    float ang = motePhase[i] + swirlDir * p * 3.0f;
                     float orbitR = moteOrbit[i] * (0.25f + 0.75f * p);
 
-                    float mx = moteOx[i] + moteVx[i] * dragT + (float) Math.cos(ang) * orbitR;
-                    float my = moteOy[i] + moteVy[i] * dragT + (float) Math.sin(ang) * orbitR * 0.55f;
+                    float mx = moteOx[i] + moteVx[i] * dragT + (float) Math.cos(ang) * orbitR + windX * windCurve;
+                    float my = moteOy[i] + moteVy[i] * dragT + (float) Math.sin(ang) * orbitR * 0.55f + windY * windCurve;
 
-                    float alphaCurve = (p < 0.15f) ? (p / 0.15f) : (1f - (p - 0.15f) / 0.85f);
-                    int mAlpha = Math.round((isDark ? 195f : 155f) * alphaCurve * alphaCurve);
+                    float alphaCurve = (p < 0.16f) ? (p / 0.16f) : (1f - (p - 0.16f) / 0.84f);
+                    int mAlpha = Math.round((isDark ? 205f : 155f) * alphaCurve * alphaCurve);
                     if (mAlpha > 6) {
                         float r = moteSize[i] * (0.55f + 0.45f * alphaCurve);
                         moteDstRect.set(mx - r, my - r, mx + r, my + r);
                         motePaint.setAlpha(mAlpha);
                         canvas.drawBitmap(softMoteBitmap, null, moteDstRect, motePaint);
                     }
+                }
+            }
+
+            // 8. Layer 6: 6 delicate Saved-Messages outline clouds floating out of the fading mist
+            for (int i = 0; i < CLOUD_COUNT; i++) {
+                float age = t - cloudSpawnT[i];
+                if (age <= 0f) continue;
+                float lf = cloudLife[i];
+                if (age >= lf) continue;
+
+                float p = age / lf;
+                float easeOut = 1f - (1f - p) * (1f - p);
+                float cx = cloudOx[i] + cloudVx[i] * easeOut;
+                float cy = cloudOy[i] + cloudVy[i] * easeOut;
+
+                float fade = (p < 0.22f) ? (p / 0.22f) : (1f - (p - 0.22f) / 0.78f);
+                int strokeAlpha = Math.round((isDark ? 185f : 165f) * fade);
+                if (strokeAlpha > 6) {
+                    float u = cloudScale[i] * (0.72f + 0.36f * easeOut);
+                    buildCloudContourPath(miniCloudPath, 0f, 0f, u);
+                    canvas.save();
+                    canvas.translate(cx, cy);
+                    canvas.rotate(cloudRot[i] * (0.4f + 0.6f * p));
+                    miniCloudFillPaint.setColor(applyAlpha(isDark ? brightCoreColor : vividAccentColor, Math.round(strokeAlpha * 0.22f)));
+                    canvas.drawPath(miniCloudPath, miniCloudFillPaint);
+                    miniCloudStrokePaint.setColor(applyAlpha(isDark ? brightCoreColor : deepLayerColor, strokeAlpha));
+                    canvas.drawPath(miniCloudPath, miniCloudStrokePaint);
+                    canvas.restore();
                 }
             }
 
@@ -3012,6 +3102,14 @@ public final class VortexGramHooks {
         }
     }
 
+    private static int resolveTelegramCometAccent(Context ctx, boolean dark) {
+        int fallback = VortexGramOneUi.getAccentColor(ctx);
+        int col = getTelegramThemeColor(ctx, "chats_actionBackground", 0);
+        if (col == 0) col = getTelegramThemeColor(ctx, "actionBarTabLine", 0);
+        if (col == 0) col = getTelegramThemeColor(ctx, "windowBackgroundWhiteBlueText4", fallback);
+        return (col != 0) ? col : fallback;
+    }
+
     private static void launchThanosCloudOverlay(View cell, float shareX, float shareY, float density) {
         try {
             Context ctx = cell.getContext();
@@ -3031,8 +3129,8 @@ public final class VortexGramHooks {
             cell.getLocationInWindow(loc);
             float btnScreenX = loc[0] + shareX + 16f * density;
             float btnScreenY = loc[1] + shareY + 16f * density;
-            int accent = VortexGramOneUi.getAccentColor(ctx);
-            boolean dark = VortexGramOneUi.isDark(ctx);
+            boolean dark = isTelegramThemeDark(ctx);
+            int accent = resolveTelegramCometAccent(ctx, dark);
 
             VortexQuickSaveOverlay overlay = new VortexQuickSaveOverlay(ctx, btnScreenX, btnScreenY, accent, dark);
             decorGroup.addView(overlay, new ViewGroup.LayoutParams(
@@ -3040,8 +3138,9 @@ public final class VortexGramHooks {
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
             overlay.postInvalidateOnAnimation();
-            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex_v8_canvas_max, sand=3000, motes=160, theme="
+            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex_v9_hybrid, sand=3200, motes=160, clouds=6, theme="
                 + (dark ? "dark" : "light")
+                + ", accent=#" + String.format(Locale.US, "%06X", (accent & 0x00FFFFFF))
                 + ", start=(" + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");
         } catch (Throwable t) {
             try {
