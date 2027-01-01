@@ -2433,8 +2433,8 @@ public final class VortexGramHooks {
             headInnerMistPaint.setShader(new android.graphics.RadialGradient(
                 0f, 0f, headInnerRadiusPx,
                 new int[] {
-                    applyAlpha(Color.WHITE, dark ? 210 : 220),
-                    applyAlpha(brightCore, dark ? 155 : 150),
+                    applyAlpha(Color.WHITE, dark ? 170 : 220),
+                    applyAlpha(brightCore, dark ? 125 : 150),
                     applyAlpha(vividAccent, 0)
                 },
                 new float[] { 0f, 0.42f, 1f },
@@ -2964,7 +2964,7 @@ public final class VortexGramHooks {
             // 5. Layer 3: Seamlessly blended wake cone + soft diffused head (no hard ball)
             if (t < headDurationSec) {
                 float headFade = (sNow > 0.72f) ? (1f - (sNow - 0.72f) / 0.28f) : 1f;
-                float headIntro = (sNow < 0.08f) ? (sNow / 0.08f) : 1f;
+                float headIntro = (sNow < 0.12f) ? (sNow / 0.12f) : 1f;
                 float headScale = (0.62f + 0.38f * headIntro) * (0.45f + 0.55f * headFade);
 
                 drawBlendedPlasmaWake(canvas, sNow, headScale, headFade);
@@ -2979,7 +2979,7 @@ public final class VortexGramHooks {
                     headOuterHaloPaint.setAlpha(glowAlpha);
                     canvas.drawCircle(0f, 0f, headHaloRadiusPx, headOuterHaloPaint);
 
-                    headInnerMistPaint.setAlpha(Math.round(220f * headFade));
+                    headInnerMistPaint.setAlpha(Math.round((isDark ? 185f : 220f) * headFade));
                     canvas.drawCircle(0f, 0f, headInnerRadiusPx, headInnerMistPaint);
 
                     canvas.restore();
@@ -3515,8 +3515,7 @@ public final class VortexGramHooks {
                 int savedCount = performNoForwardsQuickSave(ctx, helper, toForward, myUid);
                 if (savedCount > 0) {
                     VortexGramLogManager.recordQuickSaveActive(ctx);
-                    VortexGramLogManager.d(ctx, "Quick saved " + savedCount + " noforwards message(s) via local copy");
-                    Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_saved"), Toast.LENGTH_SHORT).show();
+                    VortexGramLogManager.d(ctx, "Quick saved " + savedCount + " noforwards message(s) via local copy (silent_ui=true)");
                 } else {
                     VortexGramLogManager.d(ctx, "Quick save noforwards: media not downloaded locally yet");
                     Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_download_first"), Toast.LENGTH_SHORT).show();
@@ -3540,30 +3539,9 @@ public final class VortexGramHooks {
                 null
             );
 
-            // Show native Telegram "Forwarded to Saved Messages" + emoji tag picker banner
-            boolean bulletinShown = false;
-            if (qsLaunchGetFragMethod != null && qsBulletinOfMethod != null && qsBulletinShowSavedMethod != null) {
-                try {
-                    Object frag = qsLaunchGetFragMethod.invoke(null);
-                    if (frag != null) {
-                        Object bf = qsBulletinOfMethod.invoke(null, frag);
-                        if (bf != null) {
-                            Object res = qsBulletinShowSavedMethod.invoke(bf, toForward.size(), myUid);
-                            if (res instanceof Boolean && (Boolean) res) {
-                                bulletinShown = true;
-                            }
-                        }
-                    }
-                } catch (Throwable t) {
-                    VortexGramLogManager.w(ctx, "Quick save bulletin fallback: " + t.getMessage());
-                }
-            }
-
+            // Smart Action Button uses the 120 FPS comet animation as visual confirmation (no toast/bulletin clutter)
             VortexGramLogManager.recordQuickSaveActive(ctx);
-            VortexGramLogManager.d(ctx, "Quick saved " + toForward.size() + " message(s) to Saved Messages (bulletin=" + bulletinShown + ")");
-            if (!bulletinShown) {
-                Toast.makeText(ctx, VortexGramLocales.t(ctx, "quick_save_saved"), Toast.LENGTH_SHORT).show();
-            }
+            VortexGramLogManager.d(ctx, "Quick saved " + toForward.size() + " message(s) to Saved Messages (silent_ui=true)");
         } catch (Throwable t) {
             try {
                 Throwable cause = t;
