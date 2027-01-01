@@ -2369,8 +2369,8 @@ public final class VortexGramHooks {
             p.setShader(new android.graphics.RadialGradient(
                 sz * 0.5f, sz * 0.5f, sz * 0.5f,
                 new int[] {
-                    applyAlpha(coreColor, 225),
-                    applyAlpha(edgeColor, 130),
+                    applyAlpha(coreColor, isDark ? 225 : 245),
+                    applyAlpha(edgeColor, isDark ? 130 : 165),
                     applyAlpha(edgeColor, 0)
                 },
                 new float[] { 0f, 0.48f, 1f },
@@ -2396,7 +2396,7 @@ public final class VortexGramHooks {
             this.headHaloRadiusPx = 44f * density * sizeScale;
             this.headInnerRadiusPx = 18f * density * sizeScale;
 
-            initSoftMoteBitmap(dark ? Color.WHITE : brightCore, vividAccent);
+            initSoftMoteBitmap(dark ? Color.WHITE : vividAccent, dark ? vividAccent : depthLayer);
 
             teardropOuterPaint.setStyle(Paint.Style.FILL);
             teardropInnerPaint.setStyle(Paint.Style.FILL);
@@ -3124,9 +3124,10 @@ public final class VortexGramHooks {
                     float my = moteOy[i] + moteVy[i] * dragT + (float) Math.sin(ang) * orbitR * 0.55f + windY * windCurve;
 
                     float alphaCurve = (p < 0.16f) ? (p / 0.16f) : (1f - (p - 0.16f) / 0.84f);
-                    int mAlpha = Math.round((isDark ? 195f : 145f) * alphaCurve * alphaCurve);
+                    float lightCurve = isDark ? (alphaCurve * alphaCurve) : (alphaCurve * (0.45f + 0.55f * alphaCurve));
+                    int mAlpha = Math.round((isDark ? 195f : 215f) * lightCurve);
                     if (mAlpha > 6) {
-                        float r = moteSize[i] * (0.55f + 0.45f * alphaCurve);
+                        float r = moteSize[i] * (isDark ? 1.0f : 1.15f) * (0.55f + 0.45f * alphaCurve);
                         moteDstRect.set(mx - r, my - r, mx + r, my + r);
                         motePaint.setAlpha(mAlpha);
                         canvas.drawBitmap(softMoteBitmap, null, moteDstRect, motePaint);
