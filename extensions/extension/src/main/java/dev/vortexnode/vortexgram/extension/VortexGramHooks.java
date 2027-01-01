@@ -2174,19 +2174,18 @@ public final class VortexGramHooks {
     }
 
     /**
-     * Full-screen 120 FPS autonomous 3D Ribbon Vortex-Comet Overlay (pure Canvas, zero-GC):
-     * - Symmetrical left/right launch: works identically for incoming (right) & outgoing (left) buttons
-     * - Always sweeps boldly into the central off-center zone (46% / 54% width) with a wide 245-deg curl
-     * - Velocity-aligned elongated teardrop comet head + tapered glowing core ribbon
-     * - 3 coherent 3D helical dust ribbons (back Z < 0 -> volumetric mist -> head -> front Z >= 0)
-     * - High-contrast palette tuned separately for both Light and Dark/AMOLED themes
+     * Full-screen 120 FPS autonomous 3D Ribbon Vortex-Comet Overlay v6 (pure Canvas, zero-GC):
+     * - Continuous multi-layer tapered Path comet body (outer bloom + vivid plasma + white-hot core)
+     * - 3,200 ultra-fine Thanos-style micro-sand particles in 3 coherent 3D spiral filaments
+     * - Centrifugal whip-out at the end of the 255-deg vortex curl (no static cloud clump)
+     * - HSV saturation boost so muted/pastel Monet accents stay luminous on both Light & Dark themes
      */
     private static final class VortexQuickSaveOverlay extends View {
-        private static final int PARTICLE_COUNT = 2600;
-        private static final int BURST_COUNT = 200;
+        private static final int PARTICLE_COUNT = 3200;
+        private static final int BURST_COUNT = 220;
         private static final int BUCKETS = 5;
-        private static final int RIBBON_STEPS = 20;
-        private static final int MIST_STEPS = 24;
+        private static final int PATH_SEGMENTS = 18;
+        private static final int MIST_STEPS = 20;
 
         private final float startX;
         private final float startY;
@@ -2201,11 +2200,13 @@ public final class VortexGramHooks {
         private float swirlDir = 1f;
         private float curlBaseAngle = 0f;
         private float curlMaxRadiusPx;
-        private float headDurationSec = 0.94f;
-        private float totalDurationSec = 1.56f;
+        private float headDurationSec = 0.96f;
+        private float totalDurationSec = 1.62f;
 
         // Reusable output buffer for evaluateHead() (zero-GC)
         private final float[] headPos = new float[4]; // [x, y, tx, ty]
+        private final float[] segX = new float[PATH_SEGMENTS + 1];
+        private final float[] segY = new float[PATH_SEGMENTS + 1];
 
         // Pre-baked 3D ribbon particle arrays (zero-GC in onDraw)
         private final float[] spawnT = new float[PARTICLE_COUNT];
@@ -2228,15 +2229,20 @@ public final class VortexGramHooks {
         private final int[] frontCounts = new int[BUCKETS];
         private final Paint[] frontPaints = new Paint[BUCKETS];
 
-        // Volumetric mist, teardrop comet head & core ribbon paints (zero-GC in onDraw)
+        // Continuous tapered comet body paints & reusable Path (zero-GC)
+        private final Path tailPath = new Path();
+        private final Paint tailBloomPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tailBodyPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tailCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mistPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint headGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint headCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint ribbonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint burstRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
         private float headBaseRadiusPx;
         private float mistBaseRadiusPx;
-        private int ribbonColor;
+        private int vividAccentColor;
+        private int brightCoreColor;
 
         VortexQuickSaveOverlay(Context ctx, float btnX, float btnY, int accent, boolean dark) {
             super(ctx);
@@ -2252,7 +2258,16 @@ public final class VortexGramHooks {
                 setElevation(1000f);
             }
 
-            initPaints(accent, dark);
+            initPaints(boostSaturation(accent, dark), dark);
+        }
+
+        private static int boostSaturation(int color, boolean dark) {
+            float[] hsv = new float[3];
+            Color.colorToHSV(color, hsv);
+            // Lift muted pastel Monet accents so the comet glow looks rich and luminous
+            hsv[1] = Math.min(1f, Math.max(hsv[1] * 1.35f, dark ? 0.58f : 0.68f));
+            hsv[2] = dark ? Math.max(hsv[2], 0.88f) : Math.min(Math.max(hsv[2], 0.55f), 0.78f);
+            return Color.HSVToColor(hsv);
         }
 
         private static int blendColor(int c1, int c2, float ratio) {
@@ -2268,26 +2283,40 @@ public final class VortexGramHooks {
         }
 
         private void initPaints(int accentColor, boolean dark) {
-            int brightCore = blendColor(accentColor, Color.WHITE, dark ? 0.86f : 0.62f);
+            int brightCore = blendColor(accentColor, Color.WHITE, dark ? 0.88f : 0.68f);
             int vividAccent = dark
-                ? blendColor(accentColor, Color.WHITE, 0.28f)
-                : blendColor(accentColor, Color.BLACK, 0.14f);
-            int deepTone = blendColor(accentColor, Color.BLACK, dark ? 0.20f : 0.45f);
+                ? blendColor(accentColor, Color.WHITE, 0.24f)
+                : blendColor(accentColor, Color.BLACK, 0.12f);
+            int deepTone = blendColor(accentColor, Color.BLACK, dark ? 0.22f : 0.44f);
 
-            this.headBaseRadiusPx = 28f * density;
-            this.mistBaseRadiusPx = 26f * density;
-            this.ribbonColor = vividAccent;
+            this.vividAccentColor = vividAccent;
+            this.brightCoreColor = brightCore;
+            this.headBaseRadiusPx = 30f * density;
+            this.mistBaseRadiusPx = 25f * density;
 
-            // Cached volumetric mist sprite (richer saturation on light theme)
+            // Continuous tapered comet body strokes
+            tailBloomPaint.setStyle(Paint.Style.STROKE);
+            tailBloomPaint.setStrokeCap(Paint.Cap.ROUND);
+            tailBloomPaint.setStrokeJoin(Paint.Join.ROUND);
+
+            tailBodyPaint.setStyle(Paint.Style.STROKE);
+            tailBodyPaint.setStrokeCap(Paint.Cap.ROUND);
+            tailBodyPaint.setStrokeJoin(Paint.Join.ROUND);
+
+            tailCorePaint.setStyle(Paint.Style.STROKE);
+            tailCorePaint.setStrokeCap(Paint.Cap.ROUND);
+            tailCorePaint.setStrokeJoin(Paint.Join.ROUND);
+
+            // Cached volumetric mist sprite
             mistPaint.setStyle(Paint.Style.FILL);
             mistPaint.setShader(new android.graphics.RadialGradient(
                 0f, 0f, mistBaseRadiusPx,
                 new int[] {
-                    applyAlpha(vividAccent, dark ? 92 : 112),
-                    applyAlpha(dark ? accentColor : deepTone, dark ? 40 : 52),
+                    applyAlpha(vividAccent, dark ? 86 : 104),
+                    applyAlpha(dark ? accentColor : deepTone, dark ? 36 : 46),
                     applyAlpha(accentColor, 0)
                 },
-                new float[] { 0f, 0.45f, 1f },
+                new float[] { 0f, 0.46f, 1f },
                 Shader.TileMode.CLAMP
             ));
 
@@ -2297,21 +2326,19 @@ public final class VortexGramHooks {
                 0f, 0f, headBaseRadiusPx,
                 new int[] {
                     applyAlpha(Color.WHITE, 255),
-                    applyAlpha(brightCore, 245),
-                    applyAlpha(vividAccent, dark ? 165 : 195),
+                    applyAlpha(brightCore, 248),
+                    applyAlpha(vividAccent, dark ? 180 : 205),
                     applyAlpha(accentColor, 0)
                 },
-                new float[] { 0f, 0.24f, 0.54f, 1f },
+                new float[] { 0f, 0.25f, 0.56f, 1f },
                 Shader.TileMode.CLAMP
             ));
 
             headCorePaint.setStyle(Paint.Style.FILL);
-            headCorePaint.setColor(dark ? 0xFFFFFFFF : applyAlpha(brightCore, 255));
-
-            ribbonPaint.setStyle(Paint.Style.FILL);
+            headCorePaint.setColor(0xFFFFFFFF);
 
             burstRingPaint.setStyle(Paint.Style.STROKE);
-            burstRingPaint.setStrokeWidth(2.6f * density);
+            burstRingPaint.setStrokeWidth(2.4f * density);
             burstRingPaint.setColor(applyAlpha(vividAccent, 220));
 
             int[] frontColors;
@@ -2319,43 +2346,43 @@ public final class VortexGramHooks {
             if (dark) {
                 frontColors = new int[] {
                     applyAlpha(brightCore, 252),
-                    applyAlpha(vividAccent, 235),
-                    applyAlpha(accentColor, 198),
-                    applyAlpha(vividAccent, 130),
-                    applyAlpha(brightCore, 56)
+                    applyAlpha(vividAccent, 236),
+                    applyAlpha(accentColor, 200),
+                    applyAlpha(vividAccent, 132),
+                    applyAlpha(brightCore, 54)
                 };
                 backColors = new int[] {
-                    applyAlpha(vividAccent, 195),
-                    applyAlpha(accentColor, 170),
-                    applyAlpha(deepTone, 145),
-                    applyAlpha(accentColor, 95),
-                    applyAlpha(accentColor, 42)
+                    applyAlpha(vividAccent, 196),
+                    applyAlpha(accentColor, 172),
+                    applyAlpha(deepTone, 146),
+                    applyAlpha(accentColor, 94),
+                    applyAlpha(accentColor, 40)
                 };
             } else {
-                // High-contrast deep accent ribbons so they pop sharply on white chat backgrounds
                 frontColors = new int[] {
                     applyAlpha(vividAccent, 252),
-                    applyAlpha(deepTone, 240),
-                    applyAlpha(deepTone, 212),
-                    applyAlpha(accentColor, 145),
-                    applyAlpha(accentColor, 62)
+                    applyAlpha(deepTone, 242),
+                    applyAlpha(deepTone, 214),
+                    applyAlpha(accentColor, 146),
+                    applyAlpha(accentColor, 58)
                 };
                 backColors = new int[] {
                     applyAlpha(deepTone, 210),
                     applyAlpha(deepTone, 185),
                     applyAlpha(deepTone, 152),
-                    applyAlpha(accentColor, 105),
-                    applyAlpha(accentColor, 45)
+                    applyAlpha(accentColor, 102),
+                    applyAlpha(accentColor, 42)
                 };
             }
 
-            float[] frontSizesDp = new float[] { 2.55f, 2.20f, 1.85f, 1.50f, 1.20f };
-            float[] backSizesDp  = new float[] { 1.80f, 1.55f, 1.30f, 1.10f, 0.90f };
+            // Ultra-fine Thanos-style sandy grain (0.85dp .. 2.15dp)
+            float[] frontSizesDp = new float[] { 2.15f, 1.85f, 1.55f, 1.25f, 1.00f };
+            float[] backSizesDp  = new float[] { 1.55f, 1.35f, 1.15f, 0.98f, 0.85f };
 
             for (int b = 0; b < BUCKETS; b++) {
                 Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
                 fp.setStyle(Paint.Style.STROKE);
-                fp.setStrokeCap(b <= 1 ? Paint.Cap.ROUND : Paint.Cap.SQUARE);
+                fp.setStrokeCap(b == 0 ? Paint.Cap.ROUND : Paint.Cap.SQUARE);
                 fp.setStrokeWidth(frontSizesDp[b] * density);
                 fp.setColor(frontColors[b]);
                 frontPaints[b] = fp;
@@ -2383,10 +2410,6 @@ public final class VortexGramHooks {
             return 0.68f * smooth + 0.32f * s;
         }
 
-        /**
-         * Evaluates comet head position (out[0], out[1]) and unit tangent (out[2], out[3])
-         * at normalized progress s in [0..1]: sweeping Bezier arc + wide 245-deg vortex curl.
-         */
         private void evaluateHead(float s, float[] out) {
             if (s < 0f) s = 0f;
             if (s > 1f) s = 1f;
@@ -2397,11 +2420,11 @@ public final class VortexGramHooks {
             float bx = invU * invU * startX + 2f * invU * u * ctrlX + u * u * anchorX;
             float by = invU * invU * startY + 2f * invU * u * ctrlY + u * u * anchorY;
 
-            // Wide sweeping vortex curl kicking in smoothly on approach to the center zone
-            float curlProg = Math.max(0f, (s - 0.24f) / 0.76f);
+            // Wide sweeping 255-deg vortex curl in the central zone
+            float curlProg = Math.max(0f, (s - 0.22f) / 0.78f);
             float curlSmooth = curlProg * curlProg * (3f - 2f * curlProg);
-            float curlRadius = curlMaxRadiusPx * (float) Math.sin(Math.PI * Math.pow(curlProg, 0.74));
-            float curlAngle = curlBaseAngle + swirlDir * curlSmooth * 4.28f; // ~245 deg curl
+            float curlRadius = curlMaxRadiusPx * (float) Math.sin(Math.PI * Math.pow(curlProg, 0.72));
+            float curlAngle = curlBaseAngle + swirlDir * curlSmooth * 4.45f; // ~255 deg
 
             float hx = bx + (float) Math.cos(curlAngle) * curlRadius;
             float hy = by + (float) Math.sin(curlAngle) * curlRadius;
@@ -2412,10 +2435,10 @@ public final class VortexGramHooks {
             float invU2 = 1f - u2;
             float bx2 = invU2 * invU2 * startX + 2f * invU2 * u2 * ctrlX + u2 * u2 * anchorX;
             float by2 = invU2 * invU2 * startY + 2f * invU2 * u2 * ctrlY + u2 * u2 * anchorY;
-            float cp2 = Math.max(0f, (s2 - 0.24f) / 0.76f);
+            float cp2 = Math.max(0f, (s2 - 0.22f) / 0.78f);
             float cs2 = cp2 * cp2 * (3f - 2f * cp2);
-            float cr2 = curlMaxRadiusPx * (float) Math.sin(Math.PI * Math.pow(cp2, 0.74));
-            float ca2 = curlBaseAngle + swirlDir * cs2 * 4.28f;
+            float cr2 = curlMaxRadiusPx * (float) Math.sin(Math.PI * Math.pow(cp2, 0.72));
+            float ca2 = curlBaseAngle + swirlDir * cs2 * 4.45f;
             float hx2 = bx2 + (float) Math.cos(ca2) * cr2;
             float hy2 = by2 + (float) Math.sin(ca2) * cr2;
 
@@ -2440,15 +2463,12 @@ public final class VortexGramHooks {
             if (initialized || w <= 0 || h <= 0) return;
             initialized = true;
 
-            // Symmetrical left/right targeting: always reaches deep into the center zone (off-center)
             boolean fromLeft = startX < (w * 0.50f);
             this.anchorX = fromLeft ? (w * 0.46f) : (w * 0.54f);
 
-            // Pull vertically toward screen middle while keeping natural rise/drop from top or bottom posts
-            float targetY = startY * 0.42f + (h * 0.45f) * 0.58f;
-            // If button is already near vertical middle, lift the vortex slightly upward for grace
+            float targetY = startY * 0.40f + (h * 0.45f) * 0.60f;
             if (Math.abs(startY - h * 0.45f) < 60f * density) {
-                targetY -= 44f * density;
+                targetY -= 46f * density;
             }
             this.anchorY = Math.max(h * 0.22f, Math.min(h * 0.68f, targetY));
 
@@ -2456,7 +2476,6 @@ public final class VortexGramHooks {
             float dy = anchorY - startY;
             float dist = (float) Math.hypot(dx, dy);
             if (dist < 110f * density) {
-                // Fallback if button is somehow near center
                 this.anchorX = fromLeft ? (w * 0.64f) : (w * 0.36f);
                 this.anchorY = Math.max(h * 0.24f, startY - 95f * density);
                 dx = anchorX - startX;
@@ -2464,16 +2483,14 @@ public final class VortexGramHooks {
                 dist = (float) Math.hypot(dx, dy);
             }
 
-            // Mirror swirl direction cleanly: right button arcs counter-clockwise, left button clockwise
             this.swirlDir = fromLeft ? -1f : 1f;
 
             float nx = -dy / dist;
             float ny = dx / dist;
             float midX = (startX + anchorX) * 0.5f;
             float midY = (startY + anchorY) * 0.5f;
-            float bendMag = Math.min(dist * 0.34f, 96f * density);
+            float bendMag = Math.min(dist * 0.35f, 98f * density);
 
-            // Pick arc bend that curves gracefully upward/inward rather than into the bottom edge
             float cand1Y = midY + ny * bendMag;
             float cand2Y = midY - ny * bendMag;
             float bendSign = (cand1Y <= cand2Y) ? 1f : -1f;
@@ -2481,13 +2498,12 @@ public final class VortexGramHooks {
             this.ctrlX = midX + nx * bendMag * bendSign;
             this.ctrlY = midY + ny * bendMag * bendSign;
 
-            this.curlMaxRadiusPx = Math.min(78f * density, Math.max(54f * density, dist * 0.32f));
+            this.curlMaxRadiusPx = Math.min(82f * density, Math.max(58f * density, dist * 0.34f));
             this.curlBaseAngle = (float) Math.atan2(anchorY - ctrlY, anchorX - ctrlX) - swirlDir * 1.5707963f;
 
-            this.headDurationSec = 0.94f;
-            this.totalDurationSec = 1.56f;
+            this.headDurationSec = 0.96f;
+            this.totalDurationSec = 1.62f;
 
-            // Pre-bake 2,600 particles organized into 3 coherent swirling dust ribbons
             long seed = startTime ^ 0x5DEECE66DL;
             float[] tmp = new float[4];
 
@@ -2505,22 +2521,22 @@ public final class VortexGramHooks {
 
                 if (i < BURST_COUNT) {
                     spawnT[i] = r1 * 0.06f;
-                    life[i] = 0.36f + r2 * 0.28f;
+                    life[i] = 0.38f + r2 * 0.28f;
                     float ang = r3 * 6.2831853f;
                     float rad = (4f + r4 * 12f) * density;
                     originX[i] = startX + (float) Math.cos(ang) * rad;
                     originY[i] = startY + (float) Math.sin(ang) * rad;
-                    float spd = (26f + r5 * 60f) * density;
+                    float spd = (28f + r5 * 62f) * density;
                     velX[i] = (float) Math.cos(ang) * spd;
                     velY[i] = (float) Math.sin(ang) * spd;
                     helixPhase[i] = ang;
-                    helixRadius[i] = (5f + r4 * 10f) * density;
-                    helixSpeed[i] = 3.0f + r5 * 2.2f;
+                    helixRadius[i] = (5f + r4 * 9f) * density;
+                    helixSpeed[i] = 3.2f + r5 * 2.2f;
                     baseBucket[i] = (byte) (r5 < 0.35f ? 0 : (r5 < 0.72f ? 1 : 2));
                 } else {
                     float s = r1 * 0.98f;
                     spawnT[i] = s * headDurationSec;
-                    life[i] = 0.48f + r2 * 0.40f;
+                    life[i] = 0.50f + r2 * 0.44f;
 
                     evaluateHead(s, tmp);
                     float hx = tmp[0];
@@ -2530,30 +2546,30 @@ public final class VortexGramHooks {
                     float pnx = -ty;
                     float pny = tx;
 
-                    // Assign to 1 of 3 coherent spiral ribbons (0, 120, 240 deg) for crisp swirling tendrils
+                    // 3 tight coherent spiral filaments (0, 120, 240 deg)
                     int strand = i % 3;
-                    float strandBaseAngle = strand * 2.0943951f + s * 11.5f;
-                    // Tight jitter around each strand so ribbons stay sharp with clean negative space
-                    float jitterAngle = (r3 - 0.5f) * 0.42f;
+                    float strandBaseAngle = strand * 2.0943951f + s * 13.0f;
+                    float jitterAngle = (r3 - 0.5f) * 0.32f;
                     float phase = strandBaseAngle + jitterAngle;
 
-                    float radialBand = (0.35f + 0.65f * (float) Math.pow(r4, 0.8f));
-                    float spawnR = (10f * (1f - s * 0.25f)) * density * radialBand;
+                    float radialBand = 0.30f + 0.70f * (float) Math.pow(r4, 0.85);
+                    float spawnR = (9f * (1f - s * 0.20f)) * density * radialBand;
 
-                    originX[i] = hx + pnx * (float) Math.cos(phase) * spawnR + tx * ((r5 - 0.5f) * 6f * density);
-                    originY[i] = hy + pny * (float) Math.cos(phase) * spawnR + ty * ((r5 - 0.5f) * 6f * density);
+                    originX[i] = hx + pnx * (float) Math.cos(phase) * spawnR + tx * ((r5 - 0.5f) * 5f * density);
+                    originY[i] = hy + pny * (float) Math.cos(phase) * spawnR + ty * ((r5 - 0.5f) * 5f * density);
 
-                    // Coherent drift: particles peel off along their ribbon's tangent/normal
-                    float outSpeed = (float) Math.cos(phase) * (16f + r5 * 28f) * density;
-                    float dragSpeed = -(8f + r4 * 18f) * density;
-                    velX[i] = pnx * outSpeed + tx * dragSpeed;
-                    velY[i] = pny * outSpeed + ty * dragSpeed;
+                    // Centrifugal whip-out increases toward the end of the curl so ribbons sling outward
+                    float whipBoost = 1f + (s > 0.55f ? ((s - 0.55f) / 0.45f) * 1.15f : 0f);
+                    float outSpeed = (float) Math.cos(phase) * (15f + r5 * 30f) * density * whipBoost;
+                    float forwardSling = (s > 0.65f ? (14f + r4 * 26f) : -(6f + r4 * 14f)) * density;
+                    velX[i] = pnx * outSpeed + tx * forwardSling;
+                    velY[i] = pny * outSpeed + ty * forwardSling;
 
                     helixPhase[i] = phase;
-                    helixRadius[i] = (8f + radialBand * 16f) * density;
-                    helixSpeed[i] = 3.8f + (strand * 0.45f) + r5 * 1.1f;
+                    helixRadius[i] = (7f + radialBand * 18f) * density * (0.85f + 0.35f * s);
+                    helixSpeed[i] = 4.2f + (strand * 0.45f) + r5 * 1.2f;
 
-                    if (radialBand < 0.52f) {
+                    if (radialBand < 0.50f) {
                         baseBucket[i] = 0;
                     } else if (radialBand < 0.72f) {
                         baseBucket[i] = 1;
@@ -2561,6 +2577,56 @@ public final class VortexGramHooks {
                         baseBucket[i] = 2;
                     } else {
                         baseBucket[i] = 3;
+                    }
+                }
+            }
+        }
+
+        private void drawContinuousCometBody(Canvas canvas, float sNow, float headScale, float headFade) {
+            float trailSpan = 0.34f;
+            int valid = 0;
+            for (int k = 0; k <= PATH_SEGMENTS; k++) {
+                float frac = k / (float) PATH_SEGMENTS; // 0 = head, 1 = tail tip
+                float sSample = sNow - frac * trailSpan;
+                if (sSample <= 0f) break;
+                evaluateHead(sSample, headPos);
+                segX[valid] = headPos[0];
+                segY[valid] = headPos[1];
+                valid++;
+            }
+            if (valid < 2) return;
+
+            // Draw tapered segments from tail to head so width & alpha ramp smoothly into the head
+            for (int i = valid - 1; i >= 1; i--) {
+                float frac = i / (float) PATH_SEGMENTS;
+                float w = 1f - frac; // 0 at tail tip, ~1 at head
+                float w2 = w * w;
+
+                tailPath.reset();
+                tailPath.moveTo(segX[i], segY[i]);
+                tailPath.lineTo(segX[i - 1], segY[i - 1]);
+
+                int bloomAlpha = Math.round(92f * w2 * headFade);
+                if (bloomAlpha > 3) {
+                    tailBloomPaint.setColor(applyAlpha(vividAccentColor, bloomAlpha));
+                    tailBloomPaint.setStrokeWidth((3.5f + 18f * w2) * density * headScale);
+                    canvas.drawPath(tailPath, tailBloomPaint);
+                }
+
+                int bodyAlpha = Math.round(210f * w2 * headFade);
+                if (bodyAlpha > 4) {
+                    tailBodyPaint.setColor(applyAlpha(brightCoreColor, bodyAlpha));
+                    tailBodyPaint.setStrokeWidth((1.8f + 9.5f * w2) * density * headScale);
+                    canvas.drawPath(tailPath, tailBodyPaint);
+                }
+
+                if (w > 0.35f) {
+                    float cw = (w - 0.35f) / 0.65f;
+                    int coreAlpha = Math.round(245f * cw * cw * headFade);
+                    if (coreAlpha > 4) {
+                        tailCorePaint.setColor(applyAlpha(0xFFFFFFFF, coreAlpha));
+                        tailCorePaint.setStrokeWidth((1.0f + 4.8f * cw * cw) * density * headScale);
+                        canvas.drawPath(tailPath, tailCorePaint);
                     }
                 }
             }
@@ -2582,12 +2648,12 @@ public final class VortexGramHooks {
             if (t < 0.22f) {
                 float bp = t / 0.22f;
                 float easeOut = 1f - (1f - bp) * (1f - bp);
-                float ringR = (15f + 36f * easeOut) * density;
+                float ringR = (15f + 38f * easeOut) * density;
                 burstRingPaint.setAlpha(Math.round(195f * (1f - bp)));
                 canvas.drawCircle(startX, startY, ringR, burstRingPaint);
             }
 
-            // 2. Compute 3D positions for the 3 coherent ribbons and split by Z-depth
+            // 2. Compute 3D positions for 3,200 micro-sand particles and split by Z-depth
             for (int b = 0; b < BUCKETS; b++) {
                 backCounts[b] = 0;
                 frontCounts[b] = 0;
@@ -2601,12 +2667,11 @@ public final class VortexGramHooks {
                 if (age >= lf) continue;
 
                 float p = age / lf;
-                float dragT = age * (1f - 0.45f * p);
+                float dragT = age * (1f - 0.42f * p);
 
-                // 3D helix orbit: cos(ang) = lateral swing, sin(ang) = Z depth (-1..+1)
                 float ang = helixPhase[i] + swirlDir * p * helixSpeed[i];
                 float zDepth = (float) Math.sin(ang);
-                float orbitR = helixRadius[i] * (0.20f + 0.80f * p);
+                float orbitR = helixRadius[i] * (0.18f + 0.82f * p);
 
                 float px = originX[i] + velX[i] * dragT + (float) Math.cos(ang) * orbitR;
                 float py = originY[i] + velY[i] * dragT + zDepth * orbitR * 0.48f;
@@ -2637,7 +2702,7 @@ public final class VortexGramHooks {
                 }
             }
 
-            // 3. Layer 1: BACK 3D ribbon particles
+            // 3. Layer 1: BACK 3D sand particles
             for (int b = BUCKETS - 1; b >= 0; b--) {
                 int count = backCounts[b];
                 if (count > 0) {
@@ -2645,13 +2710,13 @@ public final class VortexGramHooks {
                 }
             }
 
-            // 4. Layer 2: Volumetric mist along the wake
+            // 4. Layer 2: Soft volumetric mist along the wake
             float sNow = t / headDurationSec;
             float wakeFade = (t > headDurationSec)
                 ? Math.max(0f, 1f - (t - headDurationSec) / (totalDurationSec - headDurationSec))
                 : 1f;
             if (wakeFade > 0.02f) {
-                float mistSpan = 0.44f;
+                float mistSpan = 0.42f;
                 for (int k = MIST_STEPS; k >= 1; k--) {
                     float frac = k / (float) MIST_STEPS;
                     float sSample = Math.min(1f, sNow) - frac * mistSpan;
@@ -2659,11 +2724,11 @@ public final class VortexGramHooks {
 
                     evaluateHead(sSample, headPos);
                     float env = (1f - frac);
-                    float scale = (0.50f + 0.90f * frac) * (0.75f + 0.25f * wakeFade);
-                    int alpha = Math.round(120f * env * (0.35f + 0.65f * env) * wakeFade);
+                    float scale = (0.48f + 0.88f * frac) * (0.75f + 0.25f * wakeFade);
+                    int alpha = Math.round(108f * env * (0.35f + 0.65f * env) * wakeFade);
                     if (alpha > 4) {
-                        float mAng = k * 0.9f + swirlDir * t * 3.5f;
-                        float mOff = (3.5f + 7f * frac) * density;
+                        float mAng = k * 0.9f + swirlDir * t * 3.8f;
+                        float mOff = (3f + 6.5f * frac) * density;
                         canvas.save();
                         canvas.translate(
                             headPos[0] + (float) Math.cos(mAng) * mOff,
@@ -2677,28 +2742,14 @@ public final class VortexGramHooks {
                 }
             }
 
-            // 5. Layer 3: Tapered core ribbon + velocity-aligned teardrop comet head
+            // 5. Layer 3: Continuous luminous comet body + velocity-aligned teardrop head
             if (t < headDurationSec) {
                 float headFade = (sNow > 0.78f) ? (1f - (sNow - 0.78f) / 0.22f) : 1f;
                 float headIntro = (sNow < 0.08f) ? (sNow / 0.08f) : 1f;
-                float headScale = (0.55f + 0.45f * headIntro) * (0.45f + 0.55f * headFade);
+                float headScale = (0.58f + 0.42f * headIntro) * (0.48f + 0.52f * headFade);
 
-                float trailSpan = 0.30f;
-                for (int k = RIBBON_STEPS; k >= 1; k--) {
-                    float frac = k / (float) RIBBON_STEPS;
-                    float sSample = sNow - frac * trailSpan;
-                    if (sSample <= 0f) continue;
-                    evaluateHead(sSample, headPos);
-                    float wFactor = (1f - frac);
-                    float rad = (1.6f + 10.5f * wFactor * wFactor) * density * headScale;
-                    int alpha = Math.round(165f * wFactor * wFactor * headFade);
-                    if (alpha > 4) {
-                        ribbonPaint.setColor(applyAlpha(ribbonColor, alpha));
-                        canvas.drawCircle(headPos[0], headPos[1], rad, ribbonPaint);
-                    }
-                }
+                drawContinuousCometBody(canvas, sNow, headScale, headFade);
 
-                // Velocity-aligned teardrop head (stretched along tangent)
                 evaluateHead(sNow, headPos);
                 int glowAlpha = Math.round(255f * headFade);
                 if (glowAlpha > 4) {
@@ -2706,17 +2757,16 @@ public final class VortexGramHooks {
                     canvas.save();
                     canvas.translate(headPos[0], headPos[1]);
                     canvas.rotate(deg);
-                    // Stretch forward/back along motion vector for a sharp comet teardrop
-                    canvas.scale(headScale * 1.75f, headScale * 0.76f);
+                    canvas.scale(headScale * 1.85f, headScale * 0.74f);
                     headGlowPaint.setAlpha(glowAlpha);
                     canvas.drawCircle(0f, 0f, headBaseRadiusPx, headGlowPaint);
-                    headCorePaint.setAlpha(Math.round(250f * headFade));
-                    canvas.drawCircle(2.5f * density, 0f, 6.2f * density, headCorePaint);
+                    headCorePaint.setAlpha(Math.round(252f * headFade));
+                    canvas.drawCircle(2.8f * density, 0f, 6.4f * density, headCorePaint);
                     canvas.restore();
                 }
             }
 
-            // 6. Layer 4: FRONT 3D ribbon particles wrapping over the core
+            // 6. Layer 4: FRONT 3D sand particles wrapping over the luminous body
             for (int b = BUCKETS - 1; b >= 0; b--) {
                 int count = frontCounts[b];
                 if (count > 0) {
@@ -2764,7 +2814,7 @@ public final class VortexGramHooks {
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
             overlay.postInvalidateOnAnimation();
-            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex_v5_ribbons, particles=2600, theme="
+            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex_v6_polished, particles=3200, theme="
                 + (dark ? "dark" : "light")
                 + ", start=(" + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");
         } catch (Throwable t) {
