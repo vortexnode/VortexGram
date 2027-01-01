@@ -2217,6 +2217,7 @@ public final class VortexGramHooks {
         private float headDurationSec;
         private float totalDurationSec;
         private float elasticSnapS;
+        private float elasticSnapU;
 
         // Reusable geometry buffers (zero-GC in onDraw)
         private final float[] headPos = new float[4]; // [x, y, tx, ty]
@@ -2620,7 +2621,15 @@ public final class VortexGramHooks {
                 * (0.82f + 0.18f * sizeScale);
             this.curlBaseAngle = (float) Math.atan2(anchorY - ctrlY, anchorX - ctrlX) - swirlDir * 1.5707963f;
 
-            this.elasticSnapS = Math.min(0.46f, 0.20f * elasticScale);
+            // Tie teardrop detachment to real traveled distance u (not raw time s)
+            this.elasticSnapU = Math.min(0.52f, Math.max(0.22f, 0.28f * elasticScale));
+            float lo = 0f, hi = 1f;
+            for (int it = 0; it < 12; it++) {
+                float mid = (lo + hi) * 0.5f;
+                if (elasticCrawlGlide(mid) < elasticSnapU) lo = mid;
+                else hi = mid;
+            }
+            this.elasticSnapS = (lo + hi) * 0.5f;
             float crawlExtra = 0.08f * elasticScale;
             this.headDurationSec = (1.05f + crawlExtra) * durationScale;
             this.totalDurationSec = (1.82f + crawlExtra) * durationScale;
@@ -2644,7 +2653,7 @@ public final class VortexGramHooks {
 
                 if (i < NECK_DROPS_COUNT) {
                     // Plump teardrop edge droplets peeling off as the drop stretches away from the button
-                    float s = 0.02f + r1 * elasticSnapS;
+                    float s = elasticSnapS * (0.45f + 0.55f * r1);
                     spawnT[i] = s * headDurationSec;
                     life[i] = (0.44f + r2 * 0.36f) * durationScale;
                     evaluateHead(s, tmp);
@@ -2662,7 +2671,8 @@ public final class VortexGramHooks {
                     windScale[i] = 0.38f + r4 * 0.55f;
                     baseBucket[i] = (byte) (r5 < 0.35f ? 0 : (r5 < 0.72f ? 1 : 2));
                 } else {
-                    float s = 0.06f + r1 * 0.92f;
+                    float sandStartS = elasticSnapS * 0.52f;
+                    float s = sandStartS + r1 * (0.98f - sandStartS);
                     spawnT[i] = s * headDurationSec;
                     life[i] = (0.62f + r2 * 0.54f) * durationScale;
 
@@ -2722,7 +2732,8 @@ public final class VortexGramHooks {
                 seed = nextRand(seed);
                 float r4 = rand01(seed);
 
-                float s = 0.08f + r1 * 0.88f;
+                float moteStartS = elasticSnapS * 0.55f;
+                float s = moteStartS + r1 * (0.96f - moteStartS);
                 moteSpawnT[i] = s * headDurationSec;
                 moteLife[i] = (0.58f + r2 * 0.50f) * durationScale;
 
@@ -2774,8 +2785,9 @@ public final class VortexGramHooks {
          * then detaches smoothly and dissolves into the 3D comet wake.
          */
         private void drawPlumpTeardropStart(Canvas canvas, float sNow) {
-            if (sNow <= 0.004f || sNow >= elasticSnapS) return;
-            float p = sNow / elasticSnapS; // 0 = start at button, 1 = fully detached into comet
+            float uNow = elasticCrawlGlide(sNow);
+            if (uNow <= 0.004f || uNow >= elasticSnapU) return;
+            float p = uNow / elasticSnapU; // 0 = start at button, 1 = fully detached into comet
             float fade = (p < 0.65f) ? 1f : (1f - (p - 0.65f) / 0.35f);
             if (fade <= 0.02f) return;
 
@@ -2827,7 +2839,7 @@ public final class VortexGramHooks {
             }
             teardropPath.close();
 
-            int outerAlpha = Math.round((isDark ? 132f : 118f) * fade);
+            int outerAlpha = Math.round((isDark ? 235f : 220f) * fade);
             if (outerAlpha > 4) {
                 teardropOuterPaint.setColor(applyAlpha(vividAccentColor, outerAlpha));
                 canvas.drawPath(teardropPath, teardropOuterPaint);
@@ -2853,7 +2865,7 @@ public final class VortexGramHooks {
             }
             teardropPath.close();
 
-            int innerAlpha = Math.round((isDark ? 105f : 95f) * fade * (0.45f + 0.55f * p));
+            int innerAlpha = Math.round((isDark ? 185f : 175f) * fade * (0.45f + 0.55f * p));
             if (innerAlpha > 4) {
                 teardropInnerPaint.setColor(applyAlpha(brightCoreColor, innerAlpha));
                 canvas.drawPath(teardropPath, teardropInnerPaint);
