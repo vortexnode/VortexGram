@@ -1995,18 +1995,33 @@ public class VortexGramSettingsActivity extends Activity {
                 }
             ));
             msgCard.addView(VortexGramOneUi.createDivider(this));
+            msgCard.addView(VortexGramOneUi.createSliderRow(
+                this,
+                "Комета: толщина старта (капля)",
+                60, 240, 5,
+                Math.round(VortexGramPrefs.getCometStartThicknessScale(this) * 100f),
+                "%",
+                false,
+                val -> {
+                    float f = val / 100f;
+                    VortexGramPrefs.setCometStartThicknessScale(this, f);
+                    VortexGramLogManager.i(this, "comet_start_thickness_scale=" + f);
+                }
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
             msgCard.addView(VortexGramOneUi.createActionRow(
                 this,
                 "Сбросить параметры кометы",
-                "140% / 100% / 130% / 105% / 160%",
+                "150% / 130% / 150% / 115% / 160% / 155%",
                 false,
                 v -> {
-                    VortexGramPrefs.setCometSizeScale(this, 1.40f);
-                    VortexGramPrefs.setCometWidthScale(this, 1.00f);
-                    VortexGramPrefs.setCometDurationScale(this, 1.30f);
-                    VortexGramPrefs.setCometCloudScale(this, 1.05f);
+                    VortexGramPrefs.setCometSizeScale(this, 1.50f);
+                    VortexGramPrefs.setCometWidthScale(this, 1.30f);
+                    VortexGramPrefs.setCometDurationScale(this, 1.50f);
+                    VortexGramPrefs.setCometCloudScale(this, 1.15f);
                     VortexGramPrefs.setCometElasticScale(this, 1.60f);
-                    VortexGramLogManager.i(this, "comet_scales_reset=1.40/1.00/1.30/1.05/1.60");
+                    VortexGramPrefs.setCometStartThicknessScale(this, 1.55f);
+                    VortexGramLogManager.i(this, "comet_scales_reset=1.50/1.30/1.50/1.15/1.60/1.55");
                     showPage(PAGE_CHATS, false, false);
                 }
             ));

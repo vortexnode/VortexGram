@@ -160,6 +160,7 @@ public final class VortexGramPrefs {
     public static final String KEY_COMET_DURATION_SCALE = "vg_comet_duration_scale";
     public static final String KEY_COMET_CLOUD_SCALE = "vg_comet_cloud_scale";
     public static final String KEY_COMET_ELASTIC_SCALE = "vg_comet_elastic_scale";
+    public static final String KEY_COMET_START_THICKNESS_SCALE = "vg_comet_start_thickness_scale";
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
     public static final String FEATURE_DISABLE_UPDATES = "feat_disable_updates_010";
@@ -1661,7 +1662,7 @@ public final class VortexGramPrefs {
 
     public static float getCometSizeScale(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return (p != null) ? p.getFloat(KEY_COMET_SIZE_SCALE, 1.40f) : 1.40f;
+        return (p != null) ? p.getFloat(KEY_COMET_SIZE_SCALE, 1.50f) : 1.50f;
     }
 
     public static void setCometSizeScale(Context ctx, float scale) {
@@ -1671,7 +1672,7 @@ public final class VortexGramPrefs {
 
     public static float getCometWidthScale(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return (p != null) ? p.getFloat(KEY_COMET_WIDTH_SCALE, 1.00f) : 1.00f;
+        return (p != null) ? p.getFloat(KEY_COMET_WIDTH_SCALE, 1.30f) : 1.30f;
     }
 
     public static void setCometWidthScale(Context ctx, float scale) {
@@ -1681,7 +1682,7 @@ public final class VortexGramPrefs {
 
     public static float getCometDurationScale(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return (p != null) ? p.getFloat(KEY_COMET_DURATION_SCALE, 1.30f) : 1.30f;
+        return (p != null) ? p.getFloat(KEY_COMET_DURATION_SCALE, 1.50f) : 1.50f;
     }
 
     public static void setCometDurationScale(Context ctx, float scale) {
@@ -1691,7 +1692,7 @@ public final class VortexGramPrefs {
 
     public static float getCometCloudScale(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        return (p != null) ? p.getFloat(KEY_COMET_CLOUD_SCALE, 1.05f) : 1.05f;
+        return (p != null) ? p.getFloat(KEY_COMET_CLOUD_SCALE, 1.15f) : 1.15f;
     }
 
     public static void setCometCloudScale(Context ctx, float scale) {
@@ -1707,5 +1708,15 @@ public final class VortexGramPrefs {
     public static void setCometElasticScale(Context ctx, float scale) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putFloat(KEY_COMET_ELASTIC_SCALE, scale).apply();
+    }
+
+    public static float getCometStartThicknessScale(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getFloat(KEY_COMET_START_THICKNESS_SCALE, 1.55f) : 1.55f;
+    }
+
+    public static void setCometStartThicknessScale(Context ctx, float scale) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putFloat(KEY_COMET_START_THICKNESS_SCALE, scale).apply();
     }
 }
