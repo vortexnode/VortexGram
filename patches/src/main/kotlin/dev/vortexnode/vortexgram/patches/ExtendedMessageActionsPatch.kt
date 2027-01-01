@@ -908,6 +908,7 @@ val extendedMessageActionsPatch = bytecodePatch(
                     // Telegram 13.5.0 compactMode ("Without bubbles"): native 40dp Safe-Zone on ALL
                     // incoming messages (DMs, groups, channels) whenever drawShareButton != 0,
                     // bypassing the channel-only MessageObject.isChannel() gate inside getCompactSideButtonColumn().
+                    var sideButtonColumnPatched = false
                     for (cm in ccCls.methods) {
                         if (cm.name != "getCompactSideButtonColumn" || cm.parameterTypes.isNotEmpty() || cm.returnType != "I") continue
                         val cInsns = cm.implementation?.instructions?.toList() ?: continue
@@ -925,9 +926,38 @@ val extendedMessageActionsPatch = bytecodePatch(
                                 for (ni in 4 until constIdx) {
                                     cm.replaceInstruction(ni, "nop")
                                 }
+                                sideButtonColumnPatched = true
                             }
                         }
                         break
+                    }
+                    // Subtract getCompactSideButtonColumn() (40dp when compactMode && drawShareButton != 0)
+                    // directly inside getCompactContentWidth() so ALL 9 layout sites (DM/group text, captions,
+                    // photos, videos, channels) share the exact same 40dp right Safe-Zone with zero overlap.
+                    var compactWidthPatched = false
+                    if (sideButtonColumnPatched) {
+                        for (wm in ccCls.methods) {
+                            if (wm.name != "getCompactContentWidth" || wm.parameterTypes.isNotEmpty() || wm.returnType != "I") continue
+                            val wInsns = wm.implementation?.instructions?.toList() ?: continue
+                            val wideInsetIdx = wInsns.indexOfLast { insn ->
+                                insn.opcode == Opcode.INVOKE_DIRECT &&
+                                    ((insn as? ReferenceInstruction)?.reference as? MethodReference)?.let {
+                                        it.definingClass == chatCellType && it.name == "getCompactWideInset" && it.parameterTypes.isEmpty()
+                                    } == true
+                            }
+                            if (wideInsetIdx > 0) {
+                                wm.addInstructions(
+                                    wideInsetIdx,
+                                    """
+                                    invoke-direct {p0}, $chatCellType->getCompactSideButtonColumn()I
+                                    move-result v1
+                                    sub-int/2addr v0, v1
+                                    """.trimIndent(),
+                                )
+                                compactWidthPatched = true
+                            }
+                            break
+                        }
                     }
                     for (setM in ccCls.methods) {
                         val sInsns = setM.implementation?.instructions?.toList() ?: continue
@@ -939,36 +969,27 @@ val extendedMessageActionsPatch = bytecodePatch(
                         }
                         if (!writesField) continue
 
-                        // Bypass channel-only isChannel() gate before `getCompactContentWidth() - getCompactSideButtonColumn()`
-                        // Uses replaceInstruction only (zero index shift for downstream hooks in setM).
-                        for (ci in 6 until sInsns.size) {
-                            val cr = (sInsns[ci] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
-                            if (cr.definingClass == chatCellType && cr.name == "getCompactSideButtonColumn" && cr.parameterTypes.isEmpty()) {
-                                val hasCompactWidthBefore = (maxOf(0, ci - 4) until ci).any { wi ->
-                                    val wr = (sInsns[wi] as? ReferenceInstruction)?.reference as? MethodReference
-                                    wr != null && wr.definingClass == chatCellType && wr.name == "getCompactContentWidth"
-                                }
-                                if (!hasCompactWidthBefore) continue
-                                for (gi in (ci - 3) downTo maxOf(0, ci - 14)) {
-                                    if (sInsns[gi].opcode == Opcode.IF_NEZ &&
-                                        gi >= 2 &&
-                                        sInsns[gi - 1].opcode == Opcode.MOVE_RESULT &&
-                                        sInsns[gi - 2].opcode == Opcode.INVOKE_VIRTUAL
-                                    ) {
-                                        val mr = (sInsns[gi - 2] as? ReferenceInstruction)?.reference as? MethodReference
-                                        val dstReg = (sInsns[gi - 1] as? OneRegisterInstruction)?.registerA ?: -1
-                                        if (mr != null &&
-                                            mr.parameterTypes.isEmpty() &&
-                                            mr.returnType == "Z" &&
-                                            dstReg in 0..15
-                                        ) {
-                                            setM.replaceInstruction(gi - 2, "nop")
-                                            setM.replaceInstruction(gi - 1, "const/4 v$dstReg, 0x1")
-                                            break
-                                        }
+                        // Avoid double-subtracting getCompactSideButtonColumn() at the single legacy caller
+                        // `getCompactContentWidth() - getCompactSideButtonColumn()` now that getCompactContentWidth()
+                        // already reserves it. Uses replaceInstruction only (zero index shift for downstream hooks).
+                        if (compactWidthPatched) {
+                            for (ci in 6 until (sInsns.size - 2)) {
+                                val cr = (sInsns[ci] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                                if (cr.definingClass == chatCellType && cr.name == "getCompactSideButtonColumn" && cr.parameterTypes.isEmpty()) {
+                                    val hasCompactWidthBefore = (maxOf(0, ci - 4) until ci).any { wi ->
+                                        val wr = (sInsns[wi] as? ReferenceInstruction)?.reference as? MethodReference
+                                        wr != null && wr.definingClass == chatCellType && wr.name == "getCompactContentWidth"
                                     }
+                                    if (!hasCompactWidthBefore) continue
+                                    if (sInsns[ci + 1].opcode == Opcode.MOVE_RESULT &&
+                                        sInsns[ci + 2].opcode == Opcode.SUB_INT_2ADDR
+                                    ) {
+                                        setM.replaceInstruction(ci, "nop")
+                                        setM.replaceInstruction(ci + 1, "nop")
+                                        setM.replaceInstruction(ci + 2, "nop")
+                                    }
+                                    break
                                 }
-                                break
                             }
                         }
 
@@ -1162,94 +1183,6 @@ val extendedMessageActionsPatch = bytecodePatch(
                 """.trimIndent(),
             )
         
-            // Structural resolution of native Telegram GPU OpenGL ES 3.0 ThanosEffect (TextureView + DrawingThread)
-            var thanosThreadType: String? = null
-            var thanosAnimateBitmapMethod: String? = null
-            var thanosEffectType: String? = null
-            var thanosSupportsMethod: String? = null
-            var thanosThreadField: String? = null
-            var thanosCallbackField: String? = null
-            var thanosPendingField: String? = null
-            var thanosPendingType: String? = null
-
-            classDefForEach { cls ->
-                if (thanosThreadType != null) return@classDefForEach
-                val hasTransformFeedback = cls.methods.any { m ->
-                    m.implementation?.instructions?.any { insn ->
-                        val mr = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                        mr != null && mr.definingClass == "Landroid/opengl/GLES30;" && mr.name == "glTransformFeedbackVaryings"
-                    } == true
-                }
-                if (!hasTransformFeedback) return@classDefForEach
-                val animM = cls.methods.firstOrNull { m ->
-                    m.returnType == "V" &&
-                        m.parameters.size == 4 &&
-                        m.parameters[0].type == "Landroid/graphics/Matrix;" &&
-                        m.parameters[1].type == "Landroid/graphics/Bitmap;" &&
-                        m.parameters[2].type == "Ljava/lang/Runnable;" &&
-                        m.parameters[3].type == "Ljava/lang/Runnable;"
-                }
-                if (animM != null) {
-                    thanosThreadType = cls.type
-                    thanosAnimateBitmapMethod = animM.name
-                }
-            }
-
-            if (thanosThreadType != null) {
-                classDefForEach { cls ->
-                    if (thanosEffectType != null) return@classDefForEach
-                    if (cls.superclass != "Landroid/view/TextureView;") return@classDefForEach
-                    val tField = cls.fields.firstOrNull { it.type == thanosThreadType } ?: return@classDefForEach
-                    val pField = cls.fields.firstOrNull { it.type == "Ljava/util/ArrayList;" } ?: return@classDefForEach
-                    val supM = cls.methods.firstOrNull { m ->
-                        (m.accessFlags and 0x8) != 0 && m.parameters.isEmpty() && m.returnType == "Z"
-                    } ?: return@classDefForEach
-                    val cbField = cls.fields.firstOrNull { f ->
-                        f.type.startsWith("L") &&
-                            f.type != thanosThreadType &&
-                            f.type != "Ljava/util/ArrayList;" &&
-                            f.type != "Ljava/lang/Runnable;" &&
-                            f.type != "Ljava/lang/Boolean;" &&
-                            classDefByOrNull(f.type)?.interfaces?.contains("Landroid/view/Choreographer\$FrameCallback;") == true
-                    }
-                    thanosEffectType = cls.type
-                    thanosSupportsMethod = supM.name
-                    thanosThreadField = tField.name
-                    thanosCallbackField = cbField?.name ?: ""
-                    thanosPendingField = pField.name
-                }
-                classDefForEach { cls ->
-                    if (thanosPendingType != null) return@classDefForEach
-                    val hasCtor = cls.methods.any { m ->
-                        m.name == "<init>" &&
-                            m.parameters.size == 4 &&
-                            m.parameters[0].type == "Landroid/graphics/Matrix;" &&
-                            m.parameters[1].type == "Landroid/graphics/Bitmap;" &&
-                            m.parameters[2].type == "Ljava/lang/Runnable;" &&
-                            m.parameters[3].type == "Ljava/lang/Runnable;"
-                    }
-                    if (hasCtor) {
-                        thanosPendingType = cls.type
-                    }
-                }
-            }
-
-            if (thanosEffectType != null && thanosSupportsMethod != null && thanosThreadType != null && thanosAnimateBitmapMethod != null) {
-                val effJava = thanosEffectType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
-                val thrJava = thanosThreadType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
-                val pndJava = thanosPendingType?.removePrefix("L")?.removeSuffix(";")?.replace('/', '.') ?: ""
-                val packedThanos = "$effJava|$thanosSupportsMethod|${thanosThreadField ?: ""}|${thanosCallbackField ?: ""}|${thanosPendingField ?: ""}|$thrJava|$thanosAnimateBitmapMethod|$pndJava"
-                mutableClassDefBy(appLoaderDef).methods.firstOrNull {
-                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
-                }?.addInstructions(
-                    0,
-                    """
-                    const-string v0, "$packedThanos"
-                    invoke-static {v0}, $HOOKS_CLASS->registerThanosAnchors(Ljava/lang/String;)V
-                    """.trimIndent(),
-                )
-            }
-
         }
 
         // Extended Share Menu (ShareAlert structural hooks: compact Author/Caption bar, overflow menu, folder tabs)

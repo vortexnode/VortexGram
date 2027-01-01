@@ -2146,33 +2146,11 @@ public final class VortexGramHooks {
         return (ctx instanceof Activity) ? (Activity) ctx : null;
     }
 
-    // Native Telegram OpenGL ES 3.0 ThanosEffect structural anchors (registered by ExtendedMessageActionsPatch)
-    private static volatile String thanosEffectClassName;
-    private static volatile String thanosSupportsMethodName;
-    private static volatile String thanosThreadFieldName;
-    private static volatile String thanosCallbackFieldName;
-    private static volatile String thanosPendingFieldName;
-    private static volatile String thanosThreadClassName;
-    private static volatile String thanosAnimateBitmapMethodName;
-    private static volatile String thanosPendingClassName;
-
-    public static void registerThanosAnchors(String packed) {
-        if (packed == null || packed.isEmpty()) return;
-        String[] parts = packed.split("\\|", -1);
-        if (parts.length < 8) return;
-        thanosEffectClassName = parts[0].isEmpty() ? null : parts[0];
-        thanosSupportsMethodName = parts[1].isEmpty() ? null : parts[1];
-        thanosThreadFieldName = parts[2].isEmpty() ? null : parts[2];
-        thanosCallbackFieldName = parts[3].isEmpty() ? null : parts[3];
-        thanosPendingFieldName = parts[4].isEmpty() ? null : parts[4];
-        thanosThreadClassName = parts[5].isEmpty() ? null : parts[5];
-        thanosAnimateBitmapMethodName = parts[6].isEmpty() ? null : parts[6];
-        thanosPendingClassName = parts[7].isEmpty() ? null : parts[7];
-    }
-
     /**
-     * Prevents outgoing wide albums/media from pushing the Smart Button off the left edge of the screen.
-     * Invoked inside ChatMessageCell.z1 right before Telegram draws the action background circle.
+     * Prevents outgoing wide albums/media from pushing the Smart Button off the left edge
+     * or straddling the left border of the media bubble.
+     * When raw shareX (= bubbleLeft - 40dp) is < 4dp, tucks the Liquid Glass button cleanly
+     * inside the bottom-left corner of the media bubble at bubbleLeft + 8dp (= shareX + 48dp).
      */
     public static void clampSmartShareX(View cell) {
         if (cell == null) return;
@@ -2182,46 +2160,74 @@ public final class VortexGramHooks {
             ensureQuickSaveReflection(cell);
             if (qsShareXField == null) return;
             float shareX = qsShareXField.getFloat(cell);
-            float minX = 6f * ctx.getResources().getDisplayMetrics().density;
-            if (shareX < minX) {
-                qsShareXField.setFloat(cell, minX);
+            float density = ctx.getResources().getDisplayMetrics().density;
+            if (shareX < 4f * density) {
+                float tuckedX = Math.max(14f * density, shareX + 48f * density);
+                qsShareXField.setFloat(cell, tuckedX);
             }
         } catch (Throwable ignored) {}
     }
 
     /**
-     * Full-screen 120 FPS ThanosEffect Stardust Cloud Overlay:
-     * Phase 1 (0..440ms): 420 fine stardust grains (0.7-1.5dp) burst from the Smart Button and swirl to center (48% H).
-     * Phase 2 (440..720ms): Pure luminous Telegram Cloud coalesces with zero circular backdrop and drifts gently up.
-     * Phase 3 (720ms+): Hands off the rendered cloud Bitmap directly to Telegram's native GPU OpenGL ES 3.0
-     *                   ThanosEffect (TextureView + glTransformFeedbackVaryings), with a feathered DST_IN Canvas fallback.
+     * Full-screen 120 FPS Native-Physics Quick Save Cloud Overlay (batched Canvas.drawPoints):
+     * - Phase 1 (0..520ms): Telegram 13.5.0 Lmsa vortex-suction physics (1,200 micro-grains burst
+     *   from the Smart Button with exp(-age/0.045) puff, accelerate along cubic Bezier vortex
+     *   ribbons with u = t + (1 - t) * 0.8 * t^2, and compress dynamically into the center cloud).
+     * - Phase 2 (520..840ms): Pure luminous Telegram Cloud coalesces with zero circular backdrop
+     *   and drifts gently upward while stardust shimmers across its silhouette.
+     * - Phase 3 (840..1680ms): Exact Telegram ThanosEffect (res/8wb.glsl) left-to-right diagonal
+     *   stardust dissolve wave (velocity += (19 * sign(vx) * (1 - ef), -65) * dt * dp * pf).
      */
     private static final class VortexQuickSaveOverlay extends View {
-        private static final int PARTICLE_COUNT = 420;
-        private static final long TOTAL_MS = 1480L;
-        private static final float P1_END = 0.30f;   // 444ms
-        private static final float P2_END = 0.49f;   // 725ms
+        private static final int PARTICLE_COUNT = 1200;
+        private static final long TOTAL_MS = 1680L;
+        private static final float P1_END_MS = 520f;
+        private static final float P2_END_MS = 840f;
+
+        // 3 Telegram Lmsa size buckets x 3 color buckets = 9 batched drawPoints calls per frame
+        private static final int SIZE_BUCKETS = 3;
+        private static final int COLOR_BUCKETS = 3;
+        private static final int BUCKET_COUNT = SIZE_BUCKETS * COLOR_BUCKETS;
 
         private final float startX;
         private final float startY;
         private final float density;
-        private final int accentColor;
-        private final int accentSoft;
+        private final int[] palette = new int[COLOR_BUCKETS];
         private final long startTime;
 
+        // Per-particle target inside Telegram Cloud silhouette
         private final float[] tx = new float[PARTICLE_COUNT];
         private final float[] ty = new float[PARTICLE_COUNT];
-        private final float[] ctrlX = new float[PARTICLE_COUNT];
-        private final float[] ctrlY = new float[PARTICLE_COUNT];
-        private final float[] uNorm = new float[PARTICLE_COUNT];
-        private final float[] delay = new float[PARTICLE_COUNT];
-        private final float[] rad = new float[PARTICLE_COUNT];
+        // Cubic Bezier vortex control points P1, P2 (Lmsa style)
+        private final float[] c1x = new float[PARTICLE_COUNT];
+        private final float[] c1y = new float[PARTICLE_COUNT];
+        private final float[] c2x = new float[PARTICLE_COUNT];
+        private final float[] c2y = new float[PARTICLE_COUNT];
+        // Initial burst impulse (Lmsa exp(-age / 0.045) peel)
+        private final float[] bx = new float[PARTICLE_COUNT];
+        private final float[] by = new float[PARTICLE_COUNT];
+        // Phase 1 timing & appearance
+        private final float[] p1Delay = new float[PARTICLE_COUNT];
+        private final float[] p1Dur = new float[PARTICLE_COUNT];
+        private final byte[] sizeBucket = new byte[PARTICLE_COUNT];
+        private final byte[] colorBucket = new byte[PARTICLE_COUNT];
+        private final float[] phase = new float[PARTICLE_COUNT];
+
+        // Phase 3 ThanosEffect (res/8wb.glsl) live state
+        private final float[] uvX = new float[PARTICLE_COUNT];
+        private final float[] px = new float[PARTICLE_COUNT];
+        private final float[] py = new float[PARTICLE_COUNT];
         private final float[] vx = new float[PARTICLE_COUNT];
         private final float[] vy = new float[PARTICLE_COUNT];
-        private final float[] phase = new float[PARTICLE_COUNT];
-        private final int[] col = new int[PARTICLE_COUNT];
+        private final float[] pTime = new float[PARTICLE_COUNT];
+        private boolean phase3Init = false;
+        private long lastFrameMs = 0L;
 
-        private final Paint pDust = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Zero-GC batched Canvas.drawPoints buffers
+        private final float[][] batchPts = new float[BUCKET_COUNT][PARTICLE_COUNT * 2];
+        private final int[] batchCount = new int[BUCKET_COUNT];
+        private final Paint[] bucketPaints = new Paint[BUCKET_COUNT];
+
         private final Paint pCloud = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pCloudGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pDissolveMask = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2231,30 +2237,40 @@ public final class VortexGramHooks {
         private float centerY;
         private float cloudUnit;
 
-        // Pre-warmed native Telegram GPU ThanosEffect TextureView
-        private View nativeThanosView;
-        private boolean nativeThanosDispatched = false;
-        private boolean nativeThanosActive = false;
-
-        VortexQuickSaveOverlay(Context ctx, float sx, float sy, int accent, View prewarmedThanos) {
+        VortexQuickSaveOverlay(Context ctx, float sx, float sy, int accent) {
             super(ctx);
             this.startX = sx;
             this.startY = sy;
             this.density = ctx.getResources().getDisplayMetrics().density;
-            this.accentColor = accent;
-            this.accentSoft = blendWithWhite(accent, 0.58f);
+            this.palette[0] = Color.WHITE;
+            this.palette[1] = blendWithWhite(accent, 0.56f);
+            this.palette[2] = accent;
             this.startTime = SystemClock.uptimeMillis();
-            this.nativeThanosView = prewarmedThanos;
+            this.lastFrameMs = this.startTime;
+
             setClickable(false);
             setFocusable(false);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             if (Build.VERSION.SDK_INT >= 21) {
-                setElevation(999f);
+                setElevation(1000f);
             }
-            pDust.setStyle(Paint.Style.FILL);
+
+            float[] strokeDp = { 1.15f, 1.75f, 2.45f };
+            for (int sb = 0; sb < SIZE_BUCKETS; sb++) {
+                for (int cb = 0; cb < COLOR_BUCKETS; cb++) {
+                    int idx = sb * COLOR_BUCKETS + cb;
+                    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    p.setStrokeWidth(strokeDp[sb] * density);
+                    p.setColor(palette[cb]);
+                    bucketPaints[idx] = p;
+                }
+            }
+
             pCloud.setStyle(Paint.Style.FILL);
             pCloudGlow.setStyle(Paint.Style.FILL);
-            pCloudGlow.setMaskFilter(new BlurMaskFilter(10f * density, BlurMaskFilter.Blur.NORMAL));
+            pCloudGlow.setMaskFilter(new BlurMaskFilter(8f * density, BlurMaskFilter.Blur.NORMAL));
             pDissolveMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         }
 
@@ -2271,243 +2287,223 @@ public final class VortexGramHooks {
             return false;
         }
 
+        private static long nextRand(long s) {
+            return s * 6364136223846793005L + 1442695040888963407L;
+        }
+
+        private static float rand01(long s) {
+            return ((s >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL;
+        }
+
         private void ensureParticles(int w, int h) {
             if (initialized || w <= 0 || h <= 0) return;
             initialized = true;
             centerX = w * 0.5f;
-            centerY = h * 0.48f; // Below Telegram's top "Forwarded to Saved Messages" banner
-            cloudUnit = 4.0f * density; // ~70dp wide luminous cloud
+            centerY = h * 0.46f;
+            cloudUnit = 4.15f * density; // ~74dp wide luminous Telegram Cloud
 
-            long seed = startTime ^ 0x5DEECE66DL;
             float dxMain = centerX - startX;
             float dyMain = centerY - startY;
-            float perpX = -dyMain;
-            float perpY = dxMain;
-            float len = (float) Math.hypot(perpX, perpY);
-            if (len < 1f) len = 1f;
-            perpX /= len;
-            perpY /= len;
+            float dist = (float) Math.hypot(dxMain, dyMain);
+            if (dist < 1f) dist = 1f;
+            float dirX = dxMain / dist;
+            float dirY = dyMain / dist;
+            // Perpendicular swirl axis (curves gracefully inward like Lmsa vortex ribbon)
+            float swirlSign = (startX >= centerX) ? -1f : 1f;
+            float perpX = -dirY * swirlSign;
+            float perpY = dirX * swirlSign;
 
+            long seed = startTime ^ 0x5DEECE66DL;
             int i = 0;
             int tries = 0;
-            while (i < PARTICLE_COUNT && tries < 9000) {
+            while (i < PARTICLE_COUNT && tries < 24000) {
                 tries++;
-                seed = (seed * 6364136223846793005L + 1442695040888963407L);
-                float rx = (((seed >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL) * 18.0f - 9.0f;
-                seed = (seed * 6364136223846793005L + 1442695040888963407L);
-                float ry = (((seed >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL) * 11.2f - 6.0f;
+                seed = nextRand(seed);
+                float rx = rand01(seed) * 18.0f - 9.0f;
+                seed = nextRand(seed);
+                float ry = rand01(seed) * 11.2f - 6.0f;
                 if (!isInsideCloudUnit(rx, ry)) continue;
 
                 tx[i] = rx * cloudUnit;
                 ty[i] = ry * cloudUnit;
 
-                // Diagonal left-to-right dissolve wave order (0..1) matching Telegram ThanosEffect
+                // Normalized left-to-right diagonal wave coordinate for Phase 3 ThanosEffect
                 float normX = (rx + 9.0f) / 18.0f;
                 float normY = (6.0f - ry) / 11.2f;
-                seed = (seed * 6364136223846793005L + 1442695040888963407L);
-                float jitter = (((seed >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL) * 0.16f - 0.08f;
-                uNorm[i] = Math.max(0f, Math.min(1f, normX * 0.78f + normY * 0.22f + jitter));
+                seed = nextRand(seed);
+                float r1 = rand01(seed);
+                seed = nextRand(seed);
+                float r2 = rand01(seed);
+                seed = nextRand(seed);
+                float r3 = rand01(seed);
+                seed = nextRand(seed);
+                float r4 = rand01(seed);
 
-                seed = (seed * 6364136223846793005L + 1442695040888963407L);
-                float r1 = (((seed >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL);
-                seed = (seed * 6364136223846793005L + 1442695040888963407L);
-                float r2 = (((seed >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL);
-                seed = (seed * 6364136223846793005L + 1442695040888963407L);
-                float r3 = (((seed >>> 33) & 0x7FFFFFFFL) / (float) 0x7FFFFFFFL);
-
-                delay[i] = r1 * 0.14f;
-                rad[i] = (0.70f + r2 * 0.80f) * density; // Fine stardust 0.7-1.5dp
+                uvX[i] = Math.max(0f, Math.min(1f, normX * 0.80f + normY * 0.20f + (r1 - 0.5f) * 0.14f));
+                p1Delay[i] = r2 * 0.28f;
+                p1Dur[i] = 1f - p1Delay[i];
                 phase[i] = r3 * 6.283185f;
 
-                float swirlAmp = ((r2 - 0.5f) * 140f + (startX > centerX ? -46f : 46f)) * density;
-                ctrlX[i] = (startX + centerX) * 0.5f + perpX * swirlAmp;
-                ctrlY[i] = (startY + centerY) * 0.5f + perpY * swirlAmp - 24f * density;
+                // Lmsa initial radial peel/burst around the Smart Button
+                float burstAngle = r4 * 6.283185f;
+                float burstRad = (8f + r1 * 28f) * density;
+                bx[i] = (float) Math.cos(burstAngle) * burstRad;
+                by[i] = (float) Math.sin(burstAngle) * burstRad;
 
-                vx[i] = (20f + r1 * 68f + (rx * 2.2f)) * density;
-                vy[i] = (-24f - r2 * 60f + (ry * 1.5f)) * density;
+                // Cubic Bezier vortex ribbon: P1 arcs out smoothly, P2 funnels tightly into cloud
+                float arc1 = (58f + (r3 - 0.35f) * 95f) * density;
+                c1x[i] = startX + dxMain * 0.30f + perpX * arc1;
+                c1y[i] = startY + dyMain * 0.30f + perpY * arc1 - 18f * density;
 
-                int pick = i % 5;
-                col[i] = (pick == 0 || pick == 2) ? Color.WHITE : ((pick == 1 || pick == 4) ? accentSoft : accentColor);
+                float arc2 = (22f + (r4 - 0.5f) * 52f) * density;
+                c2x[i] = centerX + tx[i] * 1.18f - dirX * (dist * 0.20f) + perpX * arc2;
+                c2y[i] = centerY + ty[i] * 1.18f - dirY * (dist * 0.20f) + perpY * arc2;
+
+                // Size & color distribution matching Lmsa luminous dust
+                sizeBucket[i] = (byte) (r1 < 0.48f ? 0 : (r1 < 0.84f ? 1 : 2));
+                colorBucket[i] = (byte) (r2 < 0.56f ? 0 : (r2 < 0.85f ? 1 : 2));
                 i++;
             }
         }
 
-        private boolean tryDispatchNativeGpuThanos(float cloudCx, float cloudCy) {
-            if (nativeThanosView == null) return false;
-            try {
-                // Render the pure glowing cloud (zero background disc) into a crisp ARGB_8888 Bitmap
-                int pad = Math.round(14f * density);
-                int bw = Math.max(8, Math.round(19.0f * cloudUnit) + pad * 2);
-                int bh = Math.max(8, Math.round(12.0f * cloudUnit) + pad * 2);
-                Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
-                Canvas bc = new Canvas(bmp);
-                float localCx = bw * 0.5f;
-                float localCy = bh * 0.5f + 0.4f * cloudUnit;
-                Path bp = new Path();
-                buildCloudContourPath(bp, localCx, localCy, cloudUnit);
-                // Soft contour-hugging outer glow (no circle!) + crisp white cloud core
-                Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-                glow.setStyle(Paint.Style.FILL);
-                glow.setColor(applyAlpha(accentSoft, 115));
-                glow.setMaskFilter(new BlurMaskFilter(9f * density, BlurMaskFilter.Blur.NORMAL));
-                bc.drawPath(bp, glow);
-                Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-                fill.setStyle(Paint.Style.FILL);
-                fill.setColor(0xF7FFFFFF);
-                bc.drawPath(bp, fill);
+        private void initPhase3Thanos(float cloudCx, float cloudCy) {
+            if (phase3Init) return;
+            phase3Init = true;
+            long seed = (startTime ^ 0x9E3779B97F4A7C15L);
+            for (int i = 0; i < PARTICLE_COUNT; i++) {
+                px[i] = cloudCx + tx[i];
+                py[i] = cloudCy + ty[i];
+                // Exact res/8wb.glsl initial scatter velocity & particle lifetime
+                seed = nextRand(seed);
+                float dir = rand01(seed) * 6.283185f;
+                seed = nextRand(seed);
+                float spd = (0.10f + rand01(seed) * 0.14f) * 260f * density;
+                vx[i] = (float) Math.cos(dir) * spd + 18f * density;
+                vy[i] = (float) Math.sin(dir) * spd - 14f * density;
+                seed = nextRand(seed);
+                pTime[i] = (0.58f + rand01(seed) * 0.55f) / 1.15f;
+            }
+        }
 
-                Matrix matrix = new Matrix();
-                matrix.setTranslate(cloudCx - localCx, cloudCy - localCy);
+        private void resetBatches() {
+            for (int b = 0; b < BUCKET_COUNT; b++) {
+                batchCount[b] = 0;
+            }
+        }
 
-                final Runnable onStart = new Runnable() {
-                    @Override
-                    public void run() {
-                        nativeThanosActive = true;
-                        removeSelf();
-                    }
-                };
-                final Runnable onDone = new Runnable() {
-                    @Override
-                    public void run() {
-                        removeNativeThanosView(nativeThanosView);
-                    }
-                };
+        private void addPoint(int sb, int cb, float x, float y) {
+            int b = sb * COLOR_BUCKETS + cb;
+            int idx = batchCount[b];
+            if (idx + 2 <= batchPts[b].length) {
+                batchPts[b][idx] = x;
+                batchPts[b][idx + 1] = y;
+                batchCount[b] = idx + 2;
+            }
+        }
 
-                Class<?> f7eCls = nativeThanosView.getClass();
-                Field fThread = f7eCls.getDeclaredField(thanosThreadFieldName);
-                fThread.setAccessible(true);
-                Object threadObj = fThread.get(nativeThanosView);
-
-                if (threadObj != null) {
-                    Method mAnim = threadObj.getClass().getDeclaredMethod(
-                        thanosAnimateBitmapMethodName,
-                        Matrix.class, Bitmap.class, Runnable.class, Runnable.class
-                    );
-                    mAnim.setAccessible(true);
-                    mAnim.invoke(threadObj, matrix, bmp, onStart, onDone);
-
-                    Field fCb = f7eCls.getDeclaredField(thanosCallbackFieldName);
-                    fCb.setAccessible(true);
-                    Object cbObj = fCb.get(nativeThanosView);
-                    if (cbObj instanceof Choreographer.FrameCallback) {
-                        Choreographer.getInstance().postFrameCallback((Choreographer.FrameCallback) cbObj);
-                    }
-                    return true;
-                } else if (thanosPendingClassName != null && thanosPendingFieldName != null) {
-                    Class<?> e7eCls = Class.forName(thanosPendingClassName, false, getContext().getClassLoader());
-                    Constructor<?> eCtor = e7eCls.getDeclaredConstructor(
-                        Matrix.class, Bitmap.class, Runnable.class, Runnable.class
-                    );
-                    eCtor.setAccessible(true);
-                    Object pendingObj = eCtor.newInstance(matrix, bmp, onStart, onDone);
-                    Field fList = f7eCls.getDeclaredField(thanosPendingFieldName);
-                    fList.setAccessible(true);
-                    Object listObj = fList.get(nativeThanosView);
-                    if (listObj instanceof ArrayList) {
-                        @SuppressWarnings("unchecked")
-                        ArrayList<Object> pendingList = (ArrayList<Object>) listObj;
-                        pendingList.add(pendingObj);
-                        return true;
+        private void flushBatches(Canvas canvas, int alpha) {
+            if (alpha <= 2) return;
+            for (int sb = 0; sb < SIZE_BUCKETS; sb++) {
+                for (int cb = 0; cb < COLOR_BUCKETS; cb++) {
+                    int b = sb * COLOR_BUCKETS + cb;
+                    int cnt = batchCount[b];
+                    if (cnt > 0) {
+                        Paint p = bucketPaints[b];
+                        p.setAlpha(alpha);
+                        canvas.drawPoints(batchPts[b], 0, cnt, p);
                     }
                 }
-            } catch (Throwable ignored) {}
-            removeNativeThanosView(nativeThanosView);
-            nativeThanosView = null;
-            return false;
+            }
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            if (nativeThanosActive) {
-                removeSelf();
-                return;
-            }
             int w = getWidth();
             int h = getHeight();
             ensureParticles(w, h);
-            long elapsed = SystemClock.uptimeMillis() - startTime;
+            long now = SystemClock.uptimeMillis();
+            long elapsed = now - startTime;
+            float dt = Math.min(0.033f, Math.max(0.001f, (now - lastFrameMs) / 1000f));
+            lastFrameMs = now;
+
             if (elapsed >= TOTAL_MS) {
                 removeSelf();
-                if (!nativeThanosActive && nativeThanosView != null) {
-                    removeNativeThanosView(nativeThanosView);
-                    nativeThanosView = null;
-                }
                 return;
             }
-            float t = elapsed / (float) TOTAL_MS;
 
             // Gentle weightless upward drift across Phases 2 & 3
-            float driftProgress = Math.max(0f, (t - P1_END) / (1f - P1_END));
-            float cloudCx = centerX + 4f * density * driftProgress;
+            float driftProgress = Math.max(0f, (elapsed - P1_END_MS) / (TOTAL_MS - P1_END_MS));
+            float cloudCx = centerX + 5f * density * driftProgress;
             float cloudCy = centerY - 16f * density * driftProgress;
 
-            if (t < P1_END) {
-                // Phase 1: 420 fine stardust grains stream from Smart Button to center cloud silhouette
-                float p1 = t / P1_END;
+            if (elapsed < P1_END_MS) {
+                // Phase 1: Lmsa vortex suction stream from Smart Button -> center Telegram Cloud
+                float p1 = elapsed / P1_END_MS;
+                resetBatches();
                 for (int i = 0; i < PARTICLE_COUNT; i++) {
-                    float lt = (p1 - delay[i]) / (1f - delay[i]);
-                    if (lt <= 0f) continue;
-                    if (lt > 1f) lt = 1f;
-                    float e = 1f - (1f - lt) * (1f - lt) * (1f - lt);
-                    float inv = 1f - e;
+                    float t = (p1 - p1Delay[i]) / p1Dur[i];
+                    if (t <= 0f) continue;
+                    if (t > 1f) t = 1f;
+
+                    // Exact Lmsa accelerated suction curve: u = t + (1 - t) * 0.8 * t^2
+                    float u = t + (1f - t) * (0.80f * t * t);
+                    float inv = 1f - u;
+                    float b0 = inv * inv * inv;
+                    float b1 = 3f * inv * inv * u;
+                    float b2 = 3f * inv * u * u;
+                    float b3 = u * u * u;
+
                     float endX = cloudCx + tx[i];
                     float endY = cloudCy + ty[i];
-                    float px = inv * inv * startX + 2f * inv * e * ctrlX[i] + e * e * endX;
-                    float py = inv * inv * startY + 2f * inv * e * ctrlY[i] + e * e * endY;
-                    float twinkle = 0.72f + 0.28f * (float) Math.sin(phase[i] + t * 24f);
-                    int alpha = Math.round(245f * Math.min(1f, lt * 3.2f) * twinkle);
-                    pDust.setColor(applyAlpha(col[i], alpha));
-                    canvas.drawCircle(px, py, rad[i] * (0.78f + 0.30f * (float) Math.sin(lt * Math.PI)), pDust);
+                    float x = b0 * startX + b1 * c1x[i] + b2 * c2x[i] + b3 * endX;
+                    float y = b0 * startY + b1 * c1y[i] + b2 * c2y[i] + b3 * endY;
+
+                    // Exact Lmsa initial burst impulse: (1 - exp(-age / 0.045)) * (1 - u)^2
+                    float ageSec = t * (P1_END_MS / 1000f);
+                    float burstDecay = (1f - (float) Math.exp(-ageSec / 0.045f)) * inv * inv;
+                    x += bx[i] * burstDecay;
+                    y += by[i] * burstDecay;
+
+                    // Exact Lmsa dynamic size shrink as grains lock into the cloud (u > 0.60, u > 0.85)
+                    int sb = sizeBucket[i];
+                    if (u > 0.85f) {
+                        sb = 0;
+                    } else if (u > 0.60f && sb > 0) {
+                        sb--;
+                    }
+                    addPoint(sb, colorBucket[i], x, y);
                 }
-            } else if (t < P2_END) {
-                // Phase 2: Pure luminous cloud coalesces with zero circular backdrop
-                float p2 = (t - P1_END) / (P2_END - P1_END);
-                float cloudAlpha = Math.min(1f, p2 / 0.36f);
-                float scale = 0.94f + 0.06f * (float) Math.sin(Math.min(1f, p2 / 0.6f) * Math.PI * 0.5);
+                int streamAlpha = Math.round(252f * Math.min(1f, p1 * 4.5f));
+                flushBatches(canvas, streamAlpha);
+            } else if (elapsed < P2_END_MS) {
+                // Phase 2: Pure luminous Telegram Cloud coalesces (zero circular backdrop)
+                float p2 = (elapsed - P1_END_MS) / (P2_END_MS - P1_END_MS);
+                float cloudAlpha = Math.min(1f, p2 / 0.38f);
+                float scale = 0.96f + 0.05f * (float) Math.sin(Math.min(1f, p2 / 0.65f) * Math.PI * 0.65);
 
                 buildCloudContourPath(cloudPath, cloudCx, cloudCy, cloudUnit * scale);
-                pCloudGlow.setColor(applyAlpha(accentSoft, Math.round(105f * cloudAlpha)));
+                pCloudGlow.setColor(applyAlpha(palette[1], Math.round(92f * cloudAlpha)));
                 canvas.drawPath(cloudPath, pCloudGlow);
                 pCloud.setColor(applyAlpha(Color.WHITE, Math.round(248f * cloudAlpha)));
                 canvas.drawPath(cloudPath, pCloud);
 
-                float dustFade = 1f - Math.min(1f, p2 / 0.52f);
-                if (dustFade > 0.01f) {
+                // Shimmering stardust coat settles into the cloud surface
+                float dustFade = 1f - Math.min(1f, p2 / 0.62f);
+                if (dustFade > 0.02f) {
+                    resetBatches();
                     for (int i = 0; i < PARTICLE_COUNT; i++) {
-                        pDust.setColor(applyAlpha(col[i], Math.round(210f * dustFade)));
-                        canvas.drawCircle(cloudCx + tx[i], cloudCy + ty[i], rad[i] * 0.9f, pDust);
+                        addPoint(0, colorBucket[i], cloudCx + tx[i] * scale, cloudCy + ty[i] * scale);
                     }
+                    flushBatches(canvas, Math.round(235f * dustFade));
                 }
             } else {
-                // Phase 3: Hand off to Telegram's native GPU OpenGL ES 3.0 ThanosEffect if available
-                if (!nativeThanosDispatched) {
-                    nativeThanosDispatched = true;
-                    if (tryDispatchNativeGpuThanos(cloudCx, cloudCy)) {
-                        // Keep drawing the solid cloud for 1-2 frames until GPU onStart callback fires
-                        buildCloudContourPath(cloudPath, cloudCx, cloudCy, cloudUnit);
-                        pCloudGlow.setColor(applyAlpha(accentSoft, 105));
-                        canvas.drawPath(cloudPath, pCloudGlow);
-                        pCloud.setColor(0xF8FFFFFF);
-                        canvas.drawPath(cloudPath, pCloud);
-                        postInvalidateOnAnimation();
-                        return;
-                    }
-                } else if (nativeThanosView != null) {
-                    // Waiting 1-2 frames for GPU onStart callback
-                    buildCloudContourPath(cloudPath, cloudCx, cloudCy, cloudUnit);
-                    pCloudGlow.setColor(applyAlpha(accentSoft, 105));
-                    canvas.drawPath(cloudPath, pCloudGlow);
-                    pCloud.setColor(0xF8FFFFFF);
-                    canvas.drawPath(cloudPath, pCloud);
-                    postInvalidateOnAnimation();
-                    return;
-                }
+                // Phase 3: Exact Telegram ThanosEffect (res/8wb.glsl) diagonal wave dissolve
+                initPhase3Thanos(cloudCx, cloudCy);
+                float phaseSec = (elapsed - P2_END_MS) / 1000f;
+                float p3 = Math.min(1f, (elapsed - P2_END_MS) / (TOTAL_MS - P2_END_MS));
 
-                // Feathered DST_IN Canvas fallback (no harsh clipRect, no circular halo)
-                float p3 = (t - P2_END) / (1f - P2_END);
-                float waveFront = p3 * 1.38f;
-
-                float cloudRemain = Math.max(0f, 1f - p3 / 0.72f);
+                // Feathered DST_IN dissolve of the solid cloud vector synced with uvX wave front
+                float cloudRemain = Math.max(0f, 1f - p3 / 0.68f);
                 if (cloudRemain > 0.01f) {
                     float left = cloudCx - 11f * cloudUnit;
                     float right = cloudCx + 11f * cloudUnit;
@@ -2515,13 +2511,13 @@ public final class VortexGramHooks {
                     float bottom = cloudCy + 7f * cloudUnit;
                     int layer = canvas.saveLayer(left, top, right, bottom, null);
                     buildCloudContourPath(cloudPath, cloudCx, cloudCy, cloudUnit);
-                    pCloudGlow.setColor(applyAlpha(accentSoft, Math.round(95f * cloudRemain)));
+                    pCloudGlow.setColor(applyAlpha(palette[1], Math.round(88f * cloudRemain)));
                     canvas.drawPath(cloudPath, pCloudGlow);
-                    pCloud.setColor(applyAlpha(Color.WHITE, Math.round(244f * cloudRemain)));
+                    pCloud.setColor(applyAlpha(Color.WHITE, Math.round(246f * cloudRemain)));
                     canvas.drawPath(cloudPath, pCloud);
 
-                    float edgeX = left + (right - left) * Math.min(1.15f, p3 * 1.35f);
-                    float feather = 4.5f * cloudUnit;
+                    float edgeX = left + (right - left) * Math.min(1.18f, p3 * 1.42f);
+                    float feather = 4.2f * cloudUnit;
                     pDissolveMask.setShader(new LinearGradient(
                         edgeX - feather, top, edgeX + feather, bottom,
                         0x00FFFFFF, 0xFFFFFFFF, Shader.TileMode.CLAMP
@@ -2530,24 +2526,36 @@ public final class VortexGramHooks {
                     canvas.restoreToCount(layer);
                 }
 
-                for (int i = 0; i < PARTICLE_COUNT; i++) {
-                    float dt = waveFront - uNorm[i];
-                    if (dt <= 0f) continue;
-                    float life = Math.min(1f, dt / 0.62f);
-                    if (life >= 1f) continue;
+                // Step all 1,200 ThanosEffect grains using exact res/8wb.glsl equations
+                float effectFraction = Math.max(0f, Math.min(0.35f, phaseSec)) / 0.35f;
+                // Draw in 3 alpha bands (bright / mid / faint) for crisp stardust fade-out
+                int[] bandAlpha = { 248, 165, 82 };
+                for (int band = 0; band < 3; band++) {
+                    resetBatches();
+                    for (int i = 0; i < PARTICLE_COUNT; i++) {
+                        float pf = Math.max(0f, Math.min(0.20f, 0.10f + phaseSec - uvX[i] * 0.52f)) / 0.20f;
+                        if (pf <= 0f) continue;
 
-                    float ease = 1f - (1f - life) * (1f - life);
-                    float curlX = (float) Math.sin(phase[i] + life * 6.5f) * 9f * density * life;
-                    float curlY = (float) Math.cos(phase[i] * 1.3f + life * 5.2f) * 7f * density * life;
-                    float px = cloudCx + tx[i] + vx[i] * ease + curlX;
-                    float py = cloudCy + ty[i] + vy[i] * ease + curlY;
-                    float twinkle = 0.68f + 0.32f * (float) Math.sin(phase[i] + life * 18f);
-                    float fadeIn = Math.min(1f, life * 6f);
-                    float fadeOut = 1f - life * life;
-                    int alpha = Math.round(245f * fadeIn * fadeOut * twinkle);
-                    if (alpha <= 2) continue;
-                    pDust.setColor(applyAlpha(col[i], alpha));
-                    canvas.drawCircle(px, py, rad[i] * (1.02f - 0.52f * life), pDust);
+                        if (band == 0) {
+                            // Integrate physics once per frame (during band 0 pass)
+                            px[i] += vx[i] * dt * pf;
+                            py[i] += vy[i] * dt * pf;
+                            float signX = (vx[i] >= 0f) ? 1f : -1f;
+                            vx[i] += (19.0f * signX * (1f - effectFraction)) * dt * density * pf;
+                            vy[i] += (-65.0f) * dt * density * pf;
+                            pTime[i] = Math.max(0f, pTime[i] - 1.2f * dt * pf);
+                        }
+
+                        float a = Math.max(0f, Math.min(0.55f, pTime[i]) / 0.55f);
+                        if (a <= 0.02f) continue;
+
+                        int pBand = (a > 0.66f) ? 0 : ((a > 0.30f) ? 1 : 2);
+                        if (pBand != band) continue;
+
+                        int sb = (a > 0.55f) ? sizeBucket[i] : 0;
+                        addPoint(sb, colorBucket[i], px[i], py[i]);
+                    }
+                    flushBatches(canvas, bandAlpha[band]);
                 }
             }
 
@@ -2563,84 +2571,40 @@ public final class VortexGramHooks {
         }
     }
 
-    private static void removeNativeThanosView(final View v) {
-        if (v == null) return;
-        try {
-            v.post(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        if (v.getParent() instanceof ViewGroup) {
-                            ((ViewGroup) v.getParent()).removeView(v);
-                        }
-                    } catch (Throwable ignored) {}
-                }
-            });
-        } catch (Throwable ignored) {}
-    }
-
-    private static View createPrewarmedThanosView(Context ctx, ViewGroup decor) {
-        if (ctx == null || decor == null || thanosEffectClassName == null || thanosSupportsMethodName == null
-                || thanosThreadFieldName == null || thanosAnimateBitmapMethodName == null) {
-            return null;
-        }
-        try {
-            Class<?> f7eCls = Class.forName(thanosEffectClassName, false, ctx.getClassLoader());
-            Method mSupports = f7eCls.getDeclaredMethod(thanosSupportsMethodName);
-            mSupports.setAccessible(true);
-            Object sup = mSupports.invoke(null);
-            if (!(sup instanceof Boolean) || !((Boolean) sup)) return null;
-
-            final View[] holder = new View[1];
-            Runnable whenDone = new Runnable() {
-                @Override
-                public void run() {
-                    removeNativeThanosView(holder[0]);
-                }
-            };
-            Constructor<?> ctor = f7eCls.getDeclaredConstructor(Context.class, Runnable.class);
-            ctor.setAccessible(true);
-            View thanos = (View) ctor.newInstance(ctx, whenDone);
-            holder[0] = thanos;
-            thanos.setClickable(false);
-            thanos.setFocusable(false);
-            thanos.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            if (Build.VERSION.SDK_INT >= 21) {
-                thanos.setElevation(1000f);
-            }
-            decor.addView(thanos, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ));
-            return thanos;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
     private static void launchThanosCloudOverlay(View cell, float shareX, float shareY, float density) {
         try {
             Context ctx = cell.getContext();
             Activity act = unwrapActivity(ctx);
-            if (act == null || act.getWindow() == null) return;
+            if (act == null || act.getWindow() == null) {
+                VortexGramLogManager.w(ctx, "[SmartSaveAnim] skip: activity/window null");
+                return;
+            }
             View decor = act.getWindow().getDecorView();
-            if (!(decor instanceof ViewGroup)) return;
+            if (!(decor instanceof ViewGroup)) {
+                VortexGramLogManager.w(ctx, "[SmartSaveAnim] skip: decorView not ViewGroup");
+                return;
+            }
             ViewGroup decorGroup = (ViewGroup) decor;
 
             int[] loc = new int[2];
             cell.getLocationInWindow(loc);
-            float btnScreenX = loc[0] + Math.max(6f * density, shareX) + 16f * density;
+            float btnScreenX = loc[0] + shareX + 16f * density;
             float btnScreenY = loc[1] + shareY + 16f * density;
             int accent = VortexGramOneUi.getAccentColor(ctx);
 
-            View prewarmedThanos = createPrewarmedThanosView(ctx, decorGroup);
-            VortexQuickSaveOverlay overlay = new VortexQuickSaveOverlay(ctx, btnScreenX, btnScreenY, accent, prewarmedThanos);
+            VortexQuickSaveOverlay overlay = new VortexQuickSaveOverlay(ctx, btnScreenX, btnScreenY, accent);
             decorGroup.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
             overlay.postInvalidateOnAnimation();
-        } catch (Throwable ignored) {}
+            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (particles=1200, start=("
+                + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");
+        } catch (Throwable t) {
+            try {
+                VortexGramLogManager.w(cell.getContext(), "[SmartSaveAnim] error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            } catch (Throwable ignored) {}
+        }
     }
 
     /**
