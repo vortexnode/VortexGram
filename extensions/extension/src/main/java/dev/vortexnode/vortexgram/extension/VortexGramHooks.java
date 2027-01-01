@@ -5325,8 +5325,7 @@ public final class VortexGramHooks {
                 int cp = text.codePointAt(i);
                 i += Character.charCount(cp);
                 // Multi-line text (2+ lines): always show
-                if (cp == '
-' || cp == '') {
+                if (cp == '\n' || cp == '\r') {
                     return true;
                 }
                 cpCount++;
