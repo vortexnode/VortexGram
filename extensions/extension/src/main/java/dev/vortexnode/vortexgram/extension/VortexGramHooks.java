@@ -5180,6 +5180,15 @@ public final class VortexGramHooks {
     private static volatile Field sQuickShareByteField;
     private static volatile Field sQuickShareMsgOwnerField;
     private static volatile Field sQuickShareMsgIdField;
+    private static volatile boolean sQuickShareFilterFieldsInit;
+    private static volatile Field sQuickShareMsgPostField;
+    private static volatile Field sQuickShareMsgFwdField;
+    private static volatile Field sQuickShareMsgMediaField;
+    private static volatile Field sQuickShareMsgEntitiesField;
+    private static volatile Field sQuickShareMsgTextField;
+    private static volatile Field sQuickShareMediaDocField;
+    private static volatile Field sQuickShareDocAttrsField;
+    private static volatile Field sQuickShareDocMimeField;
     private static final AtomicBoolean sQuickShareLogged = new AtomicBoolean(false);
 
     private static Object readPhotoField(Object params) {
@@ -5229,10 +5238,180 @@ public final class VortexGramHooks {
                 idF = owner.getClass().getField("id");
                 sQuickShareMsgIdField = idF;
             }
-            return idF.getInt(owner) > 0;
+            if (idF.getInt(owner) <= 0) return false;
+            return shouldPassSmartActionFilter(owner);
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean shouldPassSmartActionFilter(Object owner) {
+        try {
+            if (!sQuickShareFilterFieldsInit) {
+                Class<?> cls = owner.getClass();
+                try { sQuickShareMsgPostField = cls.getField("post"); } catch (Throwable ignored) {}
+                try { sQuickShareMsgFwdField = cls.getField("fwd_from"); } catch (Throwable ignored) {}
+                try { sQuickShareMsgMediaField = cls.getField("media"); } catch (Throwable ignored) {}
+                try { sQuickShareMsgEntitiesField = cls.getField("entities"); } catch (Throwable ignored) {}
+                try { sQuickShareMsgTextField = cls.getField("message"); } catch (Throwable ignored) {}
+                sQuickShareFilterFieldsInit = true;
+            }
+            // 1. Channel posts: always show
+            if (sQuickShareMsgPostField != null && sQuickShareMsgPostField.getBoolean(owner)) {
+                return true;
+            }
+            // 2. Forwarded messages: always show
+            if (sQuickShareMsgFwdField != null && sQuickShareMsgFwdField.get(owner) != null) {
+                return true;
+            }
+            // 3. Media messages: show for all useful media, hide for stickers & dice in DMs/groups
+            Object media = (sQuickShareMsgMediaField != null) ? sQuickShareMsgMediaField.get(owner) : null;
+            if (media != null) {
+                String mediaName = media.getClass().getName();
+                if (!mediaName.endsWith("TL_messageMediaEmpty")) {
+                    if (mediaName.contains("TL_messageMediaDice")) {
+                        return false;
+                    }
+                    if (mediaName.contains("TL_messageMediaDocument")) {
+                        if (isStickerMediaDocument(media)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+            }
+            // 4. Valuable entities (links, code, quotes, mentions, hashtags, commands, email, phone)
+            Object entitiesObj = (sQuickShareMsgEntitiesField != null) ? sQuickShareMsgEntitiesField.get(owner) : null;
+            if (entitiesObj instanceof java.util.List) {
+                java.util.List<?> list = (java.util.List<?>) entitiesObj;
+                for (int i = 0, n = list.size(); i < n; i++) {
+                    Object ent = list.get(i);
+                    if (ent == null) continue;
+                    String en = ent.getClass().getName();
+                    if (en.contains("EntityUrl")
+                            || en.contains("EntityTextUrl")
+                            || en.contains("EntityCode")
+                            || en.contains("EntityPre")
+                            || en.contains("EntityBlockquote")
+                            || en.contains("EntityEmail")
+                            || en.contains("EntityPhone")
+                            || en.contains("EntityMention")
+                            || en.contains("EntityHashtag")
+                            || en.contains("EntityBotCommand")
+                            || en.contains("EntityCashtag")) {
+                        return true;
+                    }
+                }
+            }
+            // 5. Plain text evaluation (zero-allocation, Unicode-aware for all major scripts incl. CJK/Thai/Arabic/Cyrillic/Latin)
+            Object textObj = (sQuickShareMsgTextField != null) ? sQuickShareMsgTextField.get(owner) : null;
+            if (!(textObj instanceof String)) return false;
+            String text = (String) textObj;
+            int len = text.length();
+            int start = 0;
+            while (start < len && Character.isWhitespace(text.charAt(start))) start++;
+            int end = len;
+            while (end > start && Character.isWhitespace(text.charAt(end - 1))) end--;
+            if (start >= end) return false;
+
+            int cpCount = 0;
+            int wordCount = 0;
+            boolean inWord = false;
+            int letterOrDigitCount = 0;
+            int cjkLikeCount = 0;
+            int consecutiveDigits = 0;
+
+            for (int i = start; i < end; ) {
+                int cp = text.codePointAt(i);
+                i += Character.charCount(cp);
+                // Multi-line text (2+ lines): always show
+                if (cp == '
+' || cp == '') {
+                    return true;
+                }
+                cpCount++;
+                if (Character.isDigit(cp)) {
+                    consecutiveDigits++;
+                    if (consecutiveDigits >= 2) {
+                        return true;
+                    }
+                } else {
+                    consecutiveDigits = 0;
+                }
+                if (Character.isLetterOrDigit(cp)) {
+                    letterOrDigitCount++;
+                    if (isCompactScriptCodePoint(cp)) {
+                        cjkLikeCount++;
+                    }
+                    if (!inWord) {
+                        wordCount++;
+                        inWord = true;
+                    }
+                } else if (Character.isWhitespace(cp)) {
+                    inWord = false;
+                }
+            }
+
+            if (letterOrDigitCount == 0) {
+                return false;
+            }
+            if (cjkLikeCount >= 2) {
+                return cpCount > 8;
+            }
+            return cpCount > 25 || wordCount > 3;
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static boolean isStickerMediaDocument(Object media) {
+        try {
+            Field docF = sQuickShareMediaDocField;
+            if (docF == null || docF.getDeclaringClass() != media.getClass()) {
+                docF = media.getClass().getField("document");
+                sQuickShareMediaDocField = docF;
+            }
+            Object doc = docF.get(media);
+            if (doc == null) return false;
+            Field mimeF = sQuickShareDocMimeField;
+            if (mimeF == null || mimeF.getDeclaringClass() != doc.getClass()) {
+                mimeF = doc.getClass().getField("mime_type");
+                sQuickShareDocMimeField = mimeF;
+            }
+            Object mimeObj = mimeF.get(doc);
+            if (mimeObj instanceof String) {
+                String mime = (String) mimeObj;
+                if ("image/webp".equals(mime) || "application/x-tgsticker".equals(mime)) {
+                    return true;
+                }
+            }
+            Field attrsF = sQuickShareDocAttrsField;
+            if (attrsF == null || attrsF.getDeclaringClass() != doc.getClass()) {
+                attrsF = doc.getClass().getField("attributes");
+                sQuickShareDocAttrsField = attrsF;
+            }
+            Object attrsObj = attrsF.get(doc);
+            if (attrsObj instanceof java.util.List) {
+                java.util.List<?> attrs = (java.util.List<?>) attrsObj;
+                for (int i = 0, n = attrs.size(); i < n; i++) {
+                    Object a = attrs.get(i);
+                    if (a != null && a.getClass().getName().contains("TL_documentAttributeSticker")) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean isCompactScriptCodePoint(int cp) {
+        return (cp >= 0x4E00 && cp <= 0x9FFF)       // CJK Unified Ideographs
+            || (cp >= 0x3400 && cp <= 0x4DBF)       // CJK Extension A
+            || (cp >= 0x3040 && cp <= 0x30FF)       // Hiragana & Katakana
+            || (cp >= 0x0E00 && cp <= 0x0E7F)       // Thai
+            || (cp >= 0x0E80 && cp <= 0x0EFF)       // Lao
+            || (cp >= 0x1780 && cp <= 0x17FF)       // Khmer
+            || (cp >= 0x1000 && cp <= 0x109F);      // Myanmar
     }
 
     public static int adjustReplyMaxWidthForQuickShare(View cell, int maxWidth) {
