@@ -5320,11 +5320,11 @@ public final class VortexGramHooks {
             while (end > start && Character.isWhitespace(text.charAt(end - 1))) end--;
             if (start >= end) return false;
 
-            int cpCount = 0;
-            int wordCount = 0;
-            boolean inWord = false;
+            int baseCpCount = 0;
             int letterOrDigitCount = 0;
-            int cjkLikeCount = 0;
+            int hanziCount = 0;
+            int kanaHangulCount = 0;
+            int seaCount = 0;
             int consecutiveDigits = 0;
 
             for (int i = start; i < end; ) {
@@ -5334,7 +5334,12 @@ public final class VortexGramHooks {
                 if (cp == '\n' || cp == '\r') {
                     return true;
                 }
-                cpCount++;
+                // Skip combining marks (Indic matras, Thai tones, Arabic/Vietnamese diacritics)
+                int type = Character.getType(cp);
+                if (type == Character.NON_SPACING_MARK || type == Character.COMBINING_SPACING_MARK) {
+                    continue;
+                }
+                baseCpCount++;
                 if (Character.isDigit(cp)) {
                     consecutiveDigits++;
                     if (consecutiveDigits >= 2) {
@@ -5345,25 +5350,29 @@ public final class VortexGramHooks {
                 }
                 if (Character.isLetterOrDigit(cp)) {
                     letterOrDigitCount++;
-                    if (isCompactScriptCodePoint(cp)) {
-                        cjkLikeCount++;
+                    if (isHanziCodePoint(cp)) {
+                        hanziCount++;
+                    } else if (isKanaOrHangulCodePoint(cp)) {
+                        kanaHangulCount++;
+                    } else if (isSeaScriptCodePoint(cp)) {
+                        seaCount++;
                     }
-                    if (!inWord) {
-                        wordCount++;
-                        inWord = true;
-                    }
-                } else if (Character.isWhitespace(cp)) {
-                    inWord = false;
                 }
             }
 
             if (letterOrDigitCount == 0) {
                 return false;
             }
-            if (cjkLikeCount >= 2) {
-                return cpCount > 8;
+            if (hanziCount >= 2) {
+                return baseCpCount > 8;
             }
-            return cpCount > 25 || wordCount > 3;
+            if (kanaHangulCount >= 2) {
+                return baseCpCount > 11;
+            }
+            if (seaCount >= 2) {
+                return baseCpCount > 14;
+            }
+            return baseCpCount > 22;
         } catch (Throwable ignored) {
             return true;
         }
@@ -5409,12 +5418,20 @@ public final class VortexGramHooks {
         return false;
     }
 
-    private static boolean isCompactScriptCodePoint(int cp) {
+    private static boolean isHanziCodePoint(int cp) {
         return (cp >= 0x4E00 && cp <= 0x9FFF)       // CJK Unified Ideographs
-            || (cp >= 0x3400 && cp <= 0x4DBF)       // CJK Extension A
-            || (cp >= 0x3040 && cp <= 0x30FF)       // Hiragana & Katakana
-            || (cp >= 0x0E00 && cp <= 0x0E7F)       // Thai
-            || (cp >= 0x0E80 && cp <= 0x0EFF)       // Lao
+            || (cp >= 0x3400 && cp <= 0x4DBF);      // CJK Extension A
+    }
+
+    private static boolean isKanaOrHangulCodePoint(int cp) {
+        return (cp >= 0x3040 && cp <= 0x30FF)       // Hiragana & Katakana
+            || (cp >= 0xAC00 && cp <= 0xD7AF)       // Hangul Syllables
+            || (cp >= 0x1100 && cp <= 0x11FF)       // Hangul Jamo
+            || (cp >= 0x3130 && cp <= 0x318F);      // Hangul Compatibility Jamo
+    }
+
+    private static boolean isSeaScriptCodePoint(int cp) {
+        return (cp >= 0x0E00 && cp <= 0x0EFF)       // Thai & Lao
             || (cp >= 0x1780 && cp <= 0x17FF)       // Khmer
             || (cp >= 0x1000 && cp <= 0x109F);      // Myanmar
     }
