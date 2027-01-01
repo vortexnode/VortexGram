@@ -2393,12 +2393,6 @@ public final class VortexGramHooks {
             }
             c.drawCircle(sz * 0.5f, sz * 0.5f, sz * 0.5f, p);
             this.softMoteBitmap = bmp;
-        },
-                new float[] { 0f, 0.48f, 1f },
-                Shader.TileMode.CLAMP
-            ));
-            c.drawCircle(sz * 0.5f, sz * 0.5f, sz * 0.5f, p);
-            this.softMoteBitmap = bmp;
         }
 
         private void initPaints(int accentColor, boolean dark) {
