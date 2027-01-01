@@ -74,6 +74,7 @@ public final class VortexGramChatList {
     public static final int TAB_BIT_CONTACTS = 1 << 2;
     public static final int TAB_BIT_SETTINGS = 1 << 3;
     public static final int TAB_BIT_PROFILE = 1 << 4;
+    public static final int[] DEFAULT_BOTTOM_BAR_TAB_ORDER = new int[] { 0, 1, 2, 3, 5 };
 
     // Stage 5.2a: Folder tab styles & unread counter modes
     public static final int FOLDER_STYLE_ICONS_TEXT = 0;
@@ -99,6 +100,9 @@ public final class VortexGramChatList {
     private static final AtomicInteger overflowInjectCount = new AtomicInteger(0);
     private static final AtomicInteger fabHideCount = new AtomicInteger(0);
     private static final AtomicInteger unreadFirstSortCount = new AtomicInteger(0);
+    private static final AtomicInteger bottomBarEqualizeCount = new AtomicInteger(0);
+    private static volatile boolean bottomBarEqualizeLogged = false;
+    private static volatile Method cachedIsViewVisibleMethod = null;
     private static volatile int cachedUnreadFirstMode = -1;
     private static volatile Field cachedDlgPinnedField = null;
 
@@ -114,6 +118,7 @@ public final class VortexGramChatList {
     private static String mtSettingsFragClass = "";
     private static String mtAccountSwitcherMethod = "";
     private static String mtFadeViewField = "";
+    private static String mtIsVisibleMethod = "";
 
     private static String dlgDownloadsItemField = "";
     private static String dlgOverflowItemField = "";
@@ -251,6 +256,7 @@ public final class VortexGramChatList {
                 mtSettingsFragClass = mt[7];
                 mtAccountSwitcherMethod = mt[8];
                 if (mt.length >= 10) mtFadeViewField = mt[9];
+                if (mt.length >= 11) mtIsVisibleMethod = mt[10];
             }
             String[] dlg = getDialogsMeta().split("\\|", -1);
             if (dlg.length >= 9) {
@@ -324,6 +330,7 @@ public final class VortexGramChatList {
             + ",ovf=" + overflowInjectCount.get()
             + ",fab=" + fabHideCount.get()
             + ",uf=" + unreadFirstSortCount.get()
+            + ",eq=" + bottomBarEqualizeCount.get()
             + "," + VortexGramRecentChats.getBridgeStatus();
     }
 
@@ -345,6 +352,7 @@ public final class VortexGramChatList {
             VortexGramLogManager.d(ctx, TAG + "onMainTabsCreated mode="
                 + VortexGramPrefs.getBottomBarMode(ctx)
                 + " mask=" + VortexGramPrefs.getBottomBarTabsMask(ctx)
+                + " order=" + (VortexGramPrefs.getBottomBarTabsOrder(ctx).isEmpty() ? "stock" : VortexGramPrefs.getBottomBarTabsOrder(ctx))
                 + " longTap=" + VortexGramPrefs.isBottomBarLongTapEnabled(ctx));
         } catch (Throwable t) {
             VortexGramLogManager.e(null, TAG + "onMainTabsCreated err", t);
@@ -584,28 +592,212 @@ public final class VortexGramChatList {
         }
     }
 
-    private static void applyBottomBarTabsMask(Context ctx, Object mainTabsActivity, boolean animated) {
-        int mask = VortexGramPrefs.getBottomBarTabsMask(ctx);
-        if (mask == TAB_MASK_STOCK) return;
+    public static int[] parseBottomBarTabOrder(String raw) {
+        int[] result = new int[DEFAULT_BOTTOM_BAR_TAB_ORDER.length];
+        boolean[] seen = new boolean[6];
+        int pos = 0;
+        if (raw != null && !raw.isEmpty()) {
+            String[] parts = raw.split(",");
+            for (String p : parts) {
+                try {
+                    int id = Integer.parseInt(p.trim());
+                    if ((id == 0 || id == 1 || id == 2 || id == 3 || id == 5) && !seen[id]) {
+                        seen[id] = true;
+                        result[pos++] = id;
+                    }
+                } catch (Throwable ignored) {}
+            }
+        }
+        for (int defId : DEFAULT_BOTTOM_BAR_TAB_ORDER) {
+            if (!seen[defId] && pos < result.length) {
+                seen[defId] = true;
+                result[pos++] = defId;
+            }
+        }
+        return result;
+    }
 
-        Object tabsLayout = getFieldRaw(mainTabsActivity, mtLayoutField);
+    public static String formatBottomBarTabOrder(int[] order) {
+        if (order == null || order.length == 0) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < order.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append(order[i]);
+        }
+        return sb.toString();
+    }
+
+    private static boolean isTabVisibleInAnimatedLayout(ViewGroup tabsLayout, View child) {
+        if (tabsLayout == null || child == null) return false;
+        if (!mtIsVisibleMethod.isEmpty()) {
+            try {
+                Method m = cachedIsViewVisibleMethod;
+                if (m == null) {
+                    m = findMethodInHierarchy(tabsLayout.getClass(), mtIsVisibleMethod, View.class);
+                    if (m != null) cachedIsViewVisibleMethod = m;
+                }
+                if (m != null) {
+                    Object res = m.invoke(tabsLayout, child);
+                    if (res instanceof Boolean) return (Boolean) res;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return child.getVisibility() == View.VISIBLE;
+    }
+
+    /**
+     * Hooked at the end of MainTabsLayout.onMeasure(II)V right before AnimatedLinearLayout.a()V.
+     * Equalizes widths of all visible bottom bar tabs so icon-to-icon spacing and active capsule
+     * margins are strictly uniform in both Standard and Compact modes.
+     */
+    public static void equalizeBottomBarTabWidths(ViewGroup tabsLayout) {
+        if (tabsLayout == null) return;
+        try {
+            int count = tabsLayout.getChildCount();
+            if (count <= 1) return;
+            int padL = tabsLayout.getPaddingLeft();
+            int padR = tabsLayout.getPaddingRight();
+            int padT = tabsLayout.getPaddingTop();
+            int padB = tabsLayout.getPaddingBottom();
+            int contentW = tabsLayout.getMeasuredWidth() - padL - padR;
+            int childH = tabsLayout.getMeasuredHeight() - padT - padB;
+            if (contentW <= 0 || childH <= 0) return;
+
+            boolean[] vis = new boolean[count];
+            int visibleCount = 0;
+            for (int i = 0; i < count; i++) {
+                View c = tabsLayout.getChildAt(i);
+                boolean v = isTabVisibleInAnimatedLayout(tabsLayout, c);
+                vis[i] = v;
+                if (v) visibleCount++;
+            }
+            if (visibleCount <= 1) return;
+
+            int baseW = contentW / visibleCount;
+            int rem = contentW % visibleCount;
+            int hSpec = View.MeasureSpec.makeMeasureSpec(childH, View.MeasureSpec.EXACTLY);
+            int zeroWSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.EXACTLY);
+            int visIdx = 0;
+            for (int i = 0; i < count; i++) {
+                View c = tabsLayout.getChildAt(i);
+                if (c == null) continue;
+                if (vis[i]) {
+                    int w = baseW + (visIdx < rem ? 1 : 0);
+                    c.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), hSpec);
+                    visIdx++;
+                } else {
+                    c.measure(zeroWSpec, hSpec);
+                }
+            }
+            bottomBarEqualizeCount.incrementAndGet();
+            if (!bottomBarEqualizeLogged) {
+                bottomBarEqualizeLogged = true;
+                Context ctx = tabsLayout.getContext();
+                if (ctx != null) {
+                    VortexGramLogManager.i(ctx, TAG + "bottom_bar_equalized visible=" + visibleCount
+                        + " contentW=" + contentW + "px tabW=" + baseW + "px");
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void applyBottomBarTabsMask(Context ctx, Object mainTabsActivity, boolean animated) {
+        Object tabsLayoutObj = getFieldRaw(mainTabsActivity, mtLayoutField);
         Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
-        if (tabsLayout == null || !(tabsObj instanceof View[])) return;
+        if (!(tabsLayoutObj instanceof ViewGroup) || !(tabsObj instanceof View[])) return;
+        ViewGroup tabsLayout = (ViewGroup) tabsLayoutObj;
         View[] tabs = (View[]) tabsObj;
         if (tabs.length < 6) return;
 
-        boolean showNews = (mask & TAB_BIT_NEWS) != 0;
-        boolean showContacts = (mask & TAB_BIT_CONTACTS) != 0;
-        boolean showSettings = (mask & TAB_BIT_SETTINGS) != 0;
-        boolean showProfile = (mask & TAB_BIT_PROFILE) != 0;
+        int mask = VortexGramPrefs.getBottomBarTabsMask(ctx);
         boolean hasNews = getBooleanField(mainTabsActivity, mtHasNewsField, false);
         boolean hasCalls = getBooleanField(mainTabsActivity, mtHasCallsField, false);
 
-        invokeSetViewVisible(tabsLayout, tabs[1], showNews, animated);
-        invokeSetViewVisible(tabsLayout, tabs[2], showContacts, animated);
-        invokeSetViewVisible(tabsLayout, tabs[3], showSettings && !hasCalls, animated);
-        invokeSetViewVisible(tabsLayout, tabs[4], showSettings && hasCalls, animated);
-        tabs[5].setVisibility(showProfile ? View.VISIBLE : View.GONE);
+        boolean showNews;
+        boolean showContacts;
+        boolean showSettings;
+        boolean showProfile;
+        if (mask == TAB_MASK_STOCK) {
+            showNews = hasNews;
+            showContacts = !hasNews;
+            showSettings = true;
+            showProfile = true;
+        } else {
+            showNews = (mask & TAB_BIT_NEWS) != 0;
+            showContacts = (mask & TAB_BIT_CONTACTS) != 0;
+            showSettings = (mask & TAB_BIT_SETTINGS) != 0;
+            showProfile = (mask & TAB_BIT_PROFILE) != 0;
+        }
+
+        // Apply custom tab order (or restore stock order when cleared via Reset)
+        String rawOrder = VortexGramPrefs.getBottomBarTabsOrder(ctx);
+        View[] desiredOrder = new View[6];
+        if (rawOrder.isEmpty()) {
+            // Stock MainTabsActivity.f0 order: [News(1), Chats(0), Contacts(2), SettingsNoCalls(3), SettingsCalls(4), Profile(5)]
+            desiredOrder[0] = tabs[1];
+            desiredOrder[1] = tabs[0];
+            desiredOrder[2] = tabs[2];
+            desiredOrder[3] = tabs[3];
+            desiredOrder[4] = tabs[4];
+            desiredOrder[5] = tabs[5];
+        } else {
+            int[] logicalOrder = parseBottomBarTabOrder(rawOrder);
+            int idx = 0;
+            for (int tabId : logicalOrder) {
+                if (tabId == 3) {
+                    if (idx < 6) desiredOrder[idx++] = tabs[3];
+                    if (idx < 6) desiredOrder[idx++] = tabs[4];
+                } else if (tabId >= 0 && tabId < tabs.length) {
+                    if (idx < 6) desiredOrder[idx++] = tabs[tabId];
+                }
+            }
+        }
+
+        boolean orderMatches = (tabsLayout.getChildCount() == 6);
+        if (orderMatches) {
+            for (int i = 0; i < 6; i++) {
+                if (desiredOrder[i] == null || tabsLayout.getChildAt(i) != desiredOrder[i]) {
+                    orderMatches = false;
+                    break;
+                }
+            }
+        }
+
+        boolean reordered = false;
+        if (!orderMatches) {
+            boolean allNonNull = true;
+            for (int i = 0; i < 6; i++) {
+                if (desiredOrder[i] == null) {
+                    allNonNull = false;
+                    break;
+                }
+            }
+            if (allNonNull) {
+                for (View v : desiredOrder) {
+                    if (v.getParent() == tabsLayout) {
+                        tabsLayout.removeView(v);
+                    }
+                }
+                for (View v : desiredOrder) {
+                    tabsLayout.addView(v);
+                }
+                reordered = true;
+                VortexGramLogManager.i(ctx, TAG + "bottom_bar_order applied=" + (rawOrder.isEmpty() ? "stock" : rawOrder));
+            }
+        }
+
+        boolean anim = animated && !reordered;
+        invokeSetViewVisible(tabsLayout, tabs[0], true, anim);
+        invokeSetViewVisible(tabsLayout, tabs[1], showNews, anim);
+        invokeSetViewVisible(tabsLayout, tabs[2], showContacts, anim);
+        invokeSetViewVisible(tabsLayout, tabs[3], showSettings && !hasCalls, anim);
+        invokeSetViewVisible(tabsLayout, tabs[4], showSettings && hasCalls, anim);
+        invokeSetViewVisible(tabsLayout, tabs[5], showProfile, anim);
+
+        if (reordered) {
+            tabsLayout.requestLayout();
+            tabsLayout.invalidate();
+        }
 
         // Simultaneous News + Contacts: when Telegram's ViewPager slot 1 is News (hasNews == true),
         // tapping Contacts (tabs[2]) opens native ContactsActivity directly so there is no index collision.

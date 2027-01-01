@@ -993,7 +993,14 @@ public final class VortexGramMediaTools {
             if (s.chunks == 0 && s.retries == 0 && "done".equals(status)) return;
 
             long durMs = Math.max(1L, SystemClock.elapsedRealtime() - s.startMs);
-            long avgKbs = (s.totalBytes > 0) ? ((s.totalBytes * 1000L) / (durMs * 1024L)) : 0L;
+            long downloadedBytes;
+            if ("done".equals(status)) {
+                downloadedBytes = s.totalBytes;
+            } else {
+                long est = (s.chunks > 0 && s.chunkSize > 0) ? ((long) s.chunks * (long) s.chunkSize) : 0L;
+                downloadedBytes = (s.totalBytes > 0L && est > s.totalBytes) ? s.totalBytes : est;
+            }
+            long avgKbs = (downloadedBytes > 0L) ? ((downloadedBytes * 1000L) / (durMs * 1024L)) : 0L;
             int chunkKb = s.chunkSize > 0 ? (s.chunkSize / 1024) : 0;
 
             StringBuilder sb = new StringBuilder();

@@ -610,11 +610,12 @@ public final class VortexGramLogManager {
             + " | chatlist_patch=" + VortexGramChatList.isChatListPatched()
             + " | chatlist_bridge=" + VortexGramChatList.getBridgeStatus()
             + " | search_filter=" + VortexGramSearchFilter.getBridgeStatus()
-            + " | chatlist_51(dl/px/bar/mask/lt/fab)="
+            + " | chatlist_51(dl/px/bar/mask/order/lt/fab)="
             + VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx) + "/"
             + VortexGramPrefs.isHeaderProxyButtonEnabled(ctx) + "/"
             + VortexGramPrefs.getBottomBarMode(ctx) + "/"
             + VortexGramPrefs.getBottomBarTabsMask(ctx) + "/"
+            + (VortexGramPrefs.getBottomBarTabsOrder(ctx).isEmpty() ? "stock" : VortexGramPrefs.getBottomBarTabsOrder(ctx)) + "/"
             + VortexGramPrefs.isBottomBarLongTapEnabled(ctx) + "/"
             + VortexGramPrefs.isHideChatFabEnabled(ctx)
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()

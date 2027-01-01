@@ -20,6 +20,8 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
@@ -653,7 +655,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
-                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129))),
+                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -1354,7 +1356,7 @@ public class VortexGramSettingsActivity extends Activity {
                 this,
                 VortexGramLocales.t(this, "cl_bottom_bar"),
                 getBottomBarSummaryText(),
-                isNew51,
+                isNew51 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134),
                 v -> showPage(PAGE_BOTTOM_BAR, true, false)
             ));
             hbCard.addView(VortexGramOneUi.createDivider(this));
@@ -1552,7 +1554,8 @@ public class VortexGramSettingsActivity extends Activity {
                 break;
         }
         int mask = VortexGramPrefs.getBottomBarTabsMask(this);
-        if (mask == VortexGramChatList.TAB_MASK_STOCK) {
+        String order = VortexGramPrefs.getBottomBarTabsOrder(this);
+        if (mask == VortexGramChatList.TAB_MASK_STOCK && order.isEmpty()) {
             return modeLabel;
         }
         return modeLabel + " (" + VortexGramLocales.t(this, "cl_bar_tabs_custom") + ")";
@@ -1637,48 +1640,98 @@ public class VortexGramSettingsActivity extends Activity {
         }
         body.addView(modeCard);
 
-        // Card 2: Visible tabs (One UI 8 switches)
-        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "cl_bar_tabs_title")));
-        LinearLayout tabsCard = VortexGramOneUi.createCard(this);
+        // Card 2: Visible tabs & drag-and-drop reorder (One UI 8 switches + drag handle)
+        TextView tabsHeader = VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "cl_bar_tabs_title"));
+        if (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134)) {
+            tabsHeader.setText(VortexGramOneUi.titleWithOptionalDot(VortexGramLocales.t(this, "cl_bar_tabs_title"), true));
+        }
+        body.addView(tabsHeader);
+
+        TextView dragHint = new TextView(this);
+        dragHint.setText(VortexGramLocales.t(this, "cl_bar_tabs_drag_hint"));
+        dragHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        dragHint.setTextColor(secondary);
+        dragHint.setPadding(VortexGramOneUi.dp(this, 24), 0, VortexGramOneUi.dp(this, 24), VortexGramOneUi.dp(this, 8));
+        body.addView(dragHint);
+
+        final LinearLayout tabsCard = VortexGramOneUi.createCard(this);
+        tabsCard.setClipChildren(false);
+        tabsCard.setClipToPadding(false);
         int curMask = VortexGramPrefs.getBottomBarTabsMask(this);
         boolean isStock = (curMask == VortexGramChatList.TAB_MASK_STOCK);
         final int effectiveMask = isStock
             ? (VortexGramChatList.TAB_BIT_CHATS | VortexGramChatList.TAB_BIT_NEWS | VortexGramChatList.TAB_BIT_CONTACTS | VortexGramChatList.TAB_BIT_SETTINGS | VortexGramChatList.TAB_BIT_PROFILE)
             : curMask;
 
-        // Chats (always ON)
-        LinearLayout chatsRow = VortexGramOneUi.createSwitchRow(
-            this,
-            VortexGramLocales.t(this, "cl_tab_chats"),
-            null,
-            true,
-            false,
-            checked -> {}
-        );
-        chatsRow.setEnabled(false);
-        chatsRow.setAlpha(0.55f);
-        tabsCard.addView(chatsRow);
+        final int[] curOrder = VortexGramChatList.parseBottomBarTabOrder(VortexGramPrefs.getBottomBarTabsOrder(this));
+        final int dragHighlightColor = VortexGramOneUi.isDark(this) ? 0xFF28282E : 0xFFEBF2FC;
+        final int divColor = VortexGramOneUi.dividerColor(this);
 
-        int[] tabBits = new int[] {
-            VortexGramChatList.TAB_BIT_NEWS,
-            VortexGramChatList.TAB_BIT_CONTACTS,
-            VortexGramChatList.TAB_BIT_SETTINGS,
-            VortexGramChatList.TAB_BIT_PROFILE
-        };
-        String[] tabKeys = new String[] {
-            "cl_tab_news", "cl_tab_contacts", "cl_tab_settings", "cl_tab_profile"
-        };
-        for (int i = 0; i < tabBits.length; i++) {
-            tabsCard.addView(VortexGramOneUi.createDivider(this));
-            final int bit = tabBits[i];
-            boolean on = (effectiveMask & bit) != 0;
-            tabsCard.addView(VortexGramOneUi.createSwitchRow(
-                this,
-                VortexGramLocales.t(this, tabKeys[i]),
-                null,
-                on,
-                false,
-                checked -> {
+        for (int i = 0; i < curOrder.length; i++) {
+            final int tabId = curOrder[i];
+            final boolean isChats = (tabId == 0);
+            final int bit;
+            final String labelKey;
+            switch (tabId) {
+                case 1:
+                    bit = VortexGramChatList.TAB_BIT_NEWS;
+                    labelKey = "cl_tab_news";
+                    break;
+                case 2:
+                    bit = VortexGramChatList.TAB_BIT_CONTACTS;
+                    labelKey = "cl_tab_contacts";
+                    break;
+                case 3:
+                    bit = VortexGramChatList.TAB_BIT_SETTINGS;
+                    labelKey = "cl_tab_settings";
+                    break;
+                case 5:
+                    bit = VortexGramChatList.TAB_BIT_PROFILE;
+                    labelKey = "cl_tab_profile";
+                    break;
+                default:
+                    bit = VortexGramChatList.TAB_BIT_CHATS;
+                    labelKey = "cl_tab_chats";
+                    break;
+            }
+            boolean on = isChats || ((effectiveMask & bit) != 0);
+
+            final LinearLayout rowWrap = new LinearLayout(this);
+            rowWrap.setOrientation(LinearLayout.VERTICAL);
+            rowWrap.setTag(Integer.valueOf(tabId));
+            rowWrap.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+
+            LinearLayout rowContent = new LinearLayout(this);
+            rowContent.setOrientation(LinearLayout.HORIZONTAL);
+            rowContent.setGravity(Gravity.CENTER_VERTICAL);
+            rowContent.setPadding(
+                VortexGramOneUi.dp(this, 20),
+                VortexGramOneUi.dp(this, 13),
+                VortexGramOneUi.dp(this, 10),
+                VortexGramOneUi.dp(this, 13)
+            );
+            rowContent.setBackground(VortexGramOneUi.createRoundedRipple(this, Color.TRANSPARENT, 18f));
+
+            final TextView tvTitle = new TextView(this);
+            tvTitle.setText(VortexGramLocales.t(this, labelKey));
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+            tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tvTitle.setTextColor(primary);
+            tvTitle.setAlpha(on ? 1f : 0.45f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tlp.setMarginEnd(VortexGramOneUi.dp(this, 10));
+            tvTitle.setLayoutParams(tlp);
+            rowContent.addView(tvTitle);
+
+            final VortexGramOneUi.OneUiSwitch sw = new VortexGramOneUi.OneUiSwitch(this, on);
+            if (isChats) {
+                sw.setEnabled(false);
+                sw.setAlpha(0.45f);
+            } else {
+                sw.setOnCheckedChangeListener(checked -> {
+                    tvTitle.setAlpha(checked ? 1f : 0.45f);
                     int m = VortexGramPrefs.getBottomBarTabsMask(this);
                     if (m == VortexGramChatList.TAB_MASK_STOCK) m = effectiveMask;
                     m = checked ? (m | bit) : (m & ~bit);
@@ -1686,8 +1739,140 @@ public class VortexGramSettingsActivity extends Activity {
                     VortexGramPrefs.setBottomBarTabsMask(this, m);
                     VortexGramLogManager.i(this, "bottom_bar_tabs_mask=" + m);
                     VortexGramChatList.refreshActiveBottomBar(this);
+                });
+                rowContent.setClickable(true);
+                rowContent.setFocusable(true);
+                rowContent.setOnClickListener(v -> sw.setChecked(!sw.isChecked(), true));
+            }
+            rowContent.addView(sw);
+
+            TextView handleView = new TextView(this);
+            handleView.setText("\u2630");
+            handleView.setGravity(Gravity.CENTER);
+            handleView.setTextColor(secondary);
+            handleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+            handleView.setTypeface(Typeface.DEFAULT_BOLD);
+            handleView.setMinWidth(VortexGramOneUi.dp(this, 42));
+            handleView.setMinHeight(VortexGramOneUi.dp(this, 42));
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                VortexGramOneUi.dp(this, 42), VortexGramOneUi.dp(this, 42)
+            );
+            hlp.setMarginStart(VortexGramOneUi.dp(this, 6));
+            handleView.setLayoutParams(hlp);
+            rowContent.addView(handleView);
+
+            rowWrap.addView(rowContent);
+
+            View div = new View(this);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            dlp.setMarginStart(VortexGramOneUi.dp(this, 20));
+            dlp.setMarginEnd(VortexGramOneUi.dp(this, 20));
+            div.setLayoutParams(dlp);
+            div.setBackgroundColor(divColor);
+            div.setVisibility(i < curOrder.length - 1 ? View.VISIBLE : View.GONE);
+            rowWrap.addView(div);
+
+            final float[] dragState = new float[2]; // [0]=lastRawY, [1]=translationY
+            final boolean[] dragging = new boolean[] { false };
+            handleView.setOnTouchListener((v, event) -> {
+                if (event == null) return false;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        dragging[0] = true;
+                        dragState[0] = event.getRawY();
+                        dragState[1] = 0f;
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        tabsCard.requestDisallowInterceptTouchEvent(true);
+                        rowWrap.animate().cancel();
+                        rowWrap.setTranslationZ(VortexGramOneUi.dp(this, 8));
+                        rowWrap.setScaleX(1.02f);
+                        rowWrap.setScaleY(1.02f);
+                        GradientDrawable liftBg = new GradientDrawable();
+                        liftBg.setColor(dragHighlightColor);
+                        liftBg.setCornerRadius(VortexGramOneUi.dp(this, 16));
+                        rowWrap.setBackground(liftBg);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!dragging[0]) return false;
+                        float dy = event.getRawY() - dragState[0];
+                        dragState[0] = event.getRawY();
+                        dragState[1] += dy;
+                        int idx = tabsCard.indexOfChild(rowWrap);
+                        if (idx < 0) return true;
+                        int count = tabsCard.getChildCount();
+                        // Soft clamp within card bounds
+                        float minTy = -rowWrap.getTop() - VortexGramOneUi.dp(this, 8);
+                        float maxTy = (tabsCard.getHeight() - rowWrap.getBottom()) + VortexGramOneUi.dp(this, 8);
+                        if (dragState[1] < minTy) dragState[1] = minTy;
+                        if (dragState[1] > maxTy) dragState[1] = maxTy;
+                        rowWrap.setTranslationY(dragState[1]);
+
+                        float centerY = rowWrap.getTop() + rowWrap.getHeight() * 0.5f + dragState[1];
+                        if (idx < count - 1) {
+                            View next = tabsCard.getChildAt(idx + 1);
+                            if (next != null && centerY > next.getTop() + next.getHeight() * 0.5f) {
+                                int h = next.getHeight();
+                                tabsCard.removeViewAt(idx + 1);
+                                tabsCard.addView(next, idx);
+                                dragState[1] -= h;
+                                rowWrap.setTranslationY(dragState[1]);
+                                next.setTranslationY(h);
+                                next.animate().translationY(0f).setDuration(140)
+                                    .setInterpolator(new DecelerateInterpolator()).start();
+                                updateBottomBarCardDividers(tabsCard);
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                                return true;
+                            }
+                        }
+                        if (idx > 0) {
+                            View prev = tabsCard.getChildAt(idx - 1);
+                            if (prev != null && centerY < prev.getTop() + prev.getHeight() * 0.5f) {
+                                int h = prev.getHeight();
+                                tabsCard.removeViewAt(idx - 1);
+                                tabsCard.addView(prev, idx);
+                                dragState[1] += h;
+                                rowWrap.setTranslationY(dragState[1]);
+                                prev.setTranslationY(-h);
+                                prev.animate().translationY(0f).setDuration(140)
+                                    .setInterpolator(new DecelerateInterpolator()).start();
+                                updateBottomBarCardDividers(tabsCard);
+                                v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                            }
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (!dragging[0]) return false;
+                        dragging[0] = false;
+                        tabsCard.requestDisallowInterceptTouchEvent(false);
+                        rowWrap.animate()
+                            .translationY(0f)
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(150)
+                            .setInterpolator(new DecelerateInterpolator())
+                            .withEndAction(() -> {
+                                rowWrap.setTranslationZ(0f);
+                                rowWrap.setBackground(null);
+                            })
+                            .start();
+                        int n = tabsCard.getChildCount();
+                        int[] newOrder = new int[n];
+                        for (int k = 0; k < n; k++) {
+                            Object tag = tabsCard.getChildAt(k).getTag();
+                            newOrder[k] = (tag instanceof Integer) ? (Integer) tag : 0;
+                        }
+                        String formatted = VortexGramChatList.formatBottomBarTabOrder(newOrder);
+                        VortexGramPrefs.setBottomBarTabsOrder(this, formatted);
+                        VortexGramLogManager.i(this, "bottom_bar_tabs_order=" + formatted);
+                        VortexGramChatList.refreshActiveBottomBar(this);
+                        return true;
+                    default:
+                        return false;
                 }
-            ));
+            });
+
+            tabsCard.addView(rowWrap);
         }
         body.addView(tabsCard);
 
@@ -1703,6 +1888,7 @@ public class VortexGramSettingsActivity extends Activity {
             v -> {
                 VortexGramPrefs.setBottomBarMode(this, VortexGramChatList.BOTTOM_BAR_STANDARD);
                 VortexGramPrefs.setBottomBarTabsMask(this, VortexGramChatList.TAB_MASK_STOCK);
+                VortexGramPrefs.setBottomBarTabsOrder(this, "");
                 VortexGramLogManager.i(this, "bottom_bar reset to stock");
                 VortexGramChatList.refreshActiveBottomBar(this);
                 showPage(PAGE_BOTTOM_BAR, false, false);
@@ -1711,6 +1897,17 @@ public class VortexGramSettingsActivity extends Activity {
         body.addView(resetCard);
 
         return wrapScroll(body);
+    }
+
+    private void updateBottomBarCardDividers(LinearLayout tabsCard) {
+        if (tabsCard == null) return;
+        int n = tabsCard.getChildCount();
+        for (int i = 0; i < n; i++) {
+            View child = tabsCard.getChildAt(i);
+            if (child instanceof ViewGroup && ((ViewGroup) child).getChildCount() >= 2) {
+                ((ViewGroup) child).getChildAt(1).setVisibility(i < n - 1 ? View.VISIBLE : View.GONE);
+            }
+        }
     }
 
     private View buildChatsPage() {
@@ -3404,7 +3601,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "oneui_folder_chip"), "one ui folder tab chip border glass active highlight стиль папок обводка чип активная вкладка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_header_downloads"), "downloads header button ring counter загрузки кнопка шапка" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_header_proxy"), "proxy ping header button speed прокси пинг кнопка шапка" },
-            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_bottom_bar"), "bottom bar navigation tabs compact scroll hide contacts news нижняя панель вкладки контакты новости скрыть компактная" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_bottom_bar"), "bottom bar navigation tabs compact scroll hide contacts news reorder order drag spacing нижняя панель вкладки контакты новости скрыть компактная порядок перетаскивание расстояния" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_bottom_bar_long_tap"), "bottom bar long tap quick menu archive folders accounts долгий тап быстрые действия" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_chat_fab"), "hide fab floating button new chat pencil скрыть кнопку нового чата карандаш" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_tab_style"), "folder tab style icons text emoji папки вкладки стиль иконки текст" },

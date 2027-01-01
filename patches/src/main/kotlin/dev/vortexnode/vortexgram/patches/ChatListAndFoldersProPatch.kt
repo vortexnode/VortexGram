@@ -39,7 +39,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         "• Live Downloads header button with circular progress ring & active counter\n" +
         "• Live Proxy header button with event-only ping (tap to re-check, long-tap for Proxy settings)\n" +
         "• Bottom bar modes: Standard, Compact, Hide on scroll, Hidden completely (with automatic overflow menu fallback)\n" +
-        "• Customizable bottom bar tabs (keep both News and Contacts visible together)\n" +
+        "• Customizable bottom bar tabs with drag-and-drop reordering and evenly spaced icons (keep both News and Contacts visible together)\n" +
         "• Quick long-tap menus on Chats & Settings bottom bar tabs\n" +
         "• Option to hide the floating New Chat button (FAB)" +
         "\n• Move All Chats & reorder folders freely without Premium (persisted locally)\n" +
@@ -132,6 +132,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var mtSettingsFragClass = ""
         var mtAccountSwitcherMethod = ""
         var mtFadeViewField = ""
+        var mtIsVisibleMethod = ""
 
         val mtCls = mainTabsDef
         if (mtCls != null) {
@@ -321,6 +322,53 @@ val chatListAndFoldersProPatch = bytecodePatch(
                         :vg_keep_fade
                         """.trimIndent(),
                     )
+                }
+            }
+
+            // 4b. Hook MainTabsLayout.onMeasure(II)V (Lth6;) to equalize visible tab widths & spacing,
+            // and resolve AnimatedLinearLayout.isViewVisible(View)Z (Lon;->d) structurally.
+            if (mtLayoutField.isNotEmpty()) {
+                val mtLayoutType = mtCls.instanceFields.firstOrNull { it.name == mtLayoutField }?.type.orEmpty()
+                val mtLayoutCls = if (mtLayoutType.isNotEmpty()) classDefByOrNull(mtLayoutType) else null
+                if (mtLayoutCls != null) {
+                    val mtSuperType = mtLayoutCls.superclass.orEmpty()
+                    val mtSuperCls = if (mtSuperType.isNotEmpty()) classDefByOrNull(mtSuperType) else null
+                    if (mtSuperCls != null) {
+                        mtIsVisibleMethod = mtSuperCls.methods.firstOrNull { m ->
+                            m.parameters.size == 1 &&
+                                m.parameters[0].type == "Landroid/view/View;" &&
+                                m.returnType == "Z"
+                        }?.name.orEmpty()
+                    }
+                    val mutTabsLayout = mutableClassDefBy(mtLayoutCls)
+                    mutTabsLayout.methods.firstOrNull {
+                        it.name == "onMeasure" && it.parameters.size == 2 &&
+                            it.parameters[0].type == "I" && it.parameters[1].type == "I" &&
+                            it.returnType == "V"
+                    }?.let { m ->
+                        val insns = m.implementation?.instructions?.toList().orEmpty()
+                        var hookIdx = -1
+                        var thisReg = -1
+                        for (idx in insns.indices.reversed()) {
+                            val insn = insns[idx]
+                            val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (mRef.definingClass == mtSuperType &&
+                                mRef.parameterTypes.isEmpty() &&
+                                mRef.returnType == "V" &&
+                                insn is FiveRegisterInstruction
+                            ) {
+                                hookIdx = idx
+                                thisReg = insn.registerC
+                                break
+                            }
+                        }
+                        if (hookIdx >= 0 && thisReg >= 0) {
+                            m.addInstructions(
+                                hookIdx,
+                                "invoke-static/range {v$thisReg .. v$thisReg}, $CHAT_LIST_HELPER_CLASS->equalizeBottomBarTabWidths(Landroid/view/ViewGroup;)V",
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1826,7 +1874,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
             "invoke-static {}, $CHAT_LIST_HELPER_CLASS->markChatListPatched()V",
         )
 
-        val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod|$mtFadeViewField"
+        val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod|$mtFadeViewField|$mtIsVisibleMethod"
         val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod|$itemOptClass|$itemOptFactoryMethod|$dlMsgFileNameMethod|$dlFileLoaderIsLoadingMethod"
         classDefByOrNull(CHAT_LIST_HELPER_CLASS)?.let { helperDef ->
             val mutHelper = mutableClassDefBy(helperDef)

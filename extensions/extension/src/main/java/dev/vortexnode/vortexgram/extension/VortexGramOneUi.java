@@ -901,7 +901,7 @@ public final class VortexGramOneUi {
         return badge;
     }
 
-    private static CharSequence titleWithOptionalDot(String title, boolean isNew) {
+    public static CharSequence titleWithOptionalDot(String title, boolean isNew) {
         if (!isNew) return title;
         String full = title + "  \u2022";
         SpannableString ss = new SpannableString(full);

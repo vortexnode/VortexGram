@@ -142,6 +142,7 @@ public final class VortexGramPrefs {
     private static final String KEY_HEADER_PROXY_BTN = "vg_header_proxy_btn";
     private static final String KEY_BOTTOM_BAR_MODE = "vg_bottom_bar_mode";
     private static final String KEY_BOTTOM_BAR_TABS_MASK = "vg_bottom_bar_tabs_mask";
+    private static final String KEY_BOTTOM_BAR_TABS_ORDER = "vg_bottom_bar_tabs_order";
     private static final String KEY_BOTTOM_BAR_LONG_TAP = "vg_bottom_bar_long_tap";
     private static final String KEY_HIDE_CHAT_FAB = "vg_hide_chat_fab";
     private static final String KEY_FOLDER_TAB_STYLE = "vg_folder_tab_style";
@@ -214,6 +215,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_CHAT_LIST_PRO_090 = "feat_chat_list_pro_090";
     public static final String FEATURE_CHAT_LIST_FOLDERS_091 = "feat_chat_list_folders_091";
     public static final String FEATURE_CHAT_LIST_STAGE53_129 = "feat_chat_list_stage53_129";
+    public static final String FEATURE_BOTTOM_BAR_REORDER_134 = "feat_bottom_bar_reorder_134";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -267,7 +269,8 @@ public final class VortexGramPrefs {
         FEATURE_ONEUI_FOLDER_CHIP_089,
         FEATURE_CHAT_LIST_PRO_090,
         FEATURE_CHAT_LIST_FOLDERS_091,
-        FEATURE_CHAT_LIST_STAGE53_129
+        FEATURE_CHAT_LIST_STAGE53_129,
+        FEATURE_BOTTOM_BAR_REORDER_134
     };
 
     private static volatile Context appContext;
@@ -1539,6 +1542,17 @@ public final class VortexGramPrefs {
     public static void setBottomBarTabsMask(Context ctx, int mask) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putInt(KEY_BOTTOM_BAR_TABS_MASK, mask).apply();
+    }
+
+    public static String getBottomBarTabsOrder(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        String v = (p != null) ? p.getString(KEY_BOTTOM_BAR_TABS_ORDER, "") : "";
+        return v != null ? v.trim() : "";
+    }
+
+    public static void setBottomBarTabsOrder(Context ctx, String order) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putString(KEY_BOTTOM_BAR_TABS_ORDER, order != null ? order.trim() : "").apply();
     }
 
     public static boolean isBottomBarLongTapEnabled(Context ctx) {
