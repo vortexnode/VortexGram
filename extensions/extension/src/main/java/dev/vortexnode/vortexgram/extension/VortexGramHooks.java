@@ -2362,17 +2362,38 @@ public final class VortexGramHooks {
         }
 
         private void initSoftMoteBitmap(int coreColor, int edgeColor) {
-            int sz = 16;
+            int sz = 32;
             Bitmap bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bmp);
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new android.graphics.RadialGradient(
-                sz * 0.5f, sz * 0.5f, sz * 0.5f,
-                new int[] {
-                    applyAlpha(coreColor, isDark ? 225 : 245),
-                    applyAlpha(edgeColor, isDark ? 130 : 165),
-                    applyAlpha(edgeColor, 0)
-                },
+            if (isDark) {
+                p.setShader(new android.graphics.RadialGradient(
+                    sz * 0.5f, sz * 0.5f, sz * 0.5f,
+                    new int[] {
+                        applyAlpha(coreColor, 235),
+                        applyAlpha(edgeColor, 135),
+                        applyAlpha(edgeColor, 0)
+                    },
+                    new float[] { 0f, 0.46f, 1f },
+                    Shader.TileMode.CLAMP
+                ));
+            } else {
+                // Crisp white pinpoint inside a dense saturated jewel-tone ring so fireflies pop on white
+                p.setShader(new android.graphics.RadialGradient(
+                    sz * 0.5f, sz * 0.5f, sz * 0.5f,
+                    new int[] {
+                        applyAlpha(Color.WHITE, 255),
+                        applyAlpha(coreColor, 245),
+                        applyAlpha(edgeColor, 175),
+                        applyAlpha(edgeColor, 0)
+                    },
+                    new float[] { 0f, 0.24f, 0.56f, 1f },
+                    Shader.TileMode.CLAMP
+                ));
+            }
+            c.drawCircle(sz * 0.5f, sz * 0.5f, sz * 0.5f, p);
+            this.softMoteBitmap = bmp;
+        },
                 new float[] { 0f, 0.48f, 1f },
                 Shader.TileMode.CLAMP
             ));
@@ -2396,7 +2417,8 @@ public final class VortexGramHooks {
             this.headHaloRadiusPx = 44f * density * sizeScale;
             this.headInnerRadiusPx = 18f * density * sizeScale;
 
-            initSoftMoteBitmap(dark ? Color.WHITE : vividAccent, dark ? vividAccent : depthLayer);
+            int lightSparkColor = shiftHueLuminous(accentColor, -22f, 0.92f, 0.46f);
+            initSoftMoteBitmap(dark ? Color.WHITE : lightSparkColor, dark ? vividAccent : vividAccent);
 
             teardropOuterPaint.setStyle(Paint.Style.FILL);
             teardropInnerPaint.setStyle(Paint.Style.FILL);
@@ -2467,7 +2489,7 @@ public final class VortexGramHooks {
                 };
             } else {
                 frontColors = new int[] {
-                    applyAlpha(vividAccent, 242),
+                    applyAlpha(lightSparkColor, 250),
                     applyAlpha(depthLayer, 224),
                     applyAlpha(vividAccent, 195),
                     applyAlpha(depthLayer, 135),
@@ -2485,7 +2507,7 @@ public final class VortexGramHooks {
             float grainMul = 0.85f + 0.15f * sizeScale;
             float[] frontSizesDp = dark
                 ? new float[] { 2.10f, 1.84f, 1.58f, 1.32f, 1.04f }
-                : new float[] { 1.96f, 1.70f, 1.46f, 1.20f, 0.96f };
+                : new float[] { 2.35f, 1.70f, 1.46f, 1.20f, 0.96f };
             float[] backSizesDp  = dark
                 ? new float[] { 1.72f, 1.52f, 1.32f, 1.10f, 0.90f }
                 : new float[] { 1.50f, 1.32f, 1.14f, 0.96f, 0.84f };
@@ -3125,9 +3147,9 @@ public final class VortexGramHooks {
 
                     float alphaCurve = (p < 0.16f) ? (p / 0.16f) : (1f - (p - 0.16f) / 0.84f);
                     float lightCurve = isDark ? (alphaCurve * alphaCurve) : (alphaCurve * (0.45f + 0.55f * alphaCurve));
-                    int mAlpha = Math.round((isDark ? 195f : 215f) * lightCurve);
+                    int mAlpha = Math.round((isDark ? 195f : 240f) * lightCurve);
                     if (mAlpha > 6) {
-                        float r = moteSize[i] * (isDark ? 1.0f : 1.15f) * (0.55f + 0.45f * alphaCurve);
+                        float r = moteSize[i] * (isDark ? 1.0f : 1.28f) * (0.55f + 0.45f * alphaCurve);
                         moteDstRect.set(mx - r, my - r, mx + r, my + r);
                         motePaint.setAlpha(mAlpha);
                         canvas.drawBitmap(softMoteBitmap, null, moteDstRect, motePaint);
