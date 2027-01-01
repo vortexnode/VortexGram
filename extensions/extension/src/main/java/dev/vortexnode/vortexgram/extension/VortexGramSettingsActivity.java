@@ -653,7 +653,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
-                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_131))),
+                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));

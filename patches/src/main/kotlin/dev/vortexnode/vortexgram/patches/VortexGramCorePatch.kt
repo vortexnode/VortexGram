@@ -572,363 +572,6 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
-            // 23. Built-in Core Search Filter ("Only in my chats" inline checkbox under search tabs, all 4 tabs)
-            var searchPagerType: String? = null
-            var searchDispatchMethod = ""
-            var searchChannelsField = ""
-            var searchBotsField = ""
-            var searchPostsField = ""
-            var searchChannelsQueryField = ""
-            var searchBotsQueryField = ""
-            var searchPostsQueryField = ""
-            var dialogsSearchHelperClass = ""
-
-            // 23a. Resolve TL_contacts_found (my_results, results, chats, users) & TL_channels_searchPosts (allow_paid_stars, hashtag, query)
-            var tlContactsFoundType: String? = null
-            var tlContactsSearchType: String? = null
-            var tlSearchPostsType: String? = null
-            classDefForEach { cls ->
-                if (tlContactsFoundType == null) {
-                    val fNames = cls.fields.map { it.name }.toSet()
-                    if ("my_results" in fNames && "results" in fNames && "chats" in fNames && "users" in fNames) {
-                        tlContactsFoundType = cls.type
-                    }
-                }
-                if (tlContactsSearchType == null && cls.superclass == "Lorg/telegram/tgnet/TLMethod;") {
-                    val fNames = cls.fields.map { it.name }.toSet()
-                    if ("broadcasts" in fNames && "bots" in fNames && "q" in fNames && "limit" in fNames) {
-                        tlContactsSearchType = cls.type
-                    }
-                }
-                if (tlSearchPostsType == null && cls.superclass == "Lorg/telegram/tgnet/TLMethod;") {
-                    val fNames = cls.fields.map { it.name }.toSet()
-                    if ("allow_paid_stars" in fNames && "hashtag" in fNames && "query" in fNames) {
-                        tlSearchPostsType = cls.type
-                    }
-                }
-            }
-
-            // 23b. Resolve SearchViewPager structurally (getTabsView + getCurrentSearchFilters + getDownloadsContainer)
-            classDefForEach { cls ->
-                if (searchPagerType != null) return@classDefForEach
-                val mNames = cls.methods.map { it.name }.toSet()
-                if ("getTabsView" in mNames && "getCurrentSearchFilters" in mNames && "getDownloadsContainer" in mNames) {
-                    searchPagerType = cls.type
-                }
-            }
-
-            // 23c. Resolve Channels (Ljh3;), Apps/Bots (Lhh3;), and Posts (Lyi8;) adapters + callback class (Lcc2;)
-            var channelsAdapterType: String? = null
-            var botsAdapterType: String? = null
-            var postsAdapterType: String? = null
-            val peersCallbackTypes = mutableSetOf<String>()
-
-            classDefForEach { cls ->
-                for (m in cls.methods) {
-                    if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") continue
-                    val insns = m.implementation?.instructions?.toList() ?: continue
-                    if (tlContactsSearchType != null) {
-                        var setsBroadcasts = false
-                        var setsBots = false
-                        var hasSendTyped = false
-                        var cbType: String? = null
-                        for (i in insns.indices) {
-                            val insn = insns[i]
-                            if (insn.opcode == Opcode.IPUT_BOOLEAN) {
-                                val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
-                                if (fRef != null && fRef.definingClass == tlContactsSearchType) {
-                                    if (fRef.name == "broadcasts") setsBroadcasts = true
-                                    if (fRef.name == "bots") setsBots = true
-                                }
-                            }
-                            if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
-                                val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                                if (mRef != null && mRef.name == "sendRequestTyped" && mRef.definingClass == "Lorg/telegram/tgnet/ConnectionsManager;") {
-                                    hasSendTyped = true
-                                    // Look backwards 1..6 insns for new-instance of callback
-                                    for (k in i - 1 downTo maxOf(0, i - 8)) {
-                                        if (insns[k].opcode == Opcode.NEW_INSTANCE) {
-                                            val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
-                                            if (tRef != null) {
-                                                cbType = tRef.type
-                                                break
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if (hasSendTyped && setsBroadcasts && channelsAdapterType == null) {
-                            channelsAdapterType = cls.type
-                            searchChannelsQueryField = cls.fields.firstOrNull { it.type == "Ljava/lang/String;" }?.name.orEmpty()
-                            if (cbType != null) peersCallbackTypes.add(cbType)
-                        }
-                        if (hasSendTyped && setsBots && botsAdapterType == null) {
-                            botsAdapterType = cls.type
-                            searchBotsQueryField = cls.fields.firstOrNull { it.type == "Ljava/lang/String;" }?.name.orEmpty()
-                            if (cbType != null) peersCallbackTypes.add(cbType)
-                        }
-                    }
-                    if (tlSearchPostsType != null && postsAdapterType == null) {
-                        val usesPostsReq = insns.any { insn ->
-                            insn.opcode == Opcode.NEW_INSTANCE &&
-                                ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type == tlSearchPostsType
-                        }
-                        if (usesPostsReq) {
-                            postsAdapterType = cls.type
-                            searchPostsQueryField = cls.fields.firstOrNull { it.type == "Ljava/lang/String;" }?.name.orEmpty()
-                            // Hook Tab 4 ("Posts"): skip channels.searchPosts when Only in my chats is checked
-                            val mutPosts = mutableClassDefBy(cls)
-                            val mutSearchM = mutPosts.methods.firstOrNull {
-                                it.name == m.name && it.parameters == m.parameters && it.returnType == m.returnType
-                            }
-                            mutSearchM?.addInstructions(
-                                0,
-                                """
-                                invoke-static {}, $SEARCH_FILTER_CLASS->shouldBlockGlobalPostsSearch()Z
-                                move-result v0
-                                if-eqz v0, :vg_allow_posts_search
-                                return-void
-                                :vg_allow_posts_search
-                                nop
-                                """.trimIndent(),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 23d. Hook Tab 2 ("Channels") & Tab 3 ("Apps"): filter TL_contacts_found.results in sendRequestTyped callback(s)
-            if (tlContactsFoundType != null && peersCallbackTypes.isNotEmpty()) {
-                for (cbType in peersCallbackTypes) {
-                    val mutCb = mutableClassDefBy(cbType)
-                    for (m in mutCb.methods) {
-                        val insns = m.implementation?.instructions?.toList() ?: continue
-                        val resSites = mutableListOf<Pair<Int, Int>>()
-                        for (i in insns.indices) {
-                            if (insns[i].opcode == Opcode.IGET_OBJECT) {
-                                val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
-                                if (fRef != null && fRef.definingClass == tlContactsFoundType && fRef.name == "results" && fRef.type == "Ljava/util/ArrayList;") {
-                                    val destReg = (insns[i] as TwoRegisterInstruction).registerA
-                                    resSites.add(i to destReg)
-                                }
-                            }
-                        }
-                        for ((idx, destReg) in resSites.reversed()) {
-                            m.addInstructions(
-                                idx + 1,
-                                """
-                                invoke-static/range {v$destReg .. v$destReg}, $SEARCH_FILTER_CLASS->filterGlobalPeersList(Ljava/util/ArrayList;)Ljava/util/ArrayList;
-                                move-result-object v$destReg
-                                """.trimIndent(),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 23e. Hook Tab 1 ("Chats"): SearchAdapterHelper contacts.search RequestDelegate.run (scoped to DialogsSearchAdapter helper subclass)
-            val dlgTypeForSearch = dialogsType ?: dialogsActivityType
-            if (dlgTypeForSearch != null) {
-                var allowGlobalSearchField = ""
-                classDefByOrNull(dlgTypeForSearch)?.methods?.firstOrNull { it.name == "onFragmentCreate" }
-                    ?.implementation?.instructions?.toList()?.let { insns ->
-                        for (i in insns.indices) {
-                            val sRef = (insns[i] as? ReferenceInstruction)?.reference as? StringReference
-                            if (sRef?.string == "allowGlobalSearch") {
-                                for (j in i + 1 until minOf(insns.size, i + 8)) {
-                                    if (insns[j].opcode == Opcode.IPUT_BOOLEAN) {
-                                        val fRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
-                                        if (fRef != null && fRef.definingClass == dlgTypeForSearch) {
-                                            allowGlobalSearchField = fRef.name
-                                            break
-                                        }
-                                    }
-                                }
-                                break
-                            }
-                        }
-                    }
-                if (allowGlobalSearchField.isNotEmpty()) {
-                    var dialogsSearchAdapterSuper = ""
-                    classDefForEach { cls ->
-                        if (dialogsSearchAdapterSuper.isNotEmpty()) return@classDefForEach
-                        val initM = cls.methods.firstOrNull {
-                            it.name == "<init>" && it.parameters.any { p -> p.type == dlgTypeForSearch }
-                        } ?: return@classDefForEach
-                        val insns = initM.implementation?.instructions?.toList() ?: return@classDefForEach
-                        for (i in insns.indices) {
-                            if (insns[i].opcode == Opcode.IGET_BOOLEAN) {
-                                val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
-                                if (fRef != null && fRef.definingClass == dlgTypeForSearch && fRef.name == allowGlobalSearchField) {
-                                    for (k in maxOf(0, i - 4) until i) {
-                                        if (insns[k].opcode == Opcode.NEW_INSTANCE) {
-                                            val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
-                                            if (tRef != null) {
-                                                val subDef = classDefByOrNull(tRef.type)
-                                                if (subDef?.superclass != null && subDef.superclass != "Ljava/lang/Object;") {
-                                                    dialogsSearchAdapterSuper = subDef.superclass!!
-                                                    break
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (dialogsSearchAdapterSuper.isNotEmpty()) {
-                        var searchHelperClass = ""
-                        var allowGlobalResultsField = ""
-                        classDefByOrNull(dialogsSearchAdapterSuper)?.let { adapterDef ->
-                            val initM = adapterDef.methods.firstOrNull {
-                                it.name == "<init>" && it.parameters.size >= 6 &&
-                                    it.parameters.last().type == "Z" &&
-                                    it.parameters.any { p -> p.type == dlgTypeForSearch }
-                            }
-                            val insns = initM?.implementation?.instructions?.toList().orEmpty()
-                            for (i in insns.indices) {
-                                if (insns[i].opcode == Opcode.IPUT_BOOLEAN) {
-                                    val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
-                                    if (fRef != null && fRef.definingClass != dialogsSearchAdapterSuper && fRef.type == "Z") {
-                                        searchHelperClass = fRef.definingClass
-                                        allowGlobalResultsField = fRef.name
-                                        for (k in i - 1 downTo maxOf(0, i - 15)) {
-                                            if (insns[k].opcode == Opcode.NEW_INSTANCE) {
-                                                val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
-                                                if (tRef != null) {
-                                                    val cand = classDefByOrNull(tRef.type)
-                                                    if (cand?.superclass == searchHelperClass) {
-                                                        dialogsSearchHelperClass = tRef.type.removePrefix("L").removeSuffix(";").replace('/', '.')
-                                                        break
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        break
-                                    }
-                                }
-                            }
-                        }
-                        if (searchHelperClass.isNotEmpty() && allowGlobalResultsField.isNotEmpty()) {
-                            var hookedSearchCb = false
-                            classDefForEach { cls ->
-                                if (hookedSearchCb) return@classDefForEach
-                                val runM = cls.methods.firstOrNull {
-                                    it.name == "run" && it.parameters.size == 2 &&
-                                        it.parameters[0].type == "Lorg/telegram/tgnet/TLObject;" &&
-                                        it.returnType == "V"
-                                } ?: return@classDefForEach
-                                val insns = runM.implementation?.instructions?.toList() ?: return@classDefForEach
-                                val matchIndices = mutableListOf<Triple<Int, Int, Int>>()
-                                for (i in insns.indices) {
-                                    if (insns[i].opcode == Opcode.IGET_BOOLEAN) {
-                                        val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
-                                        if (fRef != null && fRef.definingClass == searchHelperClass && fRef.name == allowGlobalResultsField) {
-                                            val two = insns[i] as TwoRegisterInstruction
-                                            if (two.registerA in 0..15 && two.registerB in 0..15) {
-                                                matchIndices.add(Triple(i, two.registerA, two.registerB))
-                                            }
-                                        }
-                                    }
-                                }
-                                if (matchIndices.size >= 2) {
-                                    val mutRun = mutableClassDefBy(cls).methods.first {
-                                        it.name == runM.name && it.parameters == runM.parameters && it.returnType == runM.returnType
-                                    }
-                                    for ((idx, destReg, objReg) in matchIndices.reversed()) {
-                                        mutRun.addInstructions(
-                                            idx + 1,
-                                            """
-                                            invoke-static {v$destReg, v$objReg}, $SEARCH_FILTER_CLASS->filterAllowGlobalResults(ZLjava/lang/Object;)Z
-                                            move-result v$destReg
-                                            """.trimIndent(),
-                                        )
-                                    }
-                                    hookedSearchCb = true
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 23f. Hook SearchViewPager: attach Variant B inline checkbox strip, add +36dp page top padding, track active search
-            if (searchPagerType != null) {
-                val mutPager = mutableClassDefBy(searchPagerType!!)
-                // Resolve adapter fields on SearchViewPager (subclasses of channelsAdapterType, botsAdapterType, or exact postsAdapterType)
-                for (f in mutPager.fields) {
-                    val fCls = classDefByOrNull(f.type)
-                    if (channelsAdapterType != null && searchChannelsField.isEmpty() &&
-                        (f.type == channelsAdapterType || fCls?.superclass == channelsAdapterType)
-                    ) {
-                        searchChannelsField = f.name
-                    }
-                    if (botsAdapterType != null && searchBotsField.isEmpty() &&
-                        (f.type == botsAdapterType || fCls?.superclass == botsAdapterType)
-                    ) {
-                        searchBotsField = f.name
-                    }
-                    if (postsAdapterType != null && searchPostsField.isEmpty() &&
-                        (f.type == postsAdapterType || fCls?.superclass == postsAdapterType)
-                    ) {
-                        searchPostsField = f.name
-                    }
-                }
-
-                // Hook onAttachedToWindow()V right before return-void
-                val attachM = mutPager.methods.firstOrNull {
-                    it.name == "onAttachedToWindow" && it.parameters.isEmpty() && it.returnType == "V"
-                }
-                if (attachM?.implementation != null) {
-                    val insns = attachM.implementation!!.instructions.toList()
-                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                    for (rIdx in retIndices) {
-                        attachM.addInstructions(
-                            rIdx,
-                            "invoke-static/range {p0 .. p0}, $SEARCH_FILTER_CLASS->attachFilterBar(Landroid/widget/FrameLayout;)V",
-                        )
-                    }
-                }
-
-                // Hook static page-padding method (FrameLayout, RecyclerListView, int topPad, int botPad, boolean)V
-                val padM = mutPager.methods.firstOrNull {
-                    (it.accessFlags and AccessFlags.STATIC.value) != 0 &&
-                        it.parameters.size == 5 &&
-                        it.parameters[0].type == "Landroid/widget/FrameLayout;" &&
-                        it.parameters[2].type == "I" &&
-                        it.parameters[3].type == "I" &&
-                        it.parameters[4].type == "Z" &&
-                        it.returnType == "V"
-                }
-                padM?.addInstructions(
-                    0,
-                    """
-                    invoke-static {p0, p2}, $SEARCH_FILTER_CLASS->adjustSearchPageTopPadding(Landroid/view/View;I)I
-                    move-result p2
-                    """.trimIndent(),
-                )
-
-                // Hook search dispatch method (View, int, String, boolean)V
-                val dispatchM = mutPager.methods.firstOrNull {
-                    it.parameters.size == 4 &&
-                        it.parameters[0].type == "Landroid/view/View;" &&
-                        it.parameters[1].type == "I" &&
-                        it.parameters[2].type == "Ljava/lang/String;" &&
-                        it.parameters[3].type == "Z" &&
-                        it.returnType == "V"
-                }
-                if (dispatchM != null) {
-                    searchDispatchMethod = dispatchM.name
-                    dispatchM.addInstructions(
-                        0,
-                        "invoke-static/range {p0 .. p3}, $SEARCH_FILTER_CLASS->onSearchDispatched(Ljava/lang/Object;Landroid/view/View;ILjava/lang/String;)V",
-                    )
-                }
-            }
-
-            val searchFilterMeta = "$dialogsSearchHelperClass|$searchDispatchMethod|$searchChannelsField|$searchBotsField|$searchPostsField|$searchChannelsQueryField|$searchBotsQueryField|$searchPostsQueryField"
-
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
@@ -4288,6 +3931,363 @@ val vortexGramCorePatch = bytecodePatch(
                     iconResetGuardStatus = "ok"
                 }
             }
+
+            // 23. Built-in Core Search Filter ("Only in my chats" inline checkbox under search tabs, all 4 tabs)
+            var searchPagerType: String? = null
+            var searchDispatchMethod = ""
+            var searchChannelsField = ""
+            var searchBotsField = ""
+            var searchPostsField = ""
+            var searchChannelsQueryField = ""
+            var searchBotsQueryField = ""
+            var searchPostsQueryField = ""
+            var dialogsSearchHelperClass = ""
+
+            // 23a. Resolve TL_contacts_found (my_results, results, chats, users) & TL_channels_searchPosts (allow_paid_stars, hashtag, query)
+            var tlContactsFoundType: String? = null
+            var tlContactsSearchType: String? = null
+            var tlSearchPostsType: String? = null
+            classDefForEach { cls ->
+                if (tlContactsFoundType == null) {
+                    val fNames = cls.fields.map { it.name }.toSet()
+                    if ("my_results" in fNames && "results" in fNames && "chats" in fNames && "users" in fNames) {
+                        tlContactsFoundType = cls.type
+                    }
+                }
+                if (tlContactsSearchType == null && cls.superclass == "Lorg/telegram/tgnet/TLMethod;") {
+                    val fNames = cls.fields.map { it.name }.toSet()
+                    if ("broadcasts" in fNames && "bots" in fNames && "q" in fNames && "limit" in fNames) {
+                        tlContactsSearchType = cls.type
+                    }
+                }
+                if (tlSearchPostsType == null && cls.superclass == "Lorg/telegram/tgnet/TLMethod;") {
+                    val fNames = cls.fields.map { it.name }.toSet()
+                    if ("allow_paid_stars" in fNames && "hashtag" in fNames && "query" in fNames) {
+                        tlSearchPostsType = cls.type
+                    }
+                }
+            }
+
+            // 23b. Resolve SearchViewPager structurally (getTabsView + getCurrentSearchFilters + getDownloadsContainer)
+            classDefForEach { cls ->
+                if (searchPagerType != null) return@classDefForEach
+                val mNames = cls.methods.map { it.name }.toSet()
+                if ("getTabsView" in mNames && "getCurrentSearchFilters" in mNames && "getDownloadsContainer" in mNames) {
+                    searchPagerType = cls.type
+                }
+            }
+
+            // 23c. Resolve Channels (Ljh3;), Apps/Bots (Lhh3;), and Posts (Lyi8;) adapters + callback class (Lcc2;)
+            var channelsAdapterType: String? = null
+            var botsAdapterType: String? = null
+            var postsAdapterType: String? = null
+            val peersCallbackTypes = mutableSetOf<String>()
+
+            classDefForEach { cls ->
+                for (m in cls.methods) {
+                    if (m.parameters.size != 1 || m.parameters[0].type != "Z" || m.returnType != "V") continue
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    if (tlContactsSearchType != null) {
+                        var setsBroadcasts = false
+                        var setsBots = false
+                        var hasSendTyped = false
+                        var cbType: String? = null
+                        for (i in insns.indices) {
+                            val insn = insns[i]
+                            if (insn.opcode == Opcode.IPUT_BOOLEAN) {
+                                val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass == tlContactsSearchType) {
+                                    if (fRef.name == "broadcasts") setsBroadcasts = true
+                                    if (fRef.name == "bots") setsBots = true
+                                }
+                            }
+                            if (insn.opcode == Opcode.INVOKE_VIRTUAL) {
+                                val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                                if (mRef != null && mRef.name == "sendRequestTyped" && mRef.definingClass == "Lorg/telegram/tgnet/ConnectionsManager;") {
+                                    hasSendTyped = true
+                                    // Look backwards 1..6 insns for new-instance of callback
+                                    for (k in i - 1 downTo maxOf(0, i - 8)) {
+                                        if (insns[k].opcode == Opcode.NEW_INSTANCE) {
+                                            val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
+                                            if (tRef != null) {
+                                                cbType = tRef.type
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (hasSendTyped && setsBroadcasts && channelsAdapterType == null) {
+                            channelsAdapterType = cls.type
+                            searchChannelsQueryField = cls.fields.firstOrNull { it.type == "Ljava/lang/String;" }?.name.orEmpty()
+                            if (cbType != null) peersCallbackTypes.add(cbType)
+                        }
+                        if (hasSendTyped && setsBots && botsAdapterType == null) {
+                            botsAdapterType = cls.type
+                            searchBotsQueryField = cls.fields.firstOrNull { it.type == "Ljava/lang/String;" }?.name.orEmpty()
+                            if (cbType != null) peersCallbackTypes.add(cbType)
+                        }
+                    }
+                    if (tlSearchPostsType != null && postsAdapterType == null) {
+                        val usesPostsReq = insns.any { insn ->
+                            insn.opcode == Opcode.NEW_INSTANCE &&
+                                ((insn as? ReferenceInstruction)?.reference as? TypeReference)?.type == tlSearchPostsType
+                        }
+                        if (usesPostsReq) {
+                            postsAdapterType = cls.type
+                            searchPostsQueryField = cls.fields.firstOrNull { it.type == "Ljava/lang/String;" }?.name.orEmpty()
+                            // Hook Tab 4 ("Posts"): skip channels.searchPosts when Only in my chats is checked
+                            val mutPosts = mutableClassDefBy(cls)
+                            val mutSearchM = mutPosts.methods.firstOrNull {
+                                it.name == m.name && it.parameters == m.parameters && it.returnType == m.returnType
+                            }
+                            mutSearchM?.addInstructions(
+                                0,
+                                """
+                                invoke-static {}, $SEARCH_FILTER_CLASS->shouldBlockGlobalPostsSearch()Z
+                                move-result v0
+                                if-eqz v0, :vg_allow_posts_search
+                                return-void
+                                :vg_allow_posts_search
+                                nop
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 23d. Hook Tab 2 ("Channels") & Tab 3 ("Apps"): filter TL_contacts_found.results in sendRequestTyped callback(s)
+            if (tlContactsFoundType != null && peersCallbackTypes.isNotEmpty()) {
+                for (cbType in peersCallbackTypes) {
+                    val mutCb = mutableClassDefBy(cbType)
+                    for (m in mutCb.methods) {
+                        val insns = m.implementation?.instructions?.toList() ?: continue
+                        val resSites = mutableListOf<Pair<Int, Int>>()
+                        for (i in insns.indices) {
+                            if (insns[i].opcode == Opcode.IGET_OBJECT) {
+                                val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass == tlContactsFoundType && fRef.name == "results" && fRef.type == "Ljava/util/ArrayList;") {
+                                    val destReg = (insns[i] as TwoRegisterInstruction).registerA
+                                    resSites.add(i to destReg)
+                                }
+                            }
+                        }
+                        for ((idx, destReg) in resSites.reversed()) {
+                            m.addInstructions(
+                                idx + 1,
+                                """
+                                invoke-static/range {v$destReg .. v$destReg}, $SEARCH_FILTER_CLASS->filterGlobalPeersList(Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                                move-result-object v$destReg
+                                """.trimIndent(),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 23e. Hook Tab 1 ("Chats"): SearchAdapterHelper contacts.search RequestDelegate.run (scoped to DialogsSearchAdapter helper subclass)
+            val dlgTypeForSearch = dialogsType ?: dialogsActivityType
+            if (dlgTypeForSearch != null) {
+                var allowGlobalSearchField = ""
+                classDefByOrNull(dlgTypeForSearch)?.methods?.firstOrNull { it.name == "onFragmentCreate" }
+                    ?.implementation?.instructions?.toList()?.let { insns ->
+                        for (i in insns.indices) {
+                            val sRef = (insns[i] as? ReferenceInstruction)?.reference as? StringReference
+                            if (sRef?.string == "allowGlobalSearch") {
+                                for (j in i + 1 until minOf(insns.size, i + 8)) {
+                                    if (insns[j].opcode == Opcode.IPUT_BOOLEAN) {
+                                        val fRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                                        if (fRef != null && fRef.definingClass == dlgTypeForSearch) {
+                                            allowGlobalSearchField = fRef.name
+                                            break
+                                        }
+                                    }
+                                }
+                                break
+                            }
+                        }
+                    }
+                if (allowGlobalSearchField.isNotEmpty()) {
+                    var dialogsSearchAdapterSuper = ""
+                    classDefForEach { cls ->
+                        if (dialogsSearchAdapterSuper.isNotEmpty()) return@classDefForEach
+                        val initM = cls.methods.firstOrNull {
+                            it.name == "<init>" && it.parameters.any { p -> p.type == dlgTypeForSearch }
+                        } ?: return@classDefForEach
+                        val insns = initM.implementation?.instructions?.toList() ?: return@classDefForEach
+                        for (i in insns.indices) {
+                            if (insns[i].opcode == Opcode.IGET_BOOLEAN) {
+                                val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass == dlgTypeForSearch && fRef.name == allowGlobalSearchField) {
+                                    for (k in maxOf(0, i - 4) until i) {
+                                        if (insns[k].opcode == Opcode.NEW_INSTANCE) {
+                                            val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
+                                            if (tRef != null) {
+                                                val subDef = classDefByOrNull(tRef.type)
+                                                if (subDef?.superclass != null && subDef.superclass != "Ljava/lang/Object;") {
+                                                    dialogsSearchAdapterSuper = subDef.superclass!!
+                                                    break
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (dialogsSearchAdapterSuper.isNotEmpty()) {
+                        var searchHelperClass = ""
+                        var allowGlobalResultsField = ""
+                        classDefByOrNull(dialogsSearchAdapterSuper)?.let { adapterDef ->
+                            val initM = adapterDef.methods.firstOrNull {
+                                it.name == "<init>" && it.parameters.size >= 6 &&
+                                    it.parameters.last().type == "Z" &&
+                                    it.parameters.any { p -> p.type == dlgTypeForSearch }
+                            }
+                            val insns = initM?.implementation?.instructions?.toList().orEmpty()
+                            for (i in insns.indices) {
+                                if (insns[i].opcode == Opcode.IPUT_BOOLEAN) {
+                                    val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fRef != null && fRef.definingClass != dialogsSearchAdapterSuper && fRef.type == "Z") {
+                                        searchHelperClass = fRef.definingClass
+                                        allowGlobalResultsField = fRef.name
+                                        for (k in i - 1 downTo maxOf(0, i - 15)) {
+                                            if (insns[k].opcode == Opcode.NEW_INSTANCE) {
+                                                val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
+                                                if (tRef != null) {
+                                                    val cand = classDefByOrNull(tRef.type)
+                                                    if (cand?.superclass == searchHelperClass) {
+                                                        dialogsSearchHelperClass = tRef.type.removePrefix("L").removeSuffix(";").replace('/', '.')
+                                                        break
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                        if (searchHelperClass.isNotEmpty() && allowGlobalResultsField.isNotEmpty()) {
+                            var hookedSearchCb = false
+                            classDefForEach { cls ->
+                                if (hookedSearchCb) return@classDefForEach
+                                val runM = cls.methods.firstOrNull {
+                                    it.name == "run" && it.parameters.size == 2 &&
+                                        it.parameters[0].type == "Lorg/telegram/tgnet/TLObject;" &&
+                                        it.returnType == "V"
+                                } ?: return@classDefForEach
+                                val insns = runM.implementation?.instructions?.toList() ?: return@classDefForEach
+                                val matchIndices = mutableListOf<Triple<Int, Int, Int>>()
+                                for (i in insns.indices) {
+                                    if (insns[i].opcode == Opcode.IGET_BOOLEAN) {
+                                        val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                                        if (fRef != null && fRef.definingClass == searchHelperClass && fRef.name == allowGlobalResultsField) {
+                                            val two = insns[i] as TwoRegisterInstruction
+                                            if (two.registerA in 0..15 && two.registerB in 0..15) {
+                                                matchIndices.add(Triple(i, two.registerA, two.registerB))
+                                            }
+                                        }
+                                    }
+                                }
+                                if (matchIndices.size >= 2) {
+                                    val mutRun = mutableClassDefBy(cls).methods.first {
+                                        it.name == runM.name && it.parameters == runM.parameters && it.returnType == runM.returnType
+                                    }
+                                    for ((idx, destReg, objReg) in matchIndices.reversed()) {
+                                        mutRun.addInstructions(
+                                            idx + 1,
+                                            """
+                                            invoke-static {v$destReg, v$objReg}, $SEARCH_FILTER_CLASS->filterAllowGlobalResults(ZLjava/lang/Object;)Z
+                                            move-result v$destReg
+                                            """.trimIndent(),
+                                        )
+                                    }
+                                    hookedSearchCb = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 23f. Hook SearchViewPager: attach Variant B inline checkbox strip, add +36dp page top padding, track active search
+            if (searchPagerType != null) {
+                val mutPager = mutableClassDefBy(searchPagerType!!)
+                // Resolve adapter fields on SearchViewPager (subclasses of channelsAdapterType, botsAdapterType, or exact postsAdapterType)
+                for (f in mutPager.fields) {
+                    val fCls = classDefByOrNull(f.type)
+                    if (channelsAdapterType != null && searchChannelsField.isEmpty() &&
+                        (f.type == channelsAdapterType || fCls?.superclass == channelsAdapterType)
+                    ) {
+                        searchChannelsField = f.name
+                    }
+                    if (botsAdapterType != null && searchBotsField.isEmpty() &&
+                        (f.type == botsAdapterType || fCls?.superclass == botsAdapterType)
+                    ) {
+                        searchBotsField = f.name
+                    }
+                    if (postsAdapterType != null && searchPostsField.isEmpty() &&
+                        (f.type == postsAdapterType || fCls?.superclass == postsAdapterType)
+                    ) {
+                        searchPostsField = f.name
+                    }
+                }
+
+                // Hook onAttachedToWindow()V right before return-void
+                val attachM = mutPager.methods.firstOrNull {
+                    it.name == "onAttachedToWindow" && it.parameters.isEmpty() && it.returnType == "V"
+                }
+                if (attachM?.implementation != null) {
+                    val insns = attachM.implementation!!.instructions.toList()
+                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
+                    for (rIdx in retIndices) {
+                        attachM.addInstructions(
+                            rIdx,
+                            "invoke-static/range {p0 .. p0}, $SEARCH_FILTER_CLASS->attachFilterBar(Landroid/widget/FrameLayout;)V",
+                        )
+                    }
+                }
+
+                // Hook static page-padding method (FrameLayout, RecyclerListView, int topPad, int botPad, boolean)V
+                val padM = mutPager.methods.firstOrNull {
+                    (it.accessFlags and AccessFlags.STATIC.value) != 0 &&
+                        it.parameters.size == 5 &&
+                        it.parameters[0].type == "Landroid/widget/FrameLayout;" &&
+                        it.parameters[2].type == "I" &&
+                        it.parameters[3].type == "I" &&
+                        it.parameters[4].type == "Z" &&
+                        it.returnType == "V"
+                }
+                padM?.addInstructions(
+                    0,
+                    """
+                    invoke-static {p0, p2}, $SEARCH_FILTER_CLASS->adjustSearchPageTopPadding(Landroid/view/View;I)I
+                    move-result p2
+                    """.trimIndent(),
+                )
+
+                // Hook search dispatch method (View, int, String, boolean)V
+                val dispatchM = mutPager.methods.firstOrNull {
+                    it.parameters.size == 4 &&
+                        it.parameters[0].type == "Landroid/view/View;" &&
+                        it.parameters[1].type == "I" &&
+                        it.parameters[2].type == "Ljava/lang/String;" &&
+                        it.parameters[3].type == "Z" &&
+                        it.returnType == "V"
+                }
+                if (dispatchM != null) {
+                    searchDispatchMethod = dispatchM.name
+                    dispatchM.addInstructions(
+                        0,
+                        "invoke-static/range {p0 .. p3}, $SEARCH_FILTER_CLASS->onSearchDispatched(Ljava/lang/Object;Landroid/view/View;ILjava/lang/String;)V",
+                    )
+                }
+            }
+
+            val searchFilterMeta = "$dialogsSearchHelperClass|$searchDispatchMethod|$searchChannelsField|$searchBotsField|$searchPostsField|$searchChannelsQueryField|$searchBotsQueryField|$searchPostsQueryField"
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
