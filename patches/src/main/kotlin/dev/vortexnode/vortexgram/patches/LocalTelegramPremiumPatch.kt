@@ -263,5 +263,54 @@ val localTelegramPremiumPatch = bytecodePatch(
             )
             hookedDictationAsr = true
         }
+
+        // 6. Suppress server-only Saved Messages tag-picker bar ("You can add a tag to this message")
+        //    in BulletinFactory when Local Premium is enabled on a non-Premium account, while keeping
+        //    native Saved Messages tag picking 100% intact for real paid Telegram Premium accounts.
+        if (userConfigType != null && isPremiumMethodName != null) {
+            var bulletinFactoryType: String? = null
+            classDefForEach { cls ->
+                if (bulletinFactoryType != null) return@classDefForEach
+                val hasSavedTagAnchor = cls.methods.any { m ->
+                    m.implementation?.instructions?.any { insn ->
+                        ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "SavedTagMessagesTagged"
+                    } == true
+                }
+                if (hasSavedTagAnchor) {
+                    bulletinFactoryType = cls.type
+                }
+            }
+            if (bulletinFactoryType != null) {
+                val mBulletinFactory = mutableClassDefBy(bulletinFactoryType!!)
+                mBulletinFactory.methods.forEach { m ->
+                    val mInsns = m.implementation?.instructions?.toList() ?: return@forEach
+                    for (i in (mInsns.size - 2) downTo 0) {
+                        val insn = mInsns[i]
+                        if (insn.opcode == Opcode.INVOKE_VIRTUAL &&
+                            mInsns[i + 1].opcode == Opcode.MOVE_RESULT
+                        ) {
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            if (ref != null &&
+                                ref.definingClass == userConfigType &&
+                                ref.name == isPremiumMethodName &&
+                                ref.parameterTypes.isEmpty() &&
+                                ref.returnType == "Z"
+                            ) {
+                                val reg = (mInsns[i + 1] as OneRegisterInstruction).registerA
+                                if (reg in 0..15) {
+                                    m.addInstructions(
+                                        i + 2,
+                                        """
+                                        invoke-static {v$reg}, $LOCAL_PREMIUM_HOOKS_CLASS->shouldAllowServerPremiumUi(Z)Z
+                                        move-result v$reg
+                                        """.trimIndent(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
