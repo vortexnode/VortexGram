@@ -585,7 +585,6 @@ public final class VortexGramLogManager {
             + " | msg_menu_bridge=" + VortexGramMessageMenu.getBridgeStatus()
             + " | smart_icon=" + (VortexGramPrefs.getSmartBtnIcon(ctx) == VortexGramPrefs.SMART_ICON_OUTLINE_ARROW ? "outline" : "solid")
             + " | smart_glass=" + (VortexGramPrefs.getSmartBtnSurface(ctx) == VortexGramPrefs.SMART_SURFACE_MONET_GLASS ? "monet" : "neutral")
-            + " | smart_anim=" + (VortexGramPrefs.getSmartBtnAnim(ctx) == VortexGramPrefs.SMART_ANIM_FIXED_LOCAL ? "local" : "center")
             + " | ext_share_menu=" + VortexGramPrefs.isExtendedShareMenuEnabled(ctx)
             + " | collapse_long_posts=" + VortexGramPrefs.isCollapseLongPostsEnabled(ctx)
             + "(" + VortexGramPrefs.getCollapseLongPostsLines(ctx) + ")"

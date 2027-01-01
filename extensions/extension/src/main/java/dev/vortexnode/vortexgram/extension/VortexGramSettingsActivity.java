@@ -1924,17 +1924,6 @@ public class VortexGramSettingsActivity extends Activity {
                 v -> showSmartBtnSurfaceDialog()
             ));
             msgCard.addView(VortexGramOneUi.createDivider(this));
-            String smartAnimSub = VortexGramPrefs.getSmartBtnAnim(this) == VortexGramPrefs.SMART_ANIM_FIXED_LOCAL
-                ? VortexGramLocales.t(this, "smart_btn_anim_local")
-                : VortexGramLocales.t(this, "smart_btn_anim_center");
-            msgCard.addView(VortexGramOneUi.createActionRow(
-                this,
-                VortexGramLocales.t(this, "smart_btn_anim"),
-                smartAnimSub,
-                false,
-                v -> showSmartBtnAnimDialog()
-            ));
-            msgCard.addView(VortexGramOneUi.createDivider(this));
             msgCard.addView(VortexGramOneUi.createSwitchRow(
                 this,
                 VortexGramLocales.t(this, "extended_share_menu"),
@@ -3453,7 +3442,6 @@ public class VortexGramSettingsActivity extends Activity {
                 { PAGE_CHATS, VortexGramLocales.t(this, "quick_save_button"), "smart action button quick save share cloud saved messages forward умная кнопка избранное облачко поделиться" },
                 { PAGE_CHATS, VortexGramLocales.t(this, "smart_btn_icon"), "smart button icon cloud arrow solid outline иконка умной кнопки облачко стрелка" },
                 { PAGE_CHATS, VortexGramLocales.t(this, "smart_btn_surface"), "smart button glass liquid monet surface color стекло цвет кнопки жидкое" },
-                { PAGE_CHATS, VortexGramLocales.t(this, "smart_btn_anim"), "smart button save animation cloud particles center local анимация облачко частицы" },
                 { PAGE_CHATS, VortexGramLocales.t(this, "extended_share_menu"), "extended share menu forward author caption folders list grid расширенное меню поделиться пересылка автор текст папки список сетка" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "page_message_menu"), "message menu context actions copy part photo details json меню сообщения контекстное" },
                 { PAGE_MESSAGE_MENU, VortexGramLocales.t(this, "msg_menu_copy_part"), "copy part selection text fragment копировать часть текста фрагмент" },
@@ -3577,25 +3565,6 @@ public class VortexGramSettingsActivity extends Activity {
             .show();
     }
 
-    private void showSmartBtnAnimDialog() {
-        final String[] labels = {
-            VortexGramLocales.t(this, "smart_btn_anim_center"),
-            VortexGramLocales.t(this, "smart_btn_anim_local")
-        };
-        int cur = VortexGramPrefs.getSmartBtnAnim(this);
-        new AlertDialog.Builder(this)
-            .setTitle(VortexGramLocales.t(this, "smart_btn_anim"))
-            .setSingleChoiceItems(labels, cur, (d, which) -> {
-                if (which == VortexGramPrefs.SMART_ANIM_ADAPTIVE_CENTER || which == VortexGramPrefs.SMART_ANIM_FIXED_LOCAL) {
-                    VortexGramPrefs.setSmartBtnAnim(this, which);
-                    VortexGramLogManager.i(this, "smart_btn_anim=" + (which == VortexGramPrefs.SMART_ANIM_FIXED_LOCAL ? "local" : "center"));
-                    d.dismiss();
-                    showPage(PAGE_CHATS, false, false);
-                }
-            })
-            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
-            .show();
-    }
 
     private void showFolderTabStyleDialog() {
         final String[] labels = {
