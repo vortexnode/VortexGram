@@ -2174,11 +2174,10 @@ public final class VortexGramHooks {
     }
 
     /**
-     * Full-screen 120 FPS autonomous 3D Hybrid Vortex-Comet Overlay v15 (Plump Teardrop Start, zero-GC):
+     * Full-screen 120 FPS autonomous 3D Hybrid Vortex-Comet Overlay v15 (Final, zero-GC):
      * - Plump curved teardrop wedge stretching along the trajectory from the button (no thin string / no flash)
      * - Smooth detachment & seamless transition into wide 3D gas ribbons, 3,400 sand grains & 6 outline clouds
-     * - 6 tunable test multipliers from VortexGramPrefs:
-     *   size=1.50, width=1.30, dur=1.50, cloud=1.15, elastic=1.60, startThickness=1.55
+     * - Finalized constants: size=1.50, width=1.50, dur=1.50, cloud=1.20, elastic=1.50, startThickness=0.60
      */
     private static final class VortexQuickSaveOverlay extends View {
         private static final int SAND_COUNT = 3400;
@@ -2190,18 +2189,18 @@ public final class VortexGramHooks {
         private static final int TEARDROP_SAMPLES = 18;
         private static final int CONE_SEGMENTS = 14;
 
+        private static final float SIZE_SCALE = 1.50f;
+        private static final float WIDTH_SCALE = 1.50f;
+        private static final float DURATION_SCALE = 1.50f;
+        private static final float CLOUD_SCALE_MUL = 1.20f;
+        private static final float ELASTIC_SCALE = 1.50f;
+        private static final float START_THICKNESS_SCALE = 0.60f;
+
         private final float startX;
         private final float startY;
         private final float density;
         private final boolean isDark;
         private final long startTime;
-
-        private final float sizeScale;
-        private final float widthScale;
-        private final float durationScale;
-        private final float cloudScaleMul;
-        private final float elasticScale;
-        private final float startThicknessScale;
 
         private boolean initialized = false;
         private boolean removing = false;
@@ -2297,30 +2296,13 @@ public final class VortexGramHooks {
         private int vividAccentColor;
         private int brightCoreColor;
 
-        VortexQuickSaveOverlay(
-                Context ctx,
-                float btnX,
-                float btnY,
-                int accent,
-                boolean dark,
-                float sizeScale,
-                float widthScale,
-                float durationScale,
-                float cloudScaleMul,
-                float elasticScale,
-                float startThicknessScale) {
+        VortexQuickSaveOverlay(Context ctx, float btnX, float btnY, int accent, boolean dark) {
             super(ctx);
             this.startX = btnX;
             this.startY = btnY;
             this.density = ctx.getResources().getDisplayMetrics().density;
             this.isDark = dark;
             this.startTime = SystemClock.uptimeMillis();
-            this.sizeScale = Math.max(0.70f, Math.min(1.80f, sizeScale));
-            this.widthScale = Math.max(0.50f, Math.min(2.00f, widthScale));
-            this.durationScale = Math.max(0.70f, Math.min(1.80f, durationScale));
-            this.cloudScaleMul = Math.max(0.0f, Math.min(1.80f, cloudScaleMul));
-            this.elasticScale = Math.max(0.50f, Math.min(2.20f, elasticScale));
-            this.startThicknessScale = Math.max(0.60f, Math.min(2.40f, startThicknessScale));
 
             setClickable(false);
             setFocusable(false);
@@ -2393,8 +2375,8 @@ public final class VortexGramHooks {
             this.brightCoreColor = brightCore;
             this.depthLayerColor = depthLayer;
 
-            this.headHaloRadiusPx = 44f * density * sizeScale;
-            this.headInnerRadiusPx = 18f * density * sizeScale;
+            this.headHaloRadiusPx = 44f * density * SIZE_SCALE;
+            this.headInnerRadiusPx = 18f * density * SIZE_SCALE;
 
             initSoftMoteBitmap(dark ? Color.WHITE : brightCore, vividAccent);
 
@@ -2482,7 +2464,7 @@ public final class VortexGramHooks {
                 };
             }
 
-            float grainMul = 0.85f + 0.15f * sizeScale;
+            float grainMul = 0.85f + 0.15f * SIZE_SCALE;
             float[] frontSizesDp = dark
                 ? new float[] { 2.10f, 1.84f, 1.58f, 1.32f, 1.04f }
                 : new float[] { 1.96f, 1.70f, 1.46f, 1.20f, 0.96f };
@@ -2520,7 +2502,7 @@ public final class VortexGramHooks {
             float s3 = s2 * s;
             float smoother = s3 * (s * (s * 6f - 15f) + 10f);
             float smooth = s2 * (3f - 2f * s);
-            float elasticWeight = Math.min(1f, Math.max(0f, (elasticScale - 0.50f) / 1.40f));
+            float elasticWeight = Math.min(1f, Math.max(0f, (ELASTIC_SCALE - 0.50f) / 1.40f));
             return smoother * (0.45f + 0.45f * elasticWeight) + smooth * (0.55f - 0.45f * elasticWeight);
         }
 
@@ -2600,8 +2582,8 @@ public final class VortexGramHooks {
             }
 
             this.swirlDir = fromLeft ? -1f : 1f;
-            this.windX = (fromLeft ? 32f : -32f) * density * (0.8f + 0.2f * sizeScale);
-            this.windY = -52f * density * (0.8f + 0.2f * sizeScale);
+            this.windX = (fromLeft ? 32f : -32f) * density * (0.8f + 0.2f * SIZE_SCALE);
+            this.windY = -52f * density * (0.8f + 0.2f * SIZE_SCALE);
 
             float nx = -dy / dist;
             float ny = dx / dist;
@@ -2617,17 +2599,17 @@ public final class VortexGramHooks {
             this.ctrlY = midY + ny * bendMag * bendSign;
 
             this.curlMaxRadiusPx = Math.min(126f * density, Math.max(90f * density, dist * 0.48f))
-                * (0.82f + 0.18f * sizeScale);
+                * (0.82f + 0.18f * SIZE_SCALE);
             this.curlBaseAngle = (float) Math.atan2(anchorY - ctrlY, anchorX - ctrlX) - swirlDir * 1.5707963f;
 
-            this.elasticSnapS = Math.min(0.46f, 0.20f * elasticScale);
-            float crawlExtra = 0.08f * elasticScale;
-            this.headDurationSec = (1.05f + crawlExtra) * durationScale;
-            this.totalDurationSec = (1.82f + crawlExtra) * durationScale;
+            this.elasticSnapS = Math.min(0.46f, 0.20f * ELASTIC_SCALE);
+            float crawlExtra = 0.08f * ELASTIC_SCALE;
+            this.headDurationSec = (1.05f + crawlExtra) * DURATION_SCALE;
+            this.totalDurationSec = (1.82f + crawlExtra) * DURATION_SCALE;
 
             long seed = startTime ^ 0x5DEECE66DL;
             float[] tmp = new float[4];
-            float swScale = sizeScale * widthScale;
+            float swScale = SIZE_SCALE * WIDTH_SCALE;
 
             // 1. Pre-bake 3,400 airy micro-sand grains
             for (int i = 0; i < SAND_COUNT; i++) {
@@ -2646,12 +2628,12 @@ public final class VortexGramHooks {
                     // Plump teardrop edge droplets peeling off as the drop stretches away from the button
                     float s = 0.02f + r1 * elasticSnapS;
                     spawnT[i] = s * headDurationSec;
-                    life[i] = (0.44f + r2 * 0.36f) * durationScale;
+                    life[i] = (0.44f + r2 * 0.36f) * DURATION_SCALE;
                     evaluateHead(s, tmp);
                     float pnx = -tmp[3];
                     float pny = tmp[2];
                     float side = (r4 - 0.5f) * 2f;
-                    float dropHalfW = (9f + 6f * (s / Math.max(0.15f, elasticSnapS))) * density * startThicknessScale;
+                    float dropHalfW = (9f + 6f * (s / Math.max(0.15f, elasticSnapS))) * density * START_THICKNESS_SCALE;
                     originX[i] = tmp[0] + pnx * side * dropHalfW;
                     originY[i] = tmp[1] + pny * side * dropHalfW;
                     velX[i] = tmp[2] * (10f + r5 * 20f) * density + pnx * side * (8f + r3 * 14f) * density;
@@ -2664,7 +2646,7 @@ public final class VortexGramHooks {
                 } else {
                     float s = 0.06f + r1 * 0.92f;
                     spawnT[i] = s * headDurationSec;
-                    life[i] = (0.62f + r2 * 0.54f) * durationScale;
+                    life[i] = (0.62f + r2 * 0.54f) * DURATION_SCALE;
 
                     evaluateHead(s, tmp);
                     float hx = tmp[0];
@@ -2724,7 +2706,7 @@ public final class VortexGramHooks {
 
                 float s = 0.08f + r1 * 0.88f;
                 moteSpawnT[i] = s * headDurationSec;
-                moteLife[i] = (0.58f + r2 * 0.50f) * durationScale;
+                moteLife[i] = (0.58f + r2 * 0.50f) * DURATION_SCALE;
 
                 evaluateHead(s, tmp);
                 float pnx = -tmp[3];
@@ -2738,7 +2720,7 @@ public final class VortexGramHooks {
                 moteVy[i] = pny * (float) Math.cos(ang) * (11f + r3 * 18f) * density + tmp[3] * (5f * density);
                 motePhase[i] = ang;
                 moteOrbit[i] = (9f + r4 * 16f) * density * swScale;
-                moteSize[i] = (3.4f + r2 * 4.6f) * density * (0.85f + 0.15f * sizeScale);
+                moteSize[i] = (3.4f + r2 * 4.6f) * density * (0.85f + 0.15f * SIZE_SCALE);
             }
 
             // 3. Pre-bake 6 airy Saved-Messages outline clouds emerging in the dissolve phase
@@ -2751,19 +2733,19 @@ public final class VortexGramHooks {
                 float r3 = rand01(seed);
 
                 float s = 0.58f + (i / (float) CLOUD_COUNT) * 0.38f;
-                cloudSpawnT[i] = s * headDurationSec + 0.16f * durationScale;
-                cloudLife[i] = (0.68f + r1 * 0.32f) * durationScale;
+                cloudSpawnT[i] = s * headDurationSec + 0.16f * DURATION_SCALE;
+                cloudLife[i] = (0.68f + r1 * 0.32f) * DURATION_SCALE;
 
                 evaluateHead(s, tmp);
                 float pnx = -tmp[3];
                 float pny = tmp[2];
-                float spread = ((i % 2 == 0 ? 1f : -1f) * (14f + r2 * 22f)) * density * sizeScale;
+                float spread = ((i % 2 == 0 ? 1f : -1f) * (14f + r2 * 22f)) * density * SIZE_SCALE;
 
                 cloudOx[i] = tmp[0] + pnx * spread;
                 cloudOy[i] = tmp[1] + pny * spread;
                 cloudVx[i] = windX * (0.60f + r3 * 0.45f) + pnx * (spread * 0.38f);
                 cloudVy[i] = windY * (0.72f + r1 * 0.45f) - (16f * density);
-                cloudScale[i] = (0.82f + r2 * 0.42f) * density * cloudScaleMul;
+                cloudScale[i] = (0.82f + r2 * 0.42f) * density * CLOUD_SCALE_MUL;
                 cloudRot[i] = (r3 - 0.5f) * 16f;
             }
         }
@@ -2785,8 +2767,8 @@ public final class VortexGramHooks {
             float sSpan = sNow - sTail;
             if (sSpan < 0.003f) return;
 
-            float baseHalfW = 9.5f * density * startThicknessScale * (1f - 0.55f * tailDetach);
-            float domeHalfW = (11.5f + 6.5f * p) * density * startThicknessScale;
+            float baseHalfW = 9.5f * density * START_THICKNESS_SCALE * (1f - 0.55f * tailDetach);
+            float domeHalfW = (11.5f + 6.5f * p) * density * START_THICKNESS_SCALE;
 
             for (int k = 0; k <= TEARDROP_SAMPLES; k++) {
                 float u = k / (float) TEARDROP_SAMPLES; // 0 = tail near button, 1 = rounded front dome
@@ -2877,7 +2859,7 @@ public final class VortexGramHooks {
             }
             if (valid < 3) return;
 
-            float swScale = sizeScale * widthScale;
+            float swScale = SIZE_SCALE * WIDTH_SCALE;
             for (int strand = 0; strand < 3; strand++) {
                 float strandPhase = strand * 2.0943951f;
                 float maxHalfW = (strand == 0 ? 20f : (strand == 1 ? 16f : 11f)) * density * swScale;
@@ -2946,7 +2928,7 @@ public final class VortexGramHooks {
             }
             if (valid < 2) return;
 
-            float swScale = sizeScale * widthScale;
+            float swScale = SIZE_SCALE * WIDTH_SCALE;
             for (int i = valid - 1; i >= 1; i--) {
                 float frac = i / (float) CONE_SEGMENTS;
                 float w = 1f - frac;
@@ -3135,7 +3117,7 @@ public final class VortexGramHooks {
             }
 
             // 8. Layer 6: 6 airy Saved-Messages outline clouds emerging from the mist
-            if (cloudScaleMul > 0.05f) {
+            if (CLOUD_SCALE_MUL > 0.05f) {
                 for (int i = 0; i < CLOUD_COUNT; i++) {
                     float age = t - cloudSpawnT[i];
                     if (age <= 0f) continue;
@@ -3224,24 +3206,15 @@ public final class VortexGramHooks {
             float btnScreenY = loc[1] + shareY + 16f * density;
             boolean dark = isTelegramThemeDark(ctx);
             int accent = resolveTelegramCometAccent(ctx, dark);
-            float sizeScale = VortexGramPrefs.getCometSizeScale(ctx);
-            float widthScale = VortexGramPrefs.getCometWidthScale(ctx);
-            float durationScale = VortexGramPrefs.getCometDurationScale(ctx);
-            float cloudScale = VortexGramPrefs.getCometCloudScale(ctx);
-            float elasticScale = VortexGramPrefs.getCometElasticScale(ctx);
-            float startThicknessScale = VortexGramPrefs.getCometStartThicknessScale(ctx);
-
             VortexQuickSaveOverlay overlay = new VortexQuickSaveOverlay(
-                ctx, btnScreenX, btnScreenY, accent, dark,
-                sizeScale, widthScale, durationScale, cloudScale, elasticScale, startThicknessScale
+                ctx, btnScreenX, btnScreenY, accent, dark
             );
             decorGroup.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
             overlay.postInvalidateOnAnimation();
-            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex_v15_plump_start, sand=3400, motes=170, clouds=6"
-                + ", scale=" + sizeScale + "/" + widthScale + "/" + durationScale + "/" + cloudScale + "/" + elasticScale + "/" + startThicknessScale
+            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex_v15_final, sand=3400, motes=170, clouds=6"
                 + ", theme=" + (dark ? "dark" : "light")
                 + ", accent=#" + String.format(Locale.US, "%06X", (accent & 0x00FFFFFF))
                 + ", start=(" + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");
