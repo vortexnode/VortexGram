@@ -76,6 +76,9 @@ public final class VortexGramPrefs {
     public static final String KEY_SMART_BTN_SURFACE = "vg_smart_btn_surface";
     public static final int SMART_SURFACE_LIQUID_GLASS = 0;
     public static final int SMART_SURFACE_MONET_GLASS = 1;
+    public static final String KEY_SMART_BTN_ANIM = "vg_smart_btn_anim";
+    public static final int SMART_ANIM_ADAPTIVE_CENTER = 0;
+    public static final int SMART_ANIM_FIXED_LOCAL = 1;
     public static final String KEY_EXTENDED_SHARE_MENU = "vg_extended_share_menu";
     public static final String KEY_COLLAPSE_LONG_POSTS = "vg_collapse_long_posts";
     public static final String KEY_COLLAPSE_LONG_POSTS_LINES = "vg_collapse_long_posts_lines";
@@ -925,6 +928,18 @@ public final class VortexGramPrefs {
         SharedPreferences p = prefs(ctx);
         int clamped = (surface == SMART_SURFACE_MONET_GLASS) ? SMART_SURFACE_MONET_GLASS : SMART_SURFACE_LIQUID_GLASS;
         if (p != null) p.edit().putInt(KEY_SMART_BTN_SURFACE, clamped).apply();
+    }
+
+    public static int getSmartBtnAnim(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = p != null ? p.getInt(KEY_SMART_BTN_ANIM, SMART_ANIM_ADAPTIVE_CENTER) : SMART_ANIM_ADAPTIVE_CENTER;
+        return (v == SMART_ANIM_FIXED_LOCAL) ? SMART_ANIM_FIXED_LOCAL : SMART_ANIM_ADAPTIVE_CENTER;
+    }
+
+    public static void setSmartBtnAnim(Context ctx, int mode) {
+        SharedPreferences p = prefs(ctx);
+        int clamped = (mode == SMART_ANIM_FIXED_LOCAL) ? SMART_ANIM_FIXED_LOCAL : SMART_ANIM_ADAPTIVE_CENTER;
+        if (p != null) p.edit().putInt(KEY_SMART_BTN_ANIM, clamped).apply();
     }
 
     public static boolean isExtendedShareMenuEnabled(Context ctx) {

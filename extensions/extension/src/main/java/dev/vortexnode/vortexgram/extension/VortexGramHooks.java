@@ -2179,10 +2179,9 @@ public final class VortexGramHooks {
      *   stardust dissolve wave (velocity += (19 * sign(vx) * (1 - ef), -65) * dt * dp * pf).
      */
     private static final class VortexQuickSaveOverlay extends View {
-        private static final int PARTICLE_COUNT = 1200;
-        private static final long TOTAL_MS = 1680L;
-        private static final float P1_END_MS = 520f;
-        private static final float P2_END_MS = 840f;
+        private static final int PARTICLE_COUNT = 1500;
+        private static final float HOLD_MS = 310f;
+        private static final float DISSOLVE_MS = 840f;
 
         // 3 Telegram Lmsa size buckets x 3 color buckets = 9 batched drawPoints calls per frame
         private static final int SIZE_BUCKETS = 3;
@@ -2192,8 +2191,14 @@ public final class VortexGramHooks {
         private final float startX;
         private final float startY;
         private final float density;
+        private final int animMode;
         private final int[] palette = new int[COLOR_BUCKETS];
         private final long startTime;
+
+        // Dynamic per-launch timing (adapted to distance in CENTER mode, uniform in LOCAL mode)
+        private float p1EndMs = 440f;
+        private float p2EndMs = 440f + HOLD_MS;
+        private float totalMs = 440f + HOLD_MS + DISSOLVE_MS;
 
         // Per-particle target inside Telegram Cloud silhouette
         private final float[] tx = new float[PARTICLE_COUNT];
@@ -2211,7 +2216,6 @@ public final class VortexGramHooks {
         private final float[] p1Dur = new float[PARTICLE_COUNT];
         private final byte[] sizeBucket = new byte[PARTICLE_COUNT];
         private final byte[] colorBucket = new byte[PARTICLE_COUNT];
-        private final float[] phase = new float[PARTICLE_COUNT];
 
         // Phase 3 ThanosEffect (res/8wb.glsl) live state
         private final float[] uvX = new float[PARTICLE_COUNT];
@@ -2237,11 +2241,12 @@ public final class VortexGramHooks {
         private float centerY;
         private float cloudUnit;
 
-        VortexQuickSaveOverlay(Context ctx, float sx, float sy, int accent) {
+        VortexQuickSaveOverlay(Context ctx, float sx, float sy, int accent, int mode) {
             super(ctx);
             this.startX = sx;
             this.startY = sy;
             this.density = ctx.getResources().getDisplayMetrics().density;
+            this.animMode = mode;
             this.palette[0] = Color.WHITE;
             this.palette[1] = blendWithWhite(accent, 0.56f);
             this.palette[2] = accent;
@@ -2298,9 +2303,48 @@ public final class VortexGramHooks {
         private void ensureParticles(int w, int h) {
             if (initialized || w <= 0 || h <= 0) return;
             initialized = true;
-            centerX = w * 0.5f;
-            centerY = h * 0.46f;
             cloudUnit = 4.15f * density; // ~74dp wide luminous Telegram Cloud
+
+            float screenMidX = w * 0.50f;
+            float screenMidY = h * 0.46f;
+            float baseArc1;
+            float baseArc2;
+            float arcSpread1;
+            float arcSpread2;
+
+            if (animMode == VortexGramPrefs.SMART_ANIM_FIXED_LOCAL) {
+                // Option 2: Fixed ~172dp trajectory near the pressed Smart Button toward screen center
+                float vxToMid = screenMidX - startX;
+                float vyToMid = (screenMidY - 20f * density) - startY;
+                float rawDist = (float) Math.hypot(vxToMid, vyToMid);
+                float ux = (rawDist > 1f) ? (vxToMid / rawDist) : -0.85f;
+                float uy = (rawDist > 1f) ? (vyToMid / rawDist) : -0.52f;
+                float fixedDist = 172f * density;
+                float minX = 86f * density;
+                float maxX = Math.max(minX, w - 86f * density);
+                float minY = 152f * density; // Clear below top "Forwarded to Saved Messages" bulletin
+                float maxY = Math.max(minY, h - 126f * density);
+                centerX = Math.max(minX, Math.min(maxX, startX + ux * fixedDist));
+                centerY = Math.max(minY, Math.min(maxY, startY + uy * fixedDist));
+                p1EndMs = 420f;
+                baseArc1 = 42f * density;
+                arcSpread1 = 56f * density;
+                baseArc2 = 18f * density;
+                arcSpread2 = 36f * density;
+            } else {
+                // Option 1: Stable center target with distance-adaptive flight duration & Bezier arc
+                centerX = screenMidX;
+                centerY = screenMidY;
+                float rawDist = (float) Math.hypot(centerX - startX, centerY - startY);
+                float distFrac = Math.max(0f, Math.min(1f, rawDist / (420f * density)));
+                p1EndMs = 340f + 200f * distFrac; // 340ms (mid-screen) .. 540ms (bottom-screen)
+                baseArc1 = Math.max(26f * density, Math.min(78f * density, rawDist * 0.22f));
+                arcSpread1 = Math.max(42f * density, Math.min(92f * density, rawDist * 0.28f));
+                baseArc2 = Math.max(12f * density, Math.min(34f * density, rawDist * 0.10f));
+                arcSpread2 = Math.max(26f * density, Math.min(54f * density, rawDist * 0.15f));
+            }
+            p2EndMs = p1EndMs + HOLD_MS;
+            totalMs = p2EndMs + DISSOLVE_MS;
 
             float dxMain = centerX - startX;
             float dyMain = centerY - startY;
@@ -2308,15 +2352,15 @@ public final class VortexGramHooks {
             if (dist < 1f) dist = 1f;
             float dirX = dxMain / dist;
             float dirY = dyMain / dist;
-            // Perpendicular swirl axis (curves gracefully inward like Lmsa vortex ribbon)
             float swirlSign = (startX >= centerX) ? -1f : 1f;
             float perpX = -dirY * swirlSign;
             float perpY = dirX * swirlSign;
+            float liftY = (startY > centerY) ? -16f * density : -6f * density;
 
             long seed = startTime ^ 0x5DEECE66DL;
             int i = 0;
             int tries = 0;
-            while (i < PARTICLE_COUNT && tries < 24000) {
+            while (i < PARTICLE_COUNT && tries < 30000) {
                 tries++;
                 seed = nextRand(seed);
                 float rx = rand01(seed) * 18.0f - 9.0f;
@@ -2327,7 +2371,6 @@ public final class VortexGramHooks {
                 tx[i] = rx * cloudUnit;
                 ty[i] = ry * cloudUnit;
 
-                // Normalized left-to-right diagonal wave coordinate for Phase 3 ThanosEffect
                 float normX = (rx + 9.0f) / 18.0f;
                 float normY = (6.0f - ry) / 11.2f;
                 seed = nextRand(seed);
@@ -2340,27 +2383,31 @@ public final class VortexGramHooks {
                 float r4 = rand01(seed);
 
                 uvX[i] = Math.max(0f, Math.min(1f, normX * 0.80f + normY * 0.20f + (r1 - 0.5f) * 0.14f));
-                p1Delay[i] = r2 * 0.28f;
+
+                // Comet-tail density gradient: 82% tight luminous core, 18% trailing stardust sparks
+                boolean isCometTail = (r4 > 0.82f);
+                p1Delay[i] = isCometTail ? (0.22f + r2 * 0.22f) : (r2 * 0.22f);
                 p1Dur[i] = 1f - p1Delay[i];
-                phase[i] = r3 * 6.283185f;
 
                 // Lmsa initial radial peel/burst around the Smart Button
                 float burstAngle = r4 * 6.283185f;
-                float burstRad = (8f + r1 * 28f) * density;
+                float burstRad = (7f + r1 * (isCometTail ? 34f : 24f)) * density;
                 bx[i] = (float) Math.cos(burstAngle) * burstRad;
                 by[i] = (float) Math.sin(burstAngle) * burstRad;
 
-                // Cubic Bezier vortex ribbon: P1 arcs out smoothly, P2 funnels tightly into cloud
-                float arc1 = (58f + (r3 - 0.35f) * 95f) * density;
+                // Cubic Bezier vortex ribbon: scaled smoothly to real travel distance
+                float arc1 = baseArc1 + (r3 - 0.38f) * arcSpread1;
                 c1x[i] = startX + dxMain * 0.30f + perpX * arc1;
-                c1y[i] = startY + dyMain * 0.30f + perpY * arc1 - 18f * density;
+                c1y[i] = startY + dyMain * 0.30f + perpY * arc1 + liftY;
 
-                float arc2 = (22f + (r4 - 0.5f) * 52f) * density;
-                c2x[i] = centerX + tx[i] * 1.18f - dirX * (dist * 0.20f) + perpX * arc2;
-                c2y[i] = centerY + ty[i] * 1.18f - dirY * (dist * 0.20f) + perpY * arc2;
+                float arc2 = baseArc2 + (r4 - 0.50f) * arcSpread2;
+                c2x[i] = centerX + tx[i] * 1.15f - dirX * (dist * 0.20f) + perpX * arc2;
+                c2y[i] = centerY + ty[i] * 1.15f - dirY * (dist * 0.20f) + perpY * arc2;
 
-                // Size & color distribution matching Lmsa luminous dust
-                sizeBucket[i] = (byte) (r1 < 0.48f ? 0 : (r1 < 0.84f ? 1 : 2));
+                // Size & color distribution matching Lmsa luminous dust (comet tail leans finer)
+                sizeBucket[i] = isCometTail
+                    ? (byte) (r1 < 0.72f ? 0 : 1)
+                    : (byte) (r1 < 0.45f ? 0 : (r1 < 0.82f ? 1 : 2));
                 colorBucket[i] = (byte) (r2 < 0.56f ? 0 : (r2 < 0.85f ? 1 : 2));
                 i++;
             }
@@ -2426,19 +2473,19 @@ public final class VortexGramHooks {
             float dt = Math.min(0.033f, Math.max(0.001f, (now - lastFrameMs) / 1000f));
             lastFrameMs = now;
 
-            if (elapsed >= TOTAL_MS) {
+            if (elapsed >= totalMs) {
                 removeSelf();
                 return;
             }
 
             // Gentle weightless upward drift across Phases 2 & 3
-            float driftProgress = Math.max(0f, (elapsed - P1_END_MS) / (TOTAL_MS - P1_END_MS));
+            float driftProgress = Math.max(0f, (elapsed - p1EndMs) / (totalMs - p1EndMs));
             float cloudCx = centerX + 5f * density * driftProgress;
             float cloudCy = centerY - 16f * density * driftProgress;
 
-            if (elapsed < P1_END_MS) {
-                // Phase 1: Lmsa vortex suction stream from Smart Button -> center Telegram Cloud
-                float p1 = elapsed / P1_END_MS;
+            if (elapsed < p1EndMs) {
+                // Phase 1: Lmsa vortex suction stream with comet tail from Smart Button -> cloud
+                float p1 = elapsed / p1EndMs;
                 resetBatches();
                 for (int i = 0; i < PARTICLE_COUNT; i++) {
                     float t = (p1 - p1Delay[i]) / p1Dur[i];
@@ -2459,7 +2506,7 @@ public final class VortexGramHooks {
                     float y = b0 * startY + b1 * c1y[i] + b2 * c2y[i] + b3 * endY;
 
                     // Exact Lmsa initial burst impulse: (1 - exp(-age / 0.045)) * (1 - u)^2
-                    float ageSec = t * (P1_END_MS / 1000f);
+                    float ageSec = t * (p1EndMs / 1000f);
                     float burstDecay = (1f - (float) Math.exp(-ageSec / 0.045f)) * inv * inv;
                     x += bx[i] * burstDecay;
                     y += by[i] * burstDecay;
@@ -2475,10 +2522,10 @@ public final class VortexGramHooks {
                 }
                 int streamAlpha = Math.round(252f * Math.min(1f, p1 * 4.5f));
                 flushBatches(canvas, streamAlpha);
-            } else if (elapsed < P2_END_MS) {
+            } else if (elapsed < p2EndMs) {
                 // Phase 2: Pure luminous Telegram Cloud coalesces (zero circular backdrop)
-                float p2 = (elapsed - P1_END_MS) / (P2_END_MS - P1_END_MS);
-                float cloudAlpha = Math.min(1f, p2 / 0.38f);
+                float p2 = (elapsed - p1EndMs) / (p2EndMs - p1EndMs);
+                float cloudAlpha = Math.min(1f, p2 / 0.36f);
                 float scale = 0.96f + 0.05f * (float) Math.sin(Math.min(1f, p2 / 0.65f) * Math.PI * 0.65);
 
                 buildCloudContourPath(cloudPath, cloudCx, cloudCy, cloudUnit * scale);
@@ -2499,8 +2546,8 @@ public final class VortexGramHooks {
             } else {
                 // Phase 3: Exact Telegram ThanosEffect (res/8wb.glsl) diagonal wave dissolve
                 initPhase3Thanos(cloudCx, cloudCy);
-                float phaseSec = (elapsed - P2_END_MS) / 1000f;
-                float p3 = Math.min(1f, (elapsed - P2_END_MS) / (TOTAL_MS - P2_END_MS));
+                float phaseSec = (elapsed - p2EndMs) / 1000f;
+                float p3 = Math.min(1f, (elapsed - p2EndMs) / (totalMs - p2EndMs));
 
                 // Feathered DST_IN dissolve of the solid cloud vector synced with uvX wave front
                 float cloudRemain = Math.max(0f, 1f - p3 / 0.68f);
@@ -2526,9 +2573,8 @@ public final class VortexGramHooks {
                     canvas.restoreToCount(layer);
                 }
 
-                // Step all 1,200 ThanosEffect grains using exact res/8wb.glsl equations
+                // Step all 1,500 ThanosEffect grains using exact res/8wb.glsl equations
                 float effectFraction = Math.max(0f, Math.min(0.35f, phaseSec)) / 0.35f;
-                // Draw in 3 alpha bands (bright / mid / faint) for crisp stardust fade-out
                 int[] bandAlpha = { 248, 165, 82 };
                 for (int band = 0; band < 3; band++) {
                     resetBatches();
@@ -2537,7 +2583,6 @@ public final class VortexGramHooks {
                         if (pf <= 0f) continue;
 
                         if (band == 0) {
-                            // Integrate physics once per frame (during band 0 pass)
                             px[i] += vx[i] * dt * pf;
                             py[i] += vy[i] * dt * pf;
                             float signX = (vx[i] >= 0f) ? 1f : -1f;
@@ -2591,15 +2636,17 @@ public final class VortexGramHooks {
             float btnScreenX = loc[0] + shareX + 16f * density;
             float btnScreenY = loc[1] + shareY + 16f * density;
             int accent = VortexGramOneUi.getAccentColor(ctx);
+            int animMode = VortexGramPrefs.getSmartBtnAnim(ctx);
 
-            VortexQuickSaveOverlay overlay = new VortexQuickSaveOverlay(ctx, btnScreenX, btnScreenY, accent);
+            VortexQuickSaveOverlay overlay = new VortexQuickSaveOverlay(ctx, btnScreenX, btnScreenY, accent, animMode);
             decorGroup.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
             overlay.postInvalidateOnAnimation();
-            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (particles=1200, start=("
-                + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");
+            VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (mode="
+                + (animMode == VortexGramPrefs.SMART_ANIM_FIXED_LOCAL ? "local" : "center")
+                + ", particles=1500, start=(" + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");
         } catch (Throwable t) {
             try {
                 VortexGramLogManager.w(cell.getContext(), "[SmartSaveAnim] error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
