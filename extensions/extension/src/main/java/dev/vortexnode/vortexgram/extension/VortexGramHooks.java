@@ -5213,11 +5213,17 @@ public final class VortexGramHooks {
         return null;
     }
 
-    public static boolean shouldForceNeedDrawShareButton(Object msgObj) {
-        if (msgObj == null) return false;
+    /**
+     * Tri-state resolver for MessageObject.needDrawShareButton():
+     * -1 = feature disabled / service message (fall through to stock Telegram)
+     *  0 = force hide (filtered out as short low-value message in DM/group)
+     *  1 = force show (passed smart filter)
+     */
+    public static int resolveNeedDrawShareButton(Object msgObj) {
+        if (msgObj == null) return -1;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx == null || !VortexGramPrefs.isQuickShareButtonEnabled(ctx)) return false;
+            if (ctx == null || !VortexGramPrefs.isQuickShareButtonEnabled(ctx)) return -1;
             Field ownerF = sQuickShareMsgOwnerField;
             if (ownerF == null || ownerF.getDeclaringClass() != msgObj.getClass()) {
                 for (Field cand : msgObj.getClass().getDeclaredFields()) {
@@ -5229,19 +5235,19 @@ public final class VortexGramHooks {
                     }
                 }
             }
-            if (ownerF == null) return false;
+            if (ownerF == null) return -1;
             Object owner = ownerF.get(msgObj);
-            if (owner == null) return false;
-            if (owner.getClass().getName().contains("TL_messageService")) return false;
+            if (owner == null) return -1;
+            if (owner.getClass().getName().contains("TL_messageService")) return -1;
             Field idF = sQuickShareMsgIdField;
             if (idF == null) {
                 idF = owner.getClass().getField("id");
                 sQuickShareMsgIdField = idF;
             }
-            if (idF.getInt(owner) <= 0) return false;
-            return shouldPassSmartActionFilter(owner);
+            if (idF.getInt(owner) <= 0) return -1;
+            return shouldPassSmartActionFilter(owner) ? 1 : 0;
         } catch (Throwable ignored) {
-            return false;
+            return -1;
         }
     }
 

@@ -1123,10 +1123,14 @@ val extendedMessageActionsPatch = bytecodePatch(
                 }?.addInstructions(
                     0,
                     """
-                        invoke-static/range {p0 .. p0}, $HOOKS_CLASS->shouldForceNeedDrawShareButton(Ljava/lang/Object;)Z
+                        invoke-static/range {p0 .. p0}, $HOOKS_CLASS->resolveNeedDrawShareButton(Ljava/lang/Object;)I
                         move-result v0
-                        if-eqz v0, :vgram_orig_need_share
+                        if-ltz v0, :vgram_orig_need_share
+                        if-eqz v0, :vgram_hide_share
                         const/4 v0, 0x1
+                        return v0
+                        :vgram_hide_share
+                        const/4 v0, 0x0
                         return v0
                         :vgram_orig_need_share
                         nop
