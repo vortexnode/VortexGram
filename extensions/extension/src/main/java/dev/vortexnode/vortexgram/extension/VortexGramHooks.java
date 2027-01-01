@@ -2196,6 +2196,7 @@ public final class VortexGramHooks {
         private final long startTime;
 
         private final float sizeScale;
+        private final float widthScale;
         private final float durationScale;
         private final float cloudScaleMul;
 
@@ -2297,6 +2298,7 @@ public final class VortexGramHooks {
                 int accent,
                 boolean dark,
                 float sizeScale,
+                float widthScale,
                 float durationScale,
                 float cloudScaleMul) {
             super(ctx);
@@ -2306,6 +2308,7 @@ public final class VortexGramHooks {
             this.isDark = dark;
             this.startTime = SystemClock.uptimeMillis();
             this.sizeScale = Math.max(0.70f, Math.min(1.80f, sizeScale));
+            this.widthScale = Math.max(0.50f, Math.min(2.00f, widthScale));
             this.durationScale = Math.max(0.70f, Math.min(1.80f, durationScale));
             this.cloudScaleMul = Math.max(0.0f, Math.min(1.80f, cloudScaleMul));
 
@@ -2664,7 +2667,7 @@ public final class VortexGramHooks {
                     float radialBand = (r4 < 0.74f)
                         ? (0.42f + 0.58f * (r4 / 0.74f))
                         : (0.10f + 0.48f * ((r4 - 0.74f) / 0.26f));
-                    float spawnR = (17f * (1f - s * 0.12f)) * density * sizeScale * radialBand;
+                    float spawnR = (17f * (1f - s * 0.12f)) * density * sizeScale * widthScale * radialBand;
 
                     originX[i] = hx + pnx * (float) Math.cos(phase) * spawnR + tx * ((r5 - 0.5f) * 6f * density);
                     originY[i] = hy + pny * (float) Math.cos(phase) * spawnR + ty * ((r5 - 0.5f) * 6f * density);
@@ -2676,7 +2679,7 @@ public final class VortexGramHooks {
                     velY[i] = pny * outSpeed + ty * alongSpeed;
 
                     helixPhase[i] = phase;
-                    helixRadius[i] = (11f + radialBand * 18f) * density * sizeScale * (0.86f + 0.32f * s);
+                    helixRadius[i] = (11f + radialBand * 18f) * density * sizeScale * widthScale * (0.86f + 0.32f * s);
                     helixSpeed[i] = 2.8f + (strand * 0.30f) + r5 * 0.72f;
                     windScale[i] = 0.55f + r4 * 1.12f;
 
@@ -2711,14 +2714,14 @@ public final class VortexGramHooks {
                 float pnx = -tmp[3];
                 float pny = tmp[2];
                 float ang = (i % 3) * 2.0943951f + s * 11.0f + (r3 - 0.5f) * 0.60f;
-                float rOff = (9f + r4 * 16f) * density * sizeScale;
+                float rOff = (9f + r4 * 16f) * density * sizeScale * widthScale;
 
                 moteOx[i] = tmp[0] + pnx * (float) Math.cos(ang) * rOff;
                 moteOy[i] = tmp[1] + pny * (float) Math.cos(ang) * rOff;
                 moteVx[i] = pnx * (float) Math.cos(ang) * (11f + r3 * 18f) * density + tmp[2] * (5f * density);
                 moteVy[i] = pny * (float) Math.cos(ang) * (11f + r3 * 18f) * density + tmp[3] * (5f * density);
                 motePhase[i] = ang;
-                moteOrbit[i] = (9f + r4 * 16f) * density * sizeScale;
+                moteOrbit[i] = (9f + r4 * 16f) * density * sizeScale * widthScale;
                 moteSize[i] = (3.4f + r2 * 4.6f) * density * (0.85f + 0.15f * sizeScale);
             }
 
@@ -2770,8 +2773,8 @@ public final class VortexGramHooks {
             // Soft, airy translucent gas veils ONLY (zero hard outline strokes)
             for (int strand = 0; strand < 3; strand++) {
                 float strandPhase = strand * 2.0943951f;
-                float maxHalfW = (strand == 0 ? 20f : (strand == 1 ? 16f : 11f)) * density * sizeScale;
-                float orbitAmp = (strand == 0 ? 12f : (strand == 1 ? 9.5f : 6.5f)) * density * sizeScale;
+                float maxHalfW = (strand == 0 ? 20f : (strand == 1 ? 16f : 11f)) * density * sizeScale * widthScale;
+                float orbitAmp = (strand == 0 ? 12f : (strand == 1 ? 9.5f : 6.5f)) * density * sizeScale * widthScale;
 
                 for (int k = 0; k < valid; k++) {
                     float frac = k / (float) RIBBON_SAMPLES;
@@ -2849,14 +2852,14 @@ public final class VortexGramHooks {
                 int outerAlpha = Math.round((isDark ? 105f : 86f) * w2 * headFade);
                 if (outerAlpha > 3) {
                     coneOuterPaint.setColor(applyAlpha(vividAccentColor, outerAlpha));
-                    coneOuterPaint.setStrokeWidth((3.0f + 22f * w2) * density * sizeScale * headScale);
+                    coneOuterPaint.setStrokeWidth((3.0f + 22f * w2) * density * sizeScale * widthScale * headScale);
                     canvas.drawPath(conePath, coneOuterPaint);
                 }
 
                 int innerAlpha = Math.round((isDark ? 165f : 140f) * w3 * headFade);
                 if (innerAlpha > 4) {
                     coneInnerPaint.setColor(applyAlpha(brightCoreColor, innerAlpha));
-                    coneInnerPaint.setStrokeWidth((1.4f + 9.0f * w3) * density * sizeScale * headScale);
+                    coneInnerPaint.setStrokeWidth((1.4f + 9.0f * w3) * density * sizeScale * widthScale * headScale);
                     canvas.drawPath(conePath, coneInnerPaint);
                 }
             }
@@ -3110,11 +3113,12 @@ public final class VortexGramHooks {
             boolean dark = isTelegramThemeDark(ctx);
             int accent = resolveTelegramCometAccent(ctx, dark);
             float sizeScale = VortexGramPrefs.getCometSizeScale(ctx);
+            float widthScale = VortexGramPrefs.getCometWidthScale(ctx);
             float durationScale = VortexGramPrefs.getCometDurationScale(ctx);
             float cloudScale = VortexGramPrefs.getCometCloudScale(ctx);
 
             VortexQuickSaveOverlay overlay = new VortexQuickSaveOverlay(
-                ctx, btnScreenX, btnScreenY, accent, dark, sizeScale, durationScale, cloudScale
+                ctx, btnScreenX, btnScreenY, accent, dark, sizeScale, widthScale, durationScale, cloudScale
             );
             decorGroup.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -3122,7 +3126,7 @@ public final class VortexGramHooks {
             ));
             overlay.postInvalidateOnAnimation();
             VortexGramLogManager.d(ctx, "[SmartSaveAnim] launched (comet_vortex_v10, sand=3400, motes=170, clouds=6"
-                + ", scale=" + sizeScale + "/" + durationScale + "/" + cloudScale
+                + ", scale=" + sizeScale + "/" + widthScale + "/" + durationScale + "/" + cloudScale
                 + ", theme=" + (dark ? "dark" : "light")
                 + ", accent=#" + String.format(Locale.US, "%06X", (accent & 0x00FFFFFF))
                 + ", start=(" + Math.round(btnScreenX) + "," + Math.round(btnScreenY) + "))");

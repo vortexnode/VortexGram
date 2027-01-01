@@ -1923,6 +1923,78 @@ public class VortexGramSettingsActivity extends Activity {
                 false,
                 v -> showSmartBtnSurfaceDialog()
             ));
+            // Temporary dev tuning sliders for Quick Save comet animation (to be removed once final constants are picked)
+            msgCard.addView(VortexGramOneUi.createDivider(this));
+            msgCard.addView(VortexGramOneUi.createSliderRow(
+                this,
+                "Комета: пышность и размер",
+                70, 180, 5,
+                Math.round(VortexGramPrefs.getCometSizeScale(this) * 100f),
+                "%",
+                false,
+                val -> {
+                    float f = val / 100f;
+                    VortexGramPrefs.setCometSizeScale(this, f);
+                    VortexGramLogManager.i(this, "comet_size_scale=" + f);
+                }
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
+            msgCard.addView(VortexGramOneUi.createSliderRow(
+                this,
+                "Комета: ширина и шлейф",
+                50, 200, 5,
+                Math.round(VortexGramPrefs.getCometWidthScale(this) * 100f),
+                "%",
+                false,
+                val -> {
+                    float f = val / 100f;
+                    VortexGramPrefs.setCometWidthScale(this, f);
+                    VortexGramLogManager.i(this, "comet_width_scale=" + f);
+                }
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
+            msgCard.addView(VortexGramOneUi.createSliderRow(
+                this,
+                "Комета: плавность / длительность",
+                70, 180, 5,
+                Math.round(VortexGramPrefs.getCometDurationScale(this) * 100f),
+                "%",
+                false,
+                val -> {
+                    float f = val / 100f;
+                    VortexGramPrefs.setCometDurationScale(this, f);
+                    VortexGramLogManager.i(this, "comet_duration_scale=" + f);
+                }
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
+            msgCard.addView(VortexGramOneUi.createSliderRow(
+                this,
+                "Комета: облачка (0% = выкл)",
+                0, 180, 5,
+                Math.round(VortexGramPrefs.getCometCloudScale(this) * 100f),
+                "%",
+                false,
+                val -> {
+                    float f = val / 100f;
+                    VortexGramPrefs.setCometCloudScale(this, f);
+                    VortexGramLogManager.i(this, "comet_cloud_scale=" + f);
+                }
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
+            msgCard.addView(VortexGramOneUi.createActionRow(
+                this,
+                "Сбросить параметры кометы",
+                "140% / 100% / 130% / 105%",
+                false,
+                v -> {
+                    VortexGramPrefs.setCometSizeScale(this, 1.40f);
+                    VortexGramPrefs.setCometWidthScale(this, 1.00f);
+                    VortexGramPrefs.setCometDurationScale(this, 1.30f);
+                    VortexGramPrefs.setCometCloudScale(this, 1.05f);
+                    VortexGramLogManager.i(this, "comet_scales_reset=1.40/1.00/1.30/1.05");
+                    showPage(PAGE_CHATS, false, false);
+                }
+            ));
             msgCard.addView(VortexGramOneUi.createDivider(this));
             msgCard.addView(VortexGramOneUi.createSwitchRow(
                 this,

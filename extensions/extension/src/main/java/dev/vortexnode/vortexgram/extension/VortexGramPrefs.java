@@ -155,9 +155,10 @@ public final class VortexGramPrefs {
     private static final String KEY_LOG_EXPORT_TREE_URI = "vg_log_export_tree_uri";
     private static final String KEY_LAST_EMERGENCY_DUMP_MS = "vg_last_emergency_dump_ms";
 
-    private static final String KEY_COMET_SIZE_SCALE = "comet_size_scale";
-    private static final String KEY_COMET_DURATION_SCALE = "comet_duration_scale";
-    private static final String KEY_COMET_CLOUD_SCALE = "comet_cloud_scale";
+    public static final String KEY_COMET_SIZE_SCALE = "vg_comet_size_scale";
+    public static final String KEY_COMET_WIDTH_SCALE = "vg_comet_width_scale";
+    public static final String KEY_COMET_DURATION_SCALE = "vg_comet_duration_scale";
+    public static final String KEY_COMET_CLOUD_SCALE = "vg_comet_cloud_scale";
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
     public static final String FEATURE_DISABLE_UPDATES = "feat_disable_updates_010";
@@ -1665,6 +1666,16 @@ public final class VortexGramPrefs {
     public static void setCometSizeScale(Context ctx, float scale) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putFloat(KEY_COMET_SIZE_SCALE, scale).apply();
+    }
+
+    public static float getCometWidthScale(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getFloat(KEY_COMET_WIDTH_SCALE, 1.00f) : 1.00f;
+    }
+
+    public static void setCometWidthScale(Context ctx, float scale) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putFloat(KEY_COMET_WIDTH_SCALE, scale).apply();
     }
 
     public static float getCometDurationScale(Context ctx) {
