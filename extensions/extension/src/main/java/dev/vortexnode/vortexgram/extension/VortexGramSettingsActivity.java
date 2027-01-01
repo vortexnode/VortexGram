@@ -653,7 +653,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
-                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129))),
+                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_131))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -1480,6 +1480,19 @@ public class VortexGramSettingsActivity extends Activity {
                 getRecentChatsCountLabel(),
                 isNew53,
                 v -> showRecentChatsCountDialog()
+            ));
+            card.addView(VortexGramOneUi.createDivider(this));
+            boolean isNew531 = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_131);
+            card.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "cl_search_only_my_chats"),
+                VortexGramLocales.t(this, "cl_search_only_my_chats_sub"),
+                VortexGramPrefs.isSearchOnlyMyChatsEnabled(this),
+                isNew531,
+                checked -> {
+                    VortexGramPrefs.setSearchOnlyMyChatsEnabled(this, checked);
+                    VortexGramLogManager.i(this, "search_only_my_chats=" + checked);
+                }
             ));
             card.addView(VortexGramOneUi.createDivider(this));
         }
@@ -3415,6 +3428,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folders_at_bottom"), "folder tabs bottom bar layout вкладки папок внизу экрана" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_unread_first"), "unread chats first top unmuted непрочитанные первыми сверху незаглушенные" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_recent_chats_bar"), "recent chats floating glass button switch недавние чаты парящая кнопка переключение" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_search_only_my_chats"), "search only my chats global search filter поиск только в моих чатах глобальный поиск каналы" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_recent_chats_count"), "recent chats count limit avatars количество недавних чатов аватарки" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "page_send_confirm"), "confirm send accidental tap подтверждение отправки случайные тапы" },
             { PAGE_SEND_CONFIRM, VortexGramLocales.t(this, "confirm_send_sticker"), "confirm sticker send подтверждение стикеры" },

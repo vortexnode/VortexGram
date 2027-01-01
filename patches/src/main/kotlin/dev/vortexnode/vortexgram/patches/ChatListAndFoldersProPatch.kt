@@ -12,6 +12,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
+import com.android.tools.smali.dexlib2.iface.reference.TypeReference
 
 private const val CHAT_LIST_HELPER_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramChatList;"
 private const val RECENT_CHATS_HELPER_CLASS = "Ldev/vortexnode/vortexgram/extension/VortexGramRecentChats;"
@@ -1814,6 +1815,143 @@ val chatListAndFoldersProPatch = bytecodePatch(
             }
         }
 
+
+        // 5e. Stage 5.3.2: Search only in my chats (suppress global public channels/bots/users in DialogsActivity search)
+        //     Structural chain:
+        //       DialogsActivity ("allowGlobalSearch" -> getBoolean -> iput-boolean -> allowGlobalSearchField)
+        //         -> SearchViewPager.<init> (reads DialogsActivity.allowGlobalSearchField, constructs DialogsSearchAdapter subclass)
+        //         -> DialogsSearchAdapter.<init> (writes p6 into SearchAdapterHelper.allowGlobalResultsField, creates dedicated helper subclass)
+        //         -> SearchAdapterHelper contacts.search RequestDelegate.run (2x iget-boolean allowGlobalResultsField -> hook both)
+        var dialogsSearchHelperType = ""
+        if (dialogsDef != null) {
+            val dlgType = dialogsDef!!.type
+            var allowGlobalSearchField = ""
+            dialogsDef!!.methods.firstOrNull { it.name == "onFragmentCreate" }?.implementation?.instructions?.toList()?.let { insns ->
+                for (i in insns.indices) {
+                    val sRef = (insns[i] as? ReferenceInstruction)?.reference as? StringReference
+                    if (sRef?.string == "allowGlobalSearch") {
+                        for (j in i + 1 until minOf(insns.size, i + 8)) {
+                            if (insns[j].opcode == Opcode.IPUT_BOOLEAN) {
+                                val fRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass == dlgType) {
+                                    allowGlobalSearchField = fRef.name
+                                    break
+                                }
+                            }
+                        }
+                        break
+                    }
+                }
+            }
+
+            if (allowGlobalSearchField.isNotEmpty()) {
+                var dialogsSearchAdapterSuper = ""
+                classDefForEach { cls ->
+                    if (dialogsSearchAdapterSuper.isNotEmpty()) return@classDefForEach
+                    val initM = cls.methods.firstOrNull {
+                        it.name == "<init>" && it.parameters.any { p -> p.type == dlgType }
+                    } ?: return@classDefForEach
+                    val insns = initM.implementation?.instructions?.toList() ?: return@classDefForEach
+                    for (i in insns.indices) {
+                        if (insns[i].opcode == Opcode.IGET_BOOLEAN) {
+                            val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                            if (fRef != null && fRef.definingClass == dlgType && fRef.name == allowGlobalSearchField) {
+                                // Look backwards 1..4 insns for new-instance of DialogsSearchAdapter inner subclass
+                                for (k in maxOf(0, i - 4) until i) {
+                                    if (insns[k].opcode == Opcode.NEW_INSTANCE) {
+                                        val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
+                                        if (tRef != null) {
+                                            val subDef = classDefByOrNull(tRef.type)
+                                            if (subDef?.superclass != null && subDef.superclass != "Ljava/lang/Object;") {
+                                                dialogsSearchAdapterSuper = subDef.superclass!!
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (dialogsSearchAdapterSuper.isNotEmpty()) {
+                    var searchHelperClass = ""
+                    var allowGlobalResultsField = ""
+                    classDefByOrNull(dialogsSearchAdapterSuper)?.let { adapterDef ->
+                        val initM = adapterDef.methods.firstOrNull {
+                            it.name == "<init>" && it.parameters.size >= 6 &&
+                                it.parameters.last().type == "Z" &&
+                                it.parameters.any { p -> p.type == dlgType }
+                        }
+                        val insns = initM?.implementation?.instructions?.toList().orEmpty()
+                        for (i in insns.indices) {
+                            if (insns[i].opcode == Opcode.IPUT_BOOLEAN) {
+                                val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass != dialogsSearchAdapterSuper && fRef.type == "Z") {
+                                    searchHelperClass = fRef.definingClass
+                                    allowGlobalResultsField = fRef.name
+                                    // Look backwards for new-instance of DialogsSearchAdapter's dedicated SearchAdapterHelper subclass
+                                    for (k in i - 1 downTo maxOf(0, i - 15)) {
+                                        if (insns[k].opcode == Opcode.NEW_INSTANCE) {
+                                            val tRef = (insns[k] as? ReferenceInstruction)?.reference as? TypeReference
+                                            if (tRef != null) {
+                                                val cand = classDefByOrNull(tRef.type)
+                                                if (cand?.superclass == searchHelperClass) {
+                                                    dialogsSearchHelperType = tRef.type
+                                                    break
+                                                }
+                                            }
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+
+                    if (searchHelperClass.isNotEmpty() && allowGlobalResultsField.isNotEmpty()) {
+                        var hookedSearchCb = false
+                        classDefForEach { cls ->
+                            if (hookedSearchCb) return@classDefForEach
+                            val runM = cls.methods.firstOrNull {
+                                it.name == "run" && it.parameters.size == 2 &&
+                                    it.parameters[0].type == "Lorg/telegram/tgnet/TLObject;" &&
+                                    it.returnType == "V"
+                            } ?: return@classDefForEach
+                            val insns = runM.implementation?.instructions?.toList() ?: return@classDefForEach
+                            val matchIndices = mutableListOf<Triple<Int, Int, Int>>()
+                            for (i in insns.indices) {
+                                if (insns[i].opcode == Opcode.IGET_BOOLEAN) {
+                                    val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fRef != null && fRef.definingClass == searchHelperClass && fRef.name == allowGlobalResultsField) {
+                                        val two = insns[i] as TwoRegisterInstruction
+                                        if (two.registerA in 0..15 && two.registerB in 0..15) {
+                                            matchIndices.add(Triple(i, two.registerA, two.registerB))
+                                        }
+                                    }
+                                }
+                            }
+                            if (matchIndices.size >= 2) {
+                                val mutRun = mutableClassDefBy(cls).methods.first {
+                                    it.name == runM.name && it.parameters == runM.parameters && it.returnType == runM.returnType
+                                }
+                                for ((idx, destReg, objReg) in matchIndices.reversed()) {
+                                    mutRun.addInstructions(
+                                        idx + 1,
+                                        """
+                                        invoke-static {v$destReg, v$objReg}, $CHAT_LIST_HELPER_CLASS->filterAllowGlobalResults(ZLjava/lang/Object;)Z
+                                        move-result v$destReg
+                                        """.trimIndent(),
+                                    )
+                                }
+                                hookedSearchCb = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
         //    and embed resolved R8 metadata directly in VortexGramChatList meta getters.
         val appLoaderDef = findApplicationLoaderDef()
@@ -1846,7 +1984,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 return-object v0
                 """.trimIndent(),
             )
-            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField|$dfDialogsOnlyField|$dlgFilterTabsField|$dlgUpdateTabsPosMethod|$dlgUpdateListPaddingMethod|${tlUpdateDialogFilterType.toJavaClassName()}|${tlDialogFilterTlType.toJavaClassName()}"
+            val foldersMeta = "${msgCtrlType.toJavaClassName()}|$msgGetFiltersMethod|$msgGetDialogsMethod|$msgIsMutedMethod|$dfIdField|$dfNameField|$dfOrderField|$dfDialogsField|$dlgUpdateTabsMethod|$dlgScrollToFilterMethod|$delegateDialogsField|$dfIncludesDialogMethod|$dfUnreadCountField|${dialogFilterType.toJavaClassName()}|$dfFlagsField|$msgMarkDialogAsReadMethod|$msgMarkMentionsReadMethod|$msgMarkDialogUnreadMethod|$msgLoadDialogsMethod|$msgUnblockPeerMethod|$msgBlockedPeersField|$msgLoadRemoteFiltersMethod|$privacyIsBlockedField|$dfDialogsOnlyField|$dlgFilterTabsField|$dlgUpdateTabsPosMethod|$dlgUpdateListPaddingMethod|${tlUpdateDialogFilterType.toJavaClassName()}|${tlDialogFilterTlType.toJavaClassName()}|${dialogsSearchHelperType.takeIf { it.isNotEmpty() }?.toJavaClassName().orEmpty()}"
             mutHelper.methods.firstOrNull {
                 it.name == "getFoldersMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
             }?.addInstructions(

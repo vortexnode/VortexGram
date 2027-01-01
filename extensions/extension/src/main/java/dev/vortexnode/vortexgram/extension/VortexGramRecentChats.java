@@ -558,9 +558,10 @@ public final class VortexGramRecentChats {
             int btnSize = dp(ctx, 38);
             int marginX = dp(ctx, 10);
 
-            // Accurate topSafeY anchored strictly to BaseFragment.actionBar + visible pinned/player bar
-            int actionBarBottom = resolveActionBarBottom(chatActivityRef.get(), ctx);
-            int topBound = actionBarBottom;
+            // Anchor topSafeY directly below status bar + visual ActionBar header (~56dp),
+            // avoiding Telegram 13.5.0 inflated ActionBar.getBottom() container height.
+            int statusBarH = resolveStatusBarHeight(root, ctx);
+            int topBound = statusBarH + dp(ctx, 56);
             int bottomBound = ph - dp(ctx, 76) - btnSize;
             int count = root.getChildCount();
             for (int i = 0; i < count; i++) {
@@ -575,24 +576,8 @@ public final class VortexGramRecentChats {
                     if (enterTop > ph / 3) {
                         bottomBound = Math.min(bottomBound, enterTop - btnSize - dp(ctx, 8));
                     }
-                    continue;
-                }
-                // Only actual slim top banners directly under ActionBar (pinned message ~48dp, player ~36dp)
-                int cTop = (int) (c.getTop() + c.getTranslationY());
-                int cBot = cTop + ch;
-                if (cTop >= actionBarBottom - dp(ctx, 6)
-                    && cTop <= actionBarBottom + dp(ctx, 56)
-                    && ch >= dp(ctx, 28) && ch <= dp(ctx, 64)
-                    && c.getWidth() >= pw * 0.8f
-                    && c.getAlpha() > 0.5f) {
-                    if (cBot > topBound) {
-                        topBound = cBot;
-                    }
                 }
             }
-            // Hard cap so invisible overlay children can never trap the button in the middle of the screen
-            int maxTopBound = actionBarBottom + dp(ctx, 60);
-            if (topBound > maxTopBound) topBound = maxTopBound;
 
             topSafeY = topBound + dp(ctx, 6);
             bottomSafeY = Math.max(topSafeY + dp(ctx, 8), bottomBound);
@@ -687,7 +672,8 @@ public final class VortexGramRecentChats {
                                 recomputeSafeBoundsAndPosition(true);
                                 VortexGramLogManager.d(ctx, TAG + "snapped side="
                                     + (side == 1 ? "left" : "right")
-                                    + " yFrac=" + String.format(Locale.US, "%.2f", yFrac));
+                                    + " yFrac=" + String.format(Locale.US, "%.2f", yFrac)
+                                    + " topY=" + topSafeY + " botY=" + bottomSafeY);
                             } else if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                                 v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                                 expandAnimated();
@@ -1532,23 +1518,21 @@ public final class VortexGramRecentChats {
         return 0L;
     }
 
-    private static int resolveActionBarBottom(Object chatActivity, Context ctx) {
-        if (chatActivity != null) {
-            try {
-                Field f = findFieldInHierarchy(chatActivity.getClass(), "actionBar");
-                if (f != null) {
-                    Object ab = f.get(chatActivity);
-                    if (ab instanceof View) {
-                        View abv = (View) ab;
-                        int bot = (int) (abv.getBottom() + abv.getTranslationY());
-                        if (bot > dp(ctx, 40) && bot < dp(ctx, 180)) {
-                            return bot;
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
-        }
-        return dp(ctx, 88);
+    private static int resolveStatusBarHeight(View root, Context ctx) {
+        try {
+            if (Build.VERSION.SDK_INT >= 30 && root != null && root.getRootWindowInsets() != null) {
+                int top = root.getRootWindowInsets().getInsets(android.view.WindowInsets.Type.statusBars()).top;
+                if (top > 0 && top < dp(ctx, 80)) return top;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (resId > 0) {
+                int px = ctx.getResources().getDimensionPixelSize(resId);
+                if (px > 0 && px < dp(ctx, 80)) return px;
+            }
+        } catch (Throwable ignored) {}
+        return dp(ctx, 30);
     }
 
     private static View getFragmentView(Object fragment) {

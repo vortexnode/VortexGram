@@ -156,6 +156,7 @@ public final class VortexGramPrefs {
     private static final String KEY_RECENT_CHATS_SIDE = "vg_recent_chats_side";
     private static final String KEY_RECENT_CHATS_Y_FRAC = "vg_recent_chats_y_frac";
     private static final String KEY_RECENT_CHATS_HISTORY = "vg_recent_chats_history";
+    private static final String KEY_SEARCH_ONLY_MY_CHATS = "vg_search_only_my_chats";
     private static final String KEY_PLAY_GIF_AS_VIDEO = "vg_play_gif_as_video";
     private static final String KEY_CUSTOM_FOLDER_ORDER = "vg_custom_folder_order";
     private static final String KEY_LOG_EXPORT_TREE_URI = "vg_log_export_tree_uri";
@@ -213,6 +214,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_CHAT_LIST_PRO_090 = "feat_chat_list_pro_090";
     public static final String FEATURE_CHAT_LIST_FOLDERS_091 = "feat_chat_list_folders_091";
     public static final String FEATURE_CHAT_LIST_STAGE53_129 = "feat_chat_list_stage53_129";
+    public static final String FEATURE_CHAT_LIST_STAGE53_131 = "feat_chat_list_stage53_131";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -266,7 +268,8 @@ public final class VortexGramPrefs {
         FEATURE_ONEUI_FOLDER_CHIP_089,
         FEATURE_CHAT_LIST_PRO_090,
         FEATURE_CHAT_LIST_FOLDERS_091,
-        FEATURE_CHAT_LIST_STAGE53_129
+        FEATURE_CHAT_LIST_STAGE53_129,
+        FEATURE_CHAT_LIST_STAGE53_131
     };
 
     private static volatile Context appContext;
@@ -1685,6 +1688,16 @@ public final class VortexGramPrefs {
     public static void setRecentChatsHistory(Context ctx, String csv) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putString(KEY_RECENT_CHATS_HISTORY, csv != null ? csv : "").apply();
+    }
+
+    public static boolean isSearchOnlyMyChatsEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_SEARCH_ONLY_MY_CHATS, false);
+    }
+
+    public static void setSearchOnlyMyChatsEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_SEARCH_ONLY_MY_CHATS, enabled).apply();
     }
 
     public static boolean isPlayGifAsVideoEnabled(Context ctx) {
