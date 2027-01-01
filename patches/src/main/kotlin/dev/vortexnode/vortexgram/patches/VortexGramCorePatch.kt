@@ -4236,20 +4236,14 @@ val vortexGramCorePatch = bytecodePatch(
                     }
                 }
 
-                // Hook onAttachedToWindow()V right before return-void
+                // Hook onAttachedToWindow()V at index 0 (R8 clobbers p0 before return-void!)
                 val attachM = mutPager.methods.firstOrNull {
                     it.name == "onAttachedToWindow" && it.parameters.isEmpty() && it.returnType == "V"
                 }
-                if (attachM?.implementation != null) {
-                    val insns = attachM.implementation!!.instructions.toList()
-                    val retIndices = insns.indices.filter { insns[it].opcode == Opcode.RETURN_VOID }.reversed()
-                    for (rIdx in retIndices) {
-                        attachM.addInstructions(
-                            rIdx,
-                            "invoke-static/range {p0 .. p0}, $SEARCH_FILTER_CLASS->attachFilterBar(Landroid/widget/FrameLayout;)V",
-                        )
-                    }
-                }
+                attachM?.addInstructions(
+                    0,
+                    "invoke-static/range {p0 .. p0}, $SEARCH_FILTER_CLASS->attachFilterBar(Landroid/widget/FrameLayout;)V",
+                )
 
                 // Hook static page-padding method (FrameLayout, RecyclerListView, int topPad, int botPad, boolean)V
                 val padM = mutPager.methods.firstOrNull {
