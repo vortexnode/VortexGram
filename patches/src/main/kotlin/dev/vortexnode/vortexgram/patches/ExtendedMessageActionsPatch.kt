@@ -862,6 +862,39 @@ val extendedMessageActionsPatch = bytecodePatch(
                         """.trimIndent(),
                     )
                 }
+                // Clamp outgoing wide-album shareX >= 6dp right after all l9 writes converge (after a9=true, before :cond_204 reads l9)
+                // Runs AFTER drawIdx edit above (lower index -> zero shift of drawIdx).
+                if (shareXFieldName != null && shareIconIdx > 30) {
+                    var clampIdx = -1
+                    for (ki in (shareIconIdx - 1) downTo 10) {
+                        val rk = (insns[ki] as? ReferenceInstruction)?.reference
+                        if (insns[ki].opcode == Opcode.IPUT_BOOLEAN &&
+                            rk is FieldReference &&
+                            rk.definingClass == chatCellType &&
+                            rk.type == "Z" &&
+                            insns[ki - 1].opcode == Opcode.CONST_4
+                        ) {
+                            // Verify the next l9 read happens within 20 instructions after ki
+                            val hasSoonL9Read = (ki + 1 until minOf(shareIconIdx, ki + 22)).any { ni ->
+                                val rn = (insns[ni] as? ReferenceInstruction)?.reference
+                                insns[ni].opcode == Opcode.IGET &&
+                                    rn is FieldReference &&
+                                    rn.definingClass == chatCellType &&
+                                    rn.name == shareXFieldName
+                            }
+                            if (hasSoonL9Read) {
+                                clampIdx = ki + 1
+                                break
+                            }
+                        }
+                    }
+                    if (clampIdx > 0) {
+                        m.addInstructions(
+                            clampIdx,
+                            "invoke-static/range {p0 .. p0}, $HOOKS_CLASS->clampSmartShareX(Landroid/view/View;)V",
+                        )
+                    }
+                }
                 // Structural resolution for Quick Share button (ChatMessageCell.drawShareButton byte field)
                 for (k in 0 until minOf(25, insns.size)) {
                     val rk = (insns[k] as? ReferenceInstruction)?.reference
@@ -905,6 +938,39 @@ val extendedMessageActionsPatch = bytecodePatch(
                                 } == true
                         }
                         if (!writesField) continue
+
+                        // Bypass channel-only isChannel() gate before `getCompactContentWidth() - getCompactSideButtonColumn()`
+                        // Uses replaceInstruction only (zero index shift for downstream hooks in setM).
+                        for (ci in 6 until sInsns.size) {
+                            val cr = (sInsns[ci] as? ReferenceInstruction)?.reference as? MethodReference ?: continue
+                            if (cr.definingClass == chatCellType && cr.name == "getCompactSideButtonColumn" && cr.parameterTypes.isEmpty()) {
+                                val hasCompactWidthBefore = (maxOf(0, ci - 4) until ci).any { wi ->
+                                    val wr = (sInsns[wi] as? ReferenceInstruction)?.reference as? MethodReference
+                                    wr != null && wr.definingClass == chatCellType && wr.name == "getCompactContentWidth"
+                                }
+                                if (!hasCompactWidthBefore) continue
+                                for (gi in (ci - 3) downTo maxOf(0, ci - 14)) {
+                                    if (sInsns[gi].opcode == Opcode.IF_NEZ &&
+                                        gi >= 2 &&
+                                        sInsns[gi - 1].opcode == Opcode.MOVE_RESULT &&
+                                        sInsns[gi - 2].opcode == Opcode.INVOKE_VIRTUAL
+                                    ) {
+                                        val mr = (sInsns[gi - 2] as? ReferenceInstruction)?.reference as? MethodReference
+                                        val dstReg = (sInsns[gi - 1] as? OneRegisterInstruction)?.registerA ?: -1
+                                        if (mr != null &&
+                                            mr.parameterTypes.isEmpty() &&
+                                            mr.returnType == "Z" &&
+                                            dstReg in 0..15
+                                        ) {
+                                            setM.replaceInstruction(gi - 2, "nop")
+                                            setM.replaceInstruction(gi - 1, "const/4 v$dstReg, 0x1")
+                                            break
+                                        }
+                                    }
+                                }
+                                break
+                            }
+                        }
 
                         // Locate the unconditional post-T8 merge point BEFORE bubble maxWidth is calculated:
                         // find `iget-byte T8` followed within 10 insns by `iput-byte T8`, then 2 `iput-boolean`
@@ -1095,6 +1161,95 @@ val extendedMessageActionsPatch = bytecodePatch(
                 nop
                 """.trimIndent(),
             )
+        
+            // Structural resolution of native Telegram GPU OpenGL ES 3.0 ThanosEffect (TextureView + DrawingThread)
+            var thanosThreadType: String? = null
+            var thanosAnimateBitmapMethod: String? = null
+            var thanosEffectType: String? = null
+            var thanosSupportsMethod: String? = null
+            var thanosThreadField: String? = null
+            var thanosCallbackField: String? = null
+            var thanosPendingField: String? = null
+            var thanosPendingType: String? = null
+
+            classDefForEach { cls ->
+                if (thanosThreadType != null) return@classDefForEach
+                val hasTransformFeedback = cls.methods.any { m ->
+                    m.implementation?.instructions?.any { insn ->
+                        val mr = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                        mr != null && mr.definingClass == "Landroid/opengl/GLES30;" && mr.name == "glTransformFeedbackVaryings"
+                    } == true
+                }
+                if (!hasTransformFeedback) return@classDefForEach
+                val animM = cls.methods.firstOrNull { m ->
+                    m.returnType == "V" &&
+                        m.parameters.size == 4 &&
+                        m.parameters[0].type == "Landroid/graphics/Matrix;" &&
+                        m.parameters[1].type == "Landroid/graphics/Bitmap;" &&
+                        m.parameters[2].type == "Ljava/lang/Runnable;" &&
+                        m.parameters[3].type == "Ljava/lang/Runnable;"
+                }
+                if (animM != null) {
+                    thanosThreadType = cls.type
+                    thanosAnimateBitmapMethod = animM.name
+                }
+            }
+
+            if (thanosThreadType != null) {
+                classDefForEach { cls ->
+                    if (thanosEffectType != null) return@classDefForEach
+                    if (cls.superclass != "Landroid/view/TextureView;") return@classDefForEach
+                    val tField = cls.fields.firstOrNull { it.type == thanosThreadType } ?: return@classDefForEach
+                    val pField = cls.fields.firstOrNull { it.type == "Ljava/util/ArrayList;" } ?: return@classDefForEach
+                    val supM = cls.methods.firstOrNull { m ->
+                        (m.accessFlags and 0x8) != 0 && m.parameters.isEmpty() && m.returnType == "Z"
+                    } ?: return@classDefForEach
+                    val cbField = cls.fields.firstOrNull { f ->
+                        f.type.startsWith("L") &&
+                            f.type != thanosThreadType &&
+                            f.type != "Ljava/util/ArrayList;" &&
+                            f.type != "Ljava/lang/Runnable;" &&
+                            f.type != "Ljava/lang/Boolean;" &&
+                            classDefByOrNull(f.type)?.interfaces?.contains("Landroid/view/Choreographer\$FrameCallback;") == true
+                    }
+                    thanosEffectType = cls.type
+                    thanosSupportsMethod = supM.name
+                    thanosThreadField = tField.name
+                    thanosCallbackField = cbField?.name ?: ""
+                    thanosPendingField = pField.name
+                }
+                classDefForEach { cls ->
+                    if (thanosPendingType != null) return@classDefForEach
+                    val hasCtor = cls.methods.any { m ->
+                        m.name == "<init>" &&
+                            m.parameters.size == 4 &&
+                            m.parameters[0].type == "Landroid/graphics/Matrix;" &&
+                            m.parameters[1].type == "Landroid/graphics/Bitmap;" &&
+                            m.parameters[2].type == "Ljava/lang/Runnable;" &&
+                            m.parameters[3].type == "Ljava/lang/Runnable;"
+                    }
+                    if (hasCtor) {
+                        thanosPendingType = cls.type
+                    }
+                }
+            }
+
+            if (thanosEffectType != null && thanosSupportsMethod != null && thanosThreadType != null && thanosAnimateBitmapMethod != null) {
+                val effJava = thanosEffectType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+                val thrJava = thanosThreadType!!.removePrefix("L").removeSuffix(";").replace('/', '.')
+                val pndJava = thanosPendingType?.removePrefix("L")?.removeSuffix(";")?.replace('/', '.') ?: ""
+                val packedThanos = "$effJava|$thanosSupportsMethod|${thanosThreadField ?: ""}|${thanosCallbackField ?: ""}|${thanosPendingField ?: ""}|$thrJava|$thanosAnimateBitmapMethod|$pndJava"
+                mutableClassDefBy(appLoaderDef).methods.firstOrNull {
+                    it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
+                }?.addInstructions(
+                    0,
+                    """
+                    const-string v0, "$packedThanos"
+                    invoke-static {v0}, $HOOKS_CLASS->registerThanosAnchors(Ljava/lang/String;)V
+                    """.trimIndent(),
+                )
+            }
+
         }
 
         // Extended Share Menu (ShareAlert structural hooks: compact Author/Caption bar, overflow menu, folder tabs)

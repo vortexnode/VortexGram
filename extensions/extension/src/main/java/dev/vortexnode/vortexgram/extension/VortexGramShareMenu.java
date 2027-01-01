@@ -150,26 +150,62 @@ public final class VortexGramShareMenu {
             );
         }
 
-        Palette(Context ctx) {
+        private static int resolveSheetThemedColor(Context ctx, Object shareAlert, String keyName, int fallback) {
+            if (shareAlert != null && ctx != null && keyName != null) {
+                try {
+                    int keyId = VortexGramHooks.getTelegramThemeColorKeyId(ctx, keyName);
+                    if (keyId >= 0) {
+                        Method m = findMethodHierarchy(shareAlert.getClass(), "getThemedColor", int.class);
+                        if (m != null) {
+                            m.setAccessible(true);
+                            Object res = m.invoke(shareAlert, keyId);
+                            if (res instanceof Integer) {
+                                int col = (Integer) res;
+                                // Note: pure black AMOLED is 0xFF000000 (non-zero because alpha = 0xFF)
+                                if ((col & 0xFF000000) != 0) {
+                                    return 0xFF000000 | (col & 0x00FFFFFF);
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            return VortexGramHooks.getTelegramThemeColor(ctx, keyName, fallback);
+        }
+
+        private static Method findMethodHierarchy(Class<?> cls, String name, Class<?>... params) {
+            Class<?> c = cls;
+            while (c != null && c != Object.class) {
+                try {
+                    return c.getDeclaredMethod(name, params);
+                } catch (NoSuchMethodException ignored) {
+                    c = c.getSuperclass();
+                }
+            }
+            return null;
+        }
+
+        Palette(Context ctx, Object shareAlert) {
             boolean dark = isDarkTheme(ctx);
             boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
             int fallbackAccent = dark ? 0xFF64B5F6 : 0xFF2481CC;
-            int liveAccent = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteBlueButton", fallbackAccent);
+            int liveAccent = resolveSheetThemedColor(ctx, shareAlert, "windowBackgroundWhiteBlueButton", fallbackAccent);
             accent = 0xFF000000 | (liveAccent & 0x00FFFFFF);
             if (amoled) {
-                int sheetBg = VortexGramHooks.getTelegramThemeColor(ctx, "dialogBackground", 0xFF1C1C1E);
-                bg = ((sheetBg & 0x00FFFFFF) == 0x000000) ? 0xFF1C1C1E : sheetBg;
-                chipBgOn = blendRgb(bg, accent, 0.26f);
-                chipBgOff = blendRgb(bg, 0xFFFFFFFF, 0.08f);
+                int sheetBg = resolveSheetThemedColor(ctx, shareAlert, "dialogBackground", 0xFF000000);
+                bg = 0xFF000000 | (sheetBg & 0x00FFFFFF);
+                boolean isPureBlack = (bg & 0x00FFFFFF) == 0x000000;
+                chipBgOn = blendRgb(bg, accent, isPureBlack ? 0.24f : 0.26f);
+                chipBgOff = isPureBlack ? 0xFF141416 : blendRgb(bg, 0xFFFFFFFF, 0.08f);
                 textPrimary = 0xFFFFFFFF;
                 textMuted = 0xFF8E8E93;
-                divider = 0x1FFFFFFF;
-                popupBg = 0xFF161618;
+                divider = isPureBlack ? 0x18FFFFFF : 0x1FFFFFFF;
+                popupBg = isPureBlack ? 0xFF121214 : blendRgb(bg, 0xFFFFFFFF, 0.04f);
                 popupBorder = 0x26FFFFFF;
-                secondaryBtnBg = 0xFF2A2A2E;
+                secondaryBtnBg = isPureBlack ? 0xFF1E1E22 : blendRgb(bg, 0xFFFFFFFF, 0.10f);
                 secondaryBtnBorder = 0x38FFFFFF;
             } else if (dark) {
-                bg = VortexGramHooks.getTelegramThemeColor(ctx, "dialogBackground", 0xFF1F2936);
+                bg = resolveSheetThemedColor(ctx, shareAlert, "dialogBackground", 0xFF1F2936);
                 chipBgOn = blendRgb(bg, accent, 0.26f);
                 chipBgOff = blendRgb(bg, 0xFFFFFFFF, 0.08f);
                 textPrimary = 0xFFECEFF1;
@@ -180,7 +216,7 @@ public final class VortexGramShareMenu {
                 secondaryBtnBg = blendRgb(bg, 0xFFFFFFFF, 0.12f);
                 secondaryBtnBorder = 0x30FFFFFF;
             } else {
-                bg = VortexGramHooks.getTelegramThemeColor(ctx, "dialogBackground", 0xFFFFFFFF);
+                bg = resolveSheetThemedColor(ctx, shareAlert, "dialogBackground", 0xFFFFFFFF);
                 chipBgOn = blendRgb(bg, accent, 0.14f);
                 chipBgOff = blendRgb(bg, 0xFF000000, 0.05f);
                 textPrimary = 0xFF212121;
@@ -365,7 +401,7 @@ public final class VortexGramShareMenu {
                 } catch (Throwable ignored) {}
             }
 
-            final Palette pal = new Palette(ctx);
+            final Palette pal = new Palette(ctx, shareAlert);
 
             final LinearLayout barRoot = new TouchPassLinearLayout(ctx, gridView);
             barRoot.setOrientation(LinearLayout.VERTICAL);
