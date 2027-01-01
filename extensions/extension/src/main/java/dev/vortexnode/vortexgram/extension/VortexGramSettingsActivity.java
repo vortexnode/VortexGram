@@ -1981,17 +1981,32 @@ public class VortexGramSettingsActivity extends Activity {
                 }
             ));
             msgCard.addView(VortexGramOneUi.createDivider(this));
+            msgCard.addView(VortexGramOneUi.createSliderRow(
+                this,
+                "Комета: тягучий выход (elastic)",
+                50, 220, 5,
+                Math.round(VortexGramPrefs.getCometElasticScale(this) * 100f),
+                "%",
+                false,
+                val -> {
+                    float f = val / 100f;
+                    VortexGramPrefs.setCometElasticScale(this, f);
+                    VortexGramLogManager.i(this, "comet_elastic_scale=" + f);
+                }
+            ));
+            msgCard.addView(VortexGramOneUi.createDivider(this));
             msgCard.addView(VortexGramOneUi.createActionRow(
                 this,
                 "Сбросить параметры кометы",
-                "140% / 100% / 130% / 105%",
+                "140% / 100% / 130% / 105% / 160%",
                 false,
                 v -> {
                     VortexGramPrefs.setCometSizeScale(this, 1.40f);
                     VortexGramPrefs.setCometWidthScale(this, 1.00f);
                     VortexGramPrefs.setCometDurationScale(this, 1.30f);
                     VortexGramPrefs.setCometCloudScale(this, 1.05f);
-                    VortexGramLogManager.i(this, "comet_scales_reset=1.40/1.00/1.30/1.05");
+                    VortexGramPrefs.setCometElasticScale(this, 1.60f);
+                    VortexGramLogManager.i(this, "comet_scales_reset=1.40/1.00/1.30/1.05/1.60");
                     showPage(PAGE_CHATS, false, false);
                 }
             ));

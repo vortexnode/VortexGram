@@ -159,6 +159,7 @@ public final class VortexGramPrefs {
     public static final String KEY_COMET_WIDTH_SCALE = "vg_comet_width_scale";
     public static final String KEY_COMET_DURATION_SCALE = "vg_comet_duration_scale";
     public static final String KEY_COMET_CLOUD_SCALE = "vg_comet_cloud_scale";
+    public static final String KEY_COMET_ELASTIC_SCALE = "vg_comet_elastic_scale";
     public static final String FEATURE_CORE_SETTINGS = "feat_core_settings_010";
     public static final String FEATURE_PRIVACY_CLEAN = "feat_privacy_clean_010";
     public static final String FEATURE_DISABLE_UPDATES = "feat_disable_updates_010";
@@ -1696,5 +1697,15 @@ public final class VortexGramPrefs {
     public static void setCometCloudScale(Context ctx, float scale) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putFloat(KEY_COMET_CLOUD_SCALE, scale).apply();
+    }
+
+    public static float getCometElasticScale(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return (p != null) ? p.getFloat(KEY_COMET_ELASTIC_SCALE, 1.60f) : 1.60f;
+    }
+
+    public static void setCometElasticScale(Context ctx, float scale) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putFloat(KEY_COMET_ELASTIC_SCALE, scale).apply();
     }
 }
