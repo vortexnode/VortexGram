@@ -609,6 +609,7 @@ public final class VortexGramLogManager {
             + " | oneui_folder_chip=" + VortexGramPrefs.isOneUiFolderChipEnabled(ctx)
             + " | chatlist_patch=" + VortexGramChatList.isChatListPatched()
             + " | chatlist_bridge=" + VortexGramChatList.getBridgeStatus()
+            + " | search_filter=" + VortexGramSearchFilter.getBridgeStatus()
             + " | chatlist_51(dl/px/bar/mask/lt/fab)="
             + VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx) + "/"
             + VortexGramPrefs.isHeaderProxyButtonEnabled(ctx) + "/"

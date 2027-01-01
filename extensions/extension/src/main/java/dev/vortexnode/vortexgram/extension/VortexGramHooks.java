@@ -563,6 +563,59 @@ public final class VortexGramHooks {
         cachedDisablePullToArchive = Boolean.valueOf(enabled);
     }
 
+    private static volatile java.lang.reflect.Method cachedRvGetViewOffset;
+    private static volatile java.lang.reflect.Method cachedRvSetViewsOffset;
+    private static volatile java.lang.reflect.Method cachedRvGetScrollState;
+    private static volatile boolean dialogsGapDiagLogged = false;
+
+    /**
+     * Guard hooked at index 0 of DialogsRecyclerView.onMeasure(II)V.
+     * Resets any stuck pull-to-archive / overscroll viewsOffset when idle (scrollState == 0)
+     * and logs diagnostic details if an unexpected top gap ever appears above the first chat row.
+     */
+    public static void guardDialogsRecyclerViewOffset(View rv) {
+        if (rv == null) return;
+        try {
+            if (cachedRvGetScrollState == null) {
+                cachedRvGetScrollState = rv.getClass().getMethod("getScrollState");
+            }
+            Object stObj = cachedRvGetScrollState.invoke(rv);
+            int scrollState = (stObj instanceof Integer) ? ((Integer) stObj).intValue() : 0;
+            if (scrollState != 0) return;
+
+            if (cachedRvGetViewOffset == null) {
+                cachedRvGetViewOffset = rv.getClass().getMethod("getViewOffset");
+            }
+            Object offObj = cachedRvGetViewOffset.invoke(rv);
+            float offset = (offObj instanceof Float) ? ((Float) offObj).floatValue() : 0f;
+            if (offset > 1f && shouldDisablePullToArchive()) {
+                if (cachedRvSetViewsOffset == null) {
+                    cachedRvSetViewsOffset = rv.getClass().getMethod("setViewsOffset", float.class);
+                }
+                cachedRvSetViewsOffset.invoke(rv, 0f);
+                VortexGramLogManager.i(rv.getContext(), "[DialogsGuard] Reset stuck viewsOffset=" + Math.round(offset) + "px");
+            } else if (!dialogsGapDiagLogged && rv instanceof android.view.ViewGroup) {
+                android.view.ViewGroup vg = (android.view.ViewGroup) rv;
+                if (vg.getChildCount() > 0) {
+                    View c0 = vg.getChildAt(0);
+                    int padTop = rv.getPaddingTop();
+                    int gap = (c0 != null) ? (c0.getTop() - padTop) : 0;
+                    int threshold = Math.round(36f * rv.getResources().getDisplayMetrics().density);
+                    if (c0 != null && gap > threshold) {
+                        dialogsGapDiagLogged = true;
+                        VortexGramLogManager.w(rv.getContext(),
+                            "[DialogsGuard] Top gap detected: gap=" + gap
+                            + "px padTop=" + padTop
+                            + " c0Top=" + c0.getTop()
+                            + " c0Ty=" + Math.round(c0.getTranslationY())
+                            + " viewOffset=" + Math.round(offset)
+                            + " c0=" + c0.getClass().getSimpleName());
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public static boolean shouldDisablePullToArchive() {
         try {
             Boolean cached = cachedDisablePullToArchive;

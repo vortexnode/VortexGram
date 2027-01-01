@@ -214,7 +214,6 @@ public final class VortexGramPrefs {
     public static final String FEATURE_CHAT_LIST_PRO_090 = "feat_chat_list_pro_090";
     public static final String FEATURE_CHAT_LIST_FOLDERS_091 = "feat_chat_list_folders_091";
     public static final String FEATURE_CHAT_LIST_STAGE53_129 = "feat_chat_list_stage53_129";
-    public static final String FEATURE_CHAT_LIST_STAGE53_131 = "feat_chat_list_stage53_131";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -268,8 +267,7 @@ public final class VortexGramPrefs {
         FEATURE_ONEUI_FOLDER_CHIP_089,
         FEATURE_CHAT_LIST_PRO_090,
         FEATURE_CHAT_LIST_FOLDERS_091,
-        FEATURE_CHAT_LIST_STAGE53_129,
-        FEATURE_CHAT_LIST_STAGE53_131
+        FEATURE_CHAT_LIST_STAGE53_129
     };
 
     private static volatile Context appContext;

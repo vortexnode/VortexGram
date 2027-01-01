@@ -99,8 +99,6 @@ public final class VortexGramChatList {
     private static final AtomicInteger overflowInjectCount = new AtomicInteger(0);
     private static final AtomicInteger fabHideCount = new AtomicInteger(0);
     private static final AtomicInteger unreadFirstSortCount = new AtomicInteger(0);
-    private static final AtomicInteger searchOnlyMyChatsCount = new AtomicInteger(0);
-    private static volatile boolean searchOnlyMyChatsLogged = false;
     private static volatile int cachedUnreadFirstMode = -1;
     private static volatile Field cachedDlgPinnedField = null;
 
@@ -216,7 +214,6 @@ public final class VortexGramChatList {
     private static volatile String fDlgUpdateListPaddingMethod = "";
     private static volatile String fTlUpdateDialogFilterClass = "";
     private static volatile String fTlDialogFilterClass = "";
-    private static volatile String fDialogsSearchHelperClass = "";
 
     private static volatile boolean archiveColdLoadRequested = false;
     private static final WeakHashMap<Object, Boolean> fsaButtonAttached = new WeakHashMap<>();
@@ -303,7 +300,6 @@ public final class VortexGramChatList {
                 if (fl.length >= 27) fDlgUpdateListPaddingMethod = fl[26];
                 if (fl.length >= 28) fTlUpdateDialogFilterClass = fl[27];
                 if (fl.length >= 29) fTlDialogFilterClass = fl[28];
-                if (fl.length >= 30) fDialogsSearchHelperClass = fl[29];
             }
         } catch (Throwable ignored) {}
     }
@@ -318,32 +314,6 @@ public final class VortexGramChatList {
         return chatListPatched;
     }
 
-    /**
-     * Stage 5.3.2: Search only in my chats.
-     * Hooks SearchAdapterHelper's contacts.search response callback (allowGlobalResults check)
-     * strictly for DialogsSearchAdapter's dedicated SearchAdapterHelper subclass, so UsersSelect /
-     * GroupCreate / invite-by-username pickers continue to work normally.
-     */
-    public static boolean filterAllowGlobalResults(boolean stockAllow, Object helper) {
-        if (!stockAllow) return false;
-        if (helper == null) return true;
-        try {
-            ensureMetaParsed();
-            if (!fDialogsSearchHelperClass.isEmpty()
-                && !helper.getClass().getName().equals(fDialogsSearchHelperClass)) {
-                return true;
-            }
-            if (VortexGramPrefs.isSearchOnlyMyChatsEnabled(null)) {
-                int cnt = searchOnlyMyChatsCount.incrementAndGet();
-                if (!searchOnlyMyChatsLogged) {
-                    searchOnlyMyChatsLogged = true;
-                    VortexGramLogManager.i(null, TAG + "SearchOnlyMyChats active (suppressed global results, hits=" + cnt + ")");
-                }
-                return false;
-            }
-        } catch (Throwable ignored) {}
-        return true;
-    }
 
     public static String getBridgeStatus() {
         return "mt=" + mtHookCount.get()
@@ -354,7 +324,6 @@ public final class VortexGramChatList {
             + ",ovf=" + overflowInjectCount.get()
             + ",fab=" + fabHideCount.get()
             + ",uf=" + unreadFirstSortCount.get()
-            + ",sm=" + searchOnlyMyChatsCount.get()
             + "," + VortexGramRecentChats.getBridgeStatus();
     }
 
