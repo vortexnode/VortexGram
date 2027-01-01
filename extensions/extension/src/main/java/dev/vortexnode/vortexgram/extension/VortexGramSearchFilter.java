@@ -31,13 +31,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  *  1. Chats tab (SearchAdapterHelper contacts.search)
  *  2. Channels tab (TL_contacts_found.results -> cleared; keeps my_results & messages in own channels)
  *  3. Apps/Bots tab (TL_contacts_found.results -> cleared; keeps my_results)
- *  4. Posts tab (channels.searchPosts -> skipped cleanly, preserving quota)
+ *  4. Posts tab (channels.searchPosts -> skipped cleanly, preserving quota + localized placeholder)
  *
  * Default after install: OFF (unchecked). State is persisted across search sessions.
  */
 public final class VortexGramSearchFilter {
     private static final String TAG = "[SearchFilter] ";
     private static final String BAR_TAG = "vg_search_filter_bar";
+    private static final String POSTS_STUB_TAG = "vg_posts_disabled_stub";
     private static final int BAR_HEIGHT_DP = 36;
 
     /**
@@ -173,12 +174,13 @@ public final class VortexGramSearchFilter {
     }
 
     // =========================================================================
-    // 2. SearchViewPager Layout & Inline Checkbox Bar (Variant B)
+    // 2. SearchViewPager Layout, Inline Checkbox Bar (Variant B) & Posts Stub
     // =========================================================================
 
     /**
-     * Hooked at index 0 of SearchViewPager's static page-padding helper P(FrameLayout, RecyclerListView, int topPad, int botPad, boolean).
-     * Adds 36dp to topPad so no search result is ever overlapped by the inline filter strip.
+     * Hooked in DialogsActivity's SearchViewPager padding updater right before writing SearchViewPager.topPadding.
+     * Adds 36dp to topPad so EVERY search tab (Chats, Channels, Apps, Posts, Media, Downloads, Links, Files, Music, Voice)
+     * sits cleanly below the inline filter strip with zero clipping.
      */
     public static int adjustSearchPageTopPadding(View container, int topPad) {
         try {
@@ -191,11 +193,14 @@ public final class VortexGramSearchFilter {
 
     /**
      * Hooked at index 0 of SearchViewPager.search(View, int, String, boolean) to track the active tab and query
-     * so tapping the checkbox immediately re-runs the current search.
+     * so tapping the checkbox immediately re-runs the current search and keeps the Posts tab placeholder synced.
      */
     public static void onSearchDispatched(Object pager, View view, int position, String query) {
         try {
-            if (pager != null) lastPagerRef = new WeakReference<>(pager);
+            if (pager != null) {
+                lastPagerRef = new WeakReference<>(pager);
+                syncPostsPlaceholder(pager);
+            }
             if (view != null) lastSearchViewRef = new WeakReference<>(view);
             lastSearchPos = position;
             lastSearchQuery = (query != null) ? query : "";
@@ -203,7 +208,7 @@ public final class VortexGramSearchFilter {
     }
 
     /**
-     * Hooked at the end of SearchViewPager.onAttachedToWindow()V.
+     * Hooked at index 0 of SearchViewPager.onAttachedToWindow()V.
      * Injects the slim 36dp native checkbox strip directly under the search tabs bar.
      */
     public static void attachFilterBar(final FrameLayout pager) {
@@ -219,6 +224,7 @@ public final class VortexGramSearchFilter {
                 ((FilterBarView) existing).syncState();
                 existing.bringToFront();
                 positionBarBelowTabs(pager, existing);
+                syncPostsPlaceholder(pager);
                 return;
             }
 
@@ -232,17 +238,69 @@ public final class VortexGramSearchFilter {
             pager.addView(bar, lp);
             bar.bringToFront();
 
-            final Runnable reposition = () -> positionBarBelowTabs(pager, bar);
+            final Runnable reposition = () -> {
+                positionBarBelowTabs(pager, bar);
+                syncPostsPlaceholder(pager);
+            };
             pager.post(reposition);
-            pager.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> reposition.run());
+            pager.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> positionBarBelowTabs(pager, bar));
 
             final View tabsView = resolveTabsView(pager);
             if (tabsView != null) {
-                tabsView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> reposition.run());
+                tabsView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> positionBarBelowTabs(pager, bar));
             }
+            syncPostsPlaceholder(pager);
         } catch (Throwable t) {
             VortexGramLogManager.w(null, TAG + "attachFilterBar error: " + t.getMessage());
         }
+    }
+
+    /**
+     * Shows a clean localized placeholder covering the Posts tab's native global-search stub
+     * whenever "Only in my chats" is checked, and restores the native stub immediately when unchecked.
+     */
+    private static void syncPostsPlaceholder(Object pager) {
+        if (pager == null) return;
+        try {
+            ensureMetaParsed();
+            if (fPostsField.isEmpty()) return;
+            Field pf = findFieldInHierarchy(pager.getClass(), fPostsField);
+            if (pf == null) return;
+            Object postsObj = pf.get(pager);
+            if (!(postsObj instanceof FrameLayout)) return;
+            final FrameLayout postsView = (FrameLayout) postsObj;
+            final Context ctx = postsView.getContext();
+            if (ctx == null) return;
+
+            boolean enabled = VortexGramPrefs.isSearchOnlyMyChatsEnabled(ctx);
+            View existing = postsView.findViewWithTag(POSTS_STUB_TAG);
+            if (existing instanceof PostsDisabledStubView) {
+                PostsDisabledStubView stub = (PostsDisabledStubView) existing;
+                stub.syncThemeAndInsets(postsView);
+                stub.setVisibility(enabled ? View.VISIBLE : View.GONE);
+                if (enabled) stub.bringToFront();
+                return;
+            }
+            if (!enabled) return;
+
+            final PostsDisabledStubView stub = new PostsDisabledStubView(ctx);
+            stub.setTag(POSTS_STUB_TAG);
+            stub.syncThemeAndInsets(postsView);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            );
+            postsView.addView(stub, lp);
+            stub.setVisibility(View.VISIBLE);
+            stub.bringToFront();
+
+            postsView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
+                if (stub.getVisibility() == View.VISIBLE) {
+                    stub.syncThemeAndInsets(postsView);
+                    stub.bringToFront();
+                }
+            });
+        } catch (Throwable ignored) {}
     }
 
     private static View resolveTabsView(Object pager) {
@@ -419,6 +477,7 @@ public final class VortexGramSearchFilter {
                 VortexGramPrefs.setSearchOnlyMyChatsEnabled(ctx, next);
                 performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 syncState();
+                syncPostsPlaceholder(this.pager);
                 VortexGramLogManager.i(ctx, TAG + "toggled onlyMyChats=" + next + " queryLen=" + (lastSearchQuery != null ? lastSearchQuery.length() : 0));
                 retriggerActiveSearch(this.pager);
             });
@@ -487,7 +546,6 @@ public final class VortexGramSearchFilter {
                 fillPaint.setColor(accentColor);
                 canvas.drawRoundRect(rect, r, r, fillPaint);
 
-                // Pick crisp contrasting checkmark color
                 int lum = (int) (0.299 * Color.red(accentColor) + 0.587 * Color.green(accentColor) + 0.114 * Color.blue(accentColor));
                 checkPaint.setColor(lum > 150 ? 0xFF0E0E12 : 0xFFFFFFFF);
                 checkPath.reset();
@@ -499,6 +557,135 @@ public final class VortexGramSearchFilter {
                 strokePaint.setColor(dark ? 0x77FFFFFF : 0x66000000);
                 canvas.drawRoundRect(rect, r, r, strokePaint);
             }
+        }
+    }
+
+    // =========================================================================
+    // 4. Localized Posts Tab Disabled Placeholder
+    // =========================================================================
+
+    private static final class PostsDisabledStubView extends FrameLayout {
+        private final LinearLayout content;
+        private final SearchOffIconView iconView;
+        private final TextView titleView;
+        private final TextView subtitleView;
+
+        PostsDisabledStubView(Context ctx) {
+            super(ctx);
+            setClickable(true);
+            setFocusable(true);
+
+            content = new LinearLayout(ctx);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setGravity(Gravity.CENTER_HORIZONTAL);
+            int sidePad = dp(ctx, 32);
+            content.setPadding(sidePad, dp(ctx, 24), sidePad, dp(ctx, 24));
+
+            iconView = new SearchOffIconView(ctx);
+            int iconSize = dp(ctx, 56);
+            LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+            iconLp.bottomMargin = dp(ctx, 16);
+            content.addView(iconView, iconLp);
+
+            titleView = new TextView(ctx);
+            titleView.setText(VortexGramLocales.t(ctx, "search_posts_disabled_title"));
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
+            titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            titleView.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            titleLp.bottomMargin = dp(ctx, 8);
+            content.addView(titleView, titleLp);
+
+            subtitleView = new TextView(ctx);
+            subtitleView.setText(VortexGramLocales.t(ctx, "search_posts_disabled_subtitle"));
+            subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            subtitleView.setLineSpacing(dp(ctx, 2), 1.0f);
+            subtitleView.setGravity(Gravity.CENTER);
+            subtitleView.setMaxWidth(dp(ctx, 300));
+            content.addView(subtitleView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+
+            FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            );
+            addView(content, cLp);
+        }
+
+        void syncThemeAndInsets(FrameLayout parentPostsView) {
+            Context ctx = getContext();
+            boolean dark = isDarkTheme(ctx);
+            boolean amoled = VortexGramPrefs.isAmoledBlack(ctx);
+            int accent = resolveAccentColor(ctx);
+            setBackgroundColor(amoled ? 0xFF000000 : (dark ? 0xFF17181C : 0xFFFFFFFF));
+            titleView.setTextColor(dark ? 0xFFF2F2F7 : 0xFF111114);
+            subtitleView.setTextColor(dark ? 0x99FFFFFF : 0x88000000);
+            iconView.setColors(accent, dark);
+            // Refresh localized text in case user switched app language
+            titleView.setText(VortexGramLocales.t(ctx, "search_posts_disabled_title"));
+            subtitleView.setText(VortexGramLocales.t(ctx, "search_posts_disabled_subtitle"));
+            // Offset downward slightly so centering matches Telegram's visible area below top bar
+            int topPad = (parentPostsView != null) ? parentPostsView.getPaddingTop() : 0;
+            int botPad = (parentPostsView != null) ? parentPostsView.getPaddingBottom() : 0;
+            if (getPaddingTop() != 0 || getPaddingBottom() != botPad) {
+                setPadding(0, 0, 0, botPad);
+            }
+            if (topPad > 0 && content.getTranslationY() != 0f) {
+                content.setTranslationY(0f);
+            }
+        }
+    }
+
+    private static final class SearchOffIconView extends View {
+        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint slashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        SearchOffIconView(Context ctx) {
+            super(ctx);
+            float d = ctx.getResources().getDisplayMetrics().density;
+            bgPaint.setStyle(Paint.Style.FILL);
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(2.4f * d);
+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
+            slashPaint.setStyle(Paint.Style.STROKE);
+            slashPaint.setStrokeWidth(2.4f * d);
+            slashPaint.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        void setColors(int accent, boolean dark) {
+            bgPaint.setColor((accent & 0x00FFFFFF) | (dark ? 0x24000000 : 0x1A000000));
+            strokePaint.setColor(accent);
+            slashPaint.setColor(accent);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || h <= 0f) return;
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float radius = Math.min(w, h) * 0.48f;
+            canvas.drawCircle(cx, cy, radius, bgPaint);
+
+            // Magnifying glass circle + handle
+            float glassR = radius * 0.34f;
+            float gx = cx - radius * 0.08f;
+            float gy = cy - radius * 0.08f;
+            canvas.drawCircle(gx, gy, glassR, strokePaint);
+            float handleStart = glassR * 0.72f;
+            canvas.drawLine(gx + handleStart, gy + handleStart, gx + glassR * 1.45f, gy + glassR * 1.45f, strokePaint);
+
+            // Diagonal slash across magnifying glass
+            canvas.drawLine(cx - radius * 0.42f, cy + radius * 0.36f, cx + radius * 0.36f, cy - radius * 0.42f, slashPaint);
         }
     }
 }

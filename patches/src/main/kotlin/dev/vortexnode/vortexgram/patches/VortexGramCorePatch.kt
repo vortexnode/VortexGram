@@ -4245,7 +4245,9 @@ val vortexGramCorePatch = bytecodePatch(
                     "invoke-static/range {p0 .. p0}, $SEARCH_FILTER_CLASS->attachFilterBar(Landroid/widget/FrameLayout;)V",
                 )
 
-                // Hook static page-padding method (FrameLayout, RecyclerListView, int topPad, int botPad, boolean)V
+                // Resolve static page-padding helper on SearchViewPager (FrameLayout, RecyclerListView, int, int, boolean)V
+                // and hook DialogsActivity's (Z)V padding updater right before storing SearchViewPager.topPadding (Z0),
+                // so ALL 10 search tabs (Chats, Channels, Apps, Posts, Media, Downloads, Links, Files, Music, Voice) get +36dp cleanly.
                 val padM = mutPager.methods.firstOrNull {
                     (it.accessFlags and AccessFlags.STATIC.value) != 0 &&
                         it.parameters.size == 5 &&
@@ -4255,13 +4257,41 @@ val vortexGramCorePatch = bytecodePatch(
                         it.parameters[4].type == "Z" &&
                         it.returnType == "V"
                 }
-                padM?.addInstructions(
-                    0,
-                    """
-                    invoke-static {p0, p2}, $SEARCH_FILTER_CLASS->adjustSearchPageTopPadding(Landroid/view/View;I)I
-                    move-result p2
-                    """.trimIndent(),
-                )
+                if (padM != null && dlgTypeForSearch != null) {
+                    val mutDlgForPad = mutableClassDefBy(dlgTypeForSearch)
+                    val padUpdater = mutDlgForPad.methods.firstOrNull { m ->
+                        m.parameters.size == 1 && m.parameters[0].type == "Z" && m.returnType == "V" &&
+                            (m.implementation?.instructions?.any { insn ->
+                                insn.opcode == Opcode.INVOKE_STATIC &&
+                                    ((insn as? ReferenceInstruction)?.reference as? MethodReference)?.let { mr ->
+                                        mr.definingClass == searchPagerType && mr.name == padM.name && mr.parameterTypes.size == 5
+                                    } == true
+                            } == true)
+                    }
+                    if (padUpdater != null) {
+                        val pInsns = padUpdater.implementation?.instructions?.toList().orEmpty()
+                        for (i in pInsns.indices) {
+                            if (pInsns[i].opcode == Opcode.IPUT) {
+                                val fRef = (pInsns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass == searchPagerType && fRef.type == "I") {
+                                    val two = pInsns[i] as TwoRegisterInstruction
+                                    val valReg = two.registerA
+                                    val pagerReg = two.registerB
+                                    if (valReg in 0..15 && pagerReg in 0..15) {
+                                        padUpdater.addInstructions(
+                                            i,
+                                            """
+                                            invoke-static {v$pagerReg, v$valReg}, $SEARCH_FILTER_CLASS->adjustSearchPageTopPadding(Landroid/view/View;I)I
+                                            move-result v$valReg
+                                            """.trimIndent(),
+                                        )
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // Hook search dispatch method (View, int, String, boolean)V
                 val dispatchM = mutPager.methods.firstOrNull {
