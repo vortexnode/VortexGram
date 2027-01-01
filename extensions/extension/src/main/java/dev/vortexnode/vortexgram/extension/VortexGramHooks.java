@@ -5476,7 +5476,6 @@ public final class VortexGramHooks {
                 f.setAccessible(true);
                 sQuickShareByteField = f;
             }
-            if (f.getByte(cell) != 0) return;
             if (isGroupedMessageCell(cell)) return;
 
             Field ownerF = sQuickShareMsgOwnerField;
@@ -5503,57 +5502,16 @@ public final class VortexGramHooks {
             }
             if (idF.getInt(owner) <= 0) return;
 
-            f.setByte(cell, (byte) 1);
-            if (sQuickShareLogged.compareAndSet(false, true)) {
-                VortexGramLogManager.i(ctx, "Quick share button hook active");
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    public static void maybeEnableQuickShare(View cell, String drawShareFieldName) {
-        if (cell == null || drawShareFieldName == null || drawShareFieldName.isEmpty()) return;
-        try {
-            Context ctx = cell.getContext();
-            if (ctx == null || !VortexGramPrefs.isQuickShareButtonEnabled(ctx)) return;
-            Field f = sQuickShareByteField;
-            if (f == null || f.getDeclaringClass() != cell.getClass()) {
-                f = cell.getClass().getDeclaredField(drawShareFieldName);
-                f.setAccessible(true);
-                sQuickShareByteField = f;
-            }
-            if (f.getByte(cell) != 0) return;
-            if (isGroupedMessageCell(cell)) return;
-
-            ensureQuickSaveReflection(cell);
-            if (qsGetMessageObjMethod == null) return;
-            Object msgObj = qsGetMessageObjMethod.invoke(cell);
-            if (msgObj == null) return;
-
-            Field ownerF = sQuickShareMsgOwnerField;
-            if (ownerF == null || ownerF.getDeclaringClass() != msgObj.getClass()) {
-                for (Field cand : msgObj.getClass().getDeclaredFields()) {
-                    if (cand.getType().getName().endsWith("TLRPC$Message")) {
-                        cand.setAccessible(true);
-                        ownerF = cand;
-                        sQuickShareMsgOwnerField = cand;
-                        break;
-                    }
+            if (!shouldPassSmartActionFilter(owner)) {
+                if (f.getByte(cell) != 0) {
+                    f.setByte(cell, (byte) 0);
                 }
+                return;
             }
-            if (ownerF == null) return;
-            Object owner = ownerF.get(msgObj);
-            if (owner == null) return;
-            String ownerName = owner.getClass().getName();
-            if (ownerName.contains("TL_messageService")) return;
 
-            Field idF = sQuickShareMsgIdField;
-            if (idF == null) {
-                idF = owner.getClass().getField("id");
-                sQuickShareMsgIdField = idF;
+            if (f.getByte(cell) == 0) {
+                f.setByte(cell, (byte) 1);
             }
-            if (idF.getInt(owner) <= 0) return;
-
-            f.setByte(cell, (byte) 1);
             if (sQuickShareLogged.compareAndSet(false, true)) {
                 VortexGramLogManager.i(ctx, "Quick share button hook active");
             }
