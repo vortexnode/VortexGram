@@ -350,23 +350,16 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private void restartTelegram() {
-        restartTelegramApp(this);
-    }
-
-    public static void restartTelegramApp(Context ctx) {
-        if (ctx == null) return;
         try {
-            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+            Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                ctx.startActivity(launch);
+                startActivity(launch);
             }
-            if (ctx instanceof Activity) {
-                ((Activity) ctx).finishAffinity();
-            }
+            finishAffinity();
             Process.killProcess(Process.myPid());
         } catch (Throwable t) {
-            VortexGramLogManager.e(ctx, "restartTelegramApp failed", t);
+            VortexGramLogManager.e(this, "restartTelegram failed", t);
         }
     }
 
