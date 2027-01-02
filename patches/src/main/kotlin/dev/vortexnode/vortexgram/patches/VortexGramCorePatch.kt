@@ -2263,6 +2263,7 @@ val vortexGramCorePatch = bytecodePatch(
         var updateSelectedMethodName: String? = null
         var addSubItemMethodName: String? = null
         var hideActionModeMethodName: String? = null
+        var addToFolderSheetClass = ""
         var menuClickListenerType: String? = null
         var menuClickMethodName: String? = null
 
@@ -2433,6 +2434,17 @@ val vortexGramCorePatch = bytecodePatch(
                 val wInsns = clickM?.implementation?.instructions?.toList()
                 if (clickM != null && wInsns != null) {
                     val idx6d = wInsns.indexOfFirst { it is WideLiteralInstruction && it.wideLiteral == 0x6dL }
+                    if (idx6d >= 0) {
+                        for (k in (idx6d + 1) until minOf(wInsns.size, idx6d + 12)) {
+                            if (wInsns[k].opcode == Opcode.NEW_INSTANCE) {
+                                val tRef = (wInsns[k] as? ReferenceInstruction)?.reference as? TypeReference
+                                if (tRef != null) {
+                                    addToFolderSheetClass = tRef.type.removePrefix("L").removeSuffix(";").replace('/', '.')
+                                    break
+                                }
+                            }
+                        }
+                    }
                     if (idx6d >= 0 && idx6d + 4 < wInsns.size) {
                         // Extract DialogsActivity.hideActionMode(Z)V (clears selectedDialogs ArrayList and hides actionBar ActionMode)
                         val hideM = dCls.methods.firstOrNull { method ->
@@ -3941,6 +3953,10 @@ val vortexGramCorePatch = bytecodePatch(
             var searchChannelsQueryField = ""
             var searchBotsQueryField = ""
             var searchPostsQueryField = ""
+            var searchDialogsField = ""
+            var searchDialogsQueryField = ""
+            var searchDialogsMsgQueryField = ""
+            var dialogsSearchAdapterSuperType = ""
             var dialogsSearchHelperClass = ""
 
             // 23a. Resolve TL_contacts_found (my_results, results, chats, users) & TL_channels_searchPosts (allow_paid_stars, hashtag, query)
@@ -4138,6 +4154,30 @@ val vortexGramCorePatch = bytecodePatch(
                         }
                     }
                     if (dialogsSearchAdapterSuper.isNotEmpty()) {
+                        dialogsSearchAdapterSuperType = dialogsSearchAdapterSuper
+                        classDefByOrNull(dialogsSearchAdapterSuper)?.let { dsaDef ->
+                            val searchTM = dsaDef.methods.firstOrNull {
+                                it.parameters.size == 2 &&
+                                    it.parameters[0].type == "I" &&
+                                    it.parameters[1].type == "Ljava/lang/String;" &&
+                                    it.returnType == "V" &&
+                                    (it.implementation?.instructions?.count() ?: 0) > 40
+                            }
+                            val tInsns = searchTM?.implementation?.instructions?.toList().orEmpty()
+                            for (ti in tInsns) {
+                                if (ti.opcode == Opcode.IGET_OBJECT) {
+                                    val fr = (ti as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fr != null && fr.definingClass == dialogsSearchAdapterSuper && fr.type == "Ljava/lang/String;") {
+                                        if (searchDialogsQueryField.isEmpty()) {
+                                            searchDialogsQueryField = fr.name
+                                        } else if (fr.name != searchDialogsQueryField && searchDialogsMsgQueryField.isEmpty()) {
+                                            searchDialogsMsgQueryField = fr.name
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         var searchHelperClass = ""
                         var allowGlobalResultsField = ""
                         classDefByOrNull(dialogsSearchAdapterSuper)?.let { adapterDef ->
@@ -4234,6 +4274,11 @@ val vortexGramCorePatch = bytecodePatch(
                     ) {
                         searchPostsField = f.name
                     }
+                    if (dialogsSearchAdapterSuperType.isNotEmpty() && searchDialogsField.isEmpty() &&
+                        (f.type == dialogsSearchAdapterSuperType || fCls?.superclass == dialogsSearchAdapterSuperType)
+                    ) {
+                        searchDialogsField = f.name
+                    }
                 }
 
                 // Hook onAttachedToWindow()V at index 0 (R8 clobbers p0 before return-void!)
@@ -4311,7 +4356,7 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
-            val searchFilterMeta = "$dialogsSearchHelperClass|$searchDispatchMethod|$searchChannelsField|$searchBotsField|$searchPostsField|$searchChannelsQueryField|$searchBotsQueryField|$searchPostsQueryField"
+            val searchFilterMeta = "$dialogsSearchHelperClass|$searchDispatchMethod|$searchChannelsField|$searchBotsField|$searchPostsField|$searchChannelsQueryField|$searchBotsQueryField|$searchPostsQueryField|$searchDialogsField|$searchDialogsQueryField|$searchDialogsMsgQueryField"
 
             // System Font (Appearance): hook AndroidUtilities.getTypeface(String)
             var sysFontBridgeStatus = "miss"
@@ -4380,6 +4425,8 @@ val vortexGramCorePatch = bytecodePatch(
                 invoke-static {v0}, $ICONS_CLASS->registerBridge(Ljava/lang/String;)V
                 const-string v0, "$searchFilterMeta"
                 invoke-static {v0}, $SEARCH_FILTER_CLASS->registerMeta(Ljava/lang/String;)V
+                const-string v0, "$addToFolderSheetClass"
+                invoke-static {v0}, Ldev/vortexnode/vortexgram/extension/VortexGramMessageMenu;->registerAddToFolderSheet(Ljava/lang/String;)V
                 """.trimIndent(),
             )
         }

@@ -91,6 +91,13 @@ public final class VortexGramMessageMenu {
     public static final int OPTION_BOOKMARK = 9006;
     public static final int OPTION_HIDE_FOR_ME = 9007;
     // Must fit in signed byte (-128..127): ActionBarMenuItem lazy item stores id as byte
+    public static final int OPTION_HEADER_ADD_TO_FOLDER = 124;
+    private static volatile String sAddToFolderSheetClass;
+
+    public static void registerAddToFolderSheet(String clsName) {
+        if (clsName != null && !clsName.isEmpty()) sAddToFolderSheetClass = clsName;
+    }
+
     public static final int OPTION_HEADER_BOOKMARKS = 125;
     public static final int OPTION_HEADER_TOGGLE_PINNED = 126;
     public static final int OPTION_HEADER_CLEAR_CACHE = VortexGramMediaTools.OPTION_CLEAR_CHAT_CACHE;
@@ -2868,6 +2875,12 @@ public final class VortexGramMessageMenu {
                     applySubItemVisibility(subItem, knownHasPinned);
                 }
             }
+            if (dialogId != 0 && VortexGramPrefs.isAlwaysAddToFolder(ctx)
+                && sAddToFolderSheetClass != null && !sAddToFolderSheetClass.isEmpty()) {
+                int folderIcon = resolveDrawableId(ctx, "msg_folders", 0x7f0805c5);
+                String folderLabel = VortexGramLocales.t(ctx, "chat_menu_add_to_folder");
+                addSub.invoke(headerItem, OPTION_HEADER_ADD_TO_FOLDER, folderIcon, folderLabel);
+            }
             if (dialogId != 0 && VortexGramMediaTools.isMediaEnhancerPatched() && VortexGramPrefs.isClearChatCache(ctx)) {
                 int cacheIcon = resolveDrawableId(ctx, "msg_clearcache", 0x7f080573);
                 String cacheLabel = VortexGramLocales.t(ctx, "clear_chat_cache_menu");
@@ -3027,6 +3040,37 @@ public final class VortexGramMessageMenu {
             } catch (Throwable t) {
                 Context ctx = VortexGramPrefs.getAppContext();
                 if (ctx != null) VortexGramLogManager.e(ctx, "PinnedToggle: click failed", t);
+            }
+            return true;
+        }
+        if (itemId == OPTION_HEADER_ADD_TO_FOLDER) {
+            try {
+                Object chatActivity = extractChatActivityFromListener(menuClickListener);
+                if (chatActivity != null) {
+                    long dialogId = resolveDialogId(chatActivity, null);
+                    Object dialogsAct = VortexGramChatList.getActiveDialogsActivity();
+                    String clsName = sAddToFolderSheetClass;
+                    if (dialogId != 0 && dialogsAct != null && clsName != null && !clsName.isEmpty()) {
+                        ArrayList<Long> ids = new ArrayList<>(1);
+                        ids.add(dialogId);
+                        Class<?> sheetCls = Class.forName(clsName);
+                        java.lang.reflect.Constructor<?> ctor = sheetCls.getConstructor(dialogsAct.getClass(), ArrayList.class);
+                        ctor.setAccessible(true);
+                        Object dialog = ctor.newInstance(dialogsAct, ids);
+                        Method showDlg = findMethodByNameAndParams(chatActivity.getClass(), "showDialog", android.app.Dialog.class);
+                        if (showDlg != null && dialog instanceof android.app.Dialog) {
+                            showDlg.setAccessible(true);
+                            showDlg.invoke(chatActivity, dialog);
+                            Context appCtx = resolveContext(chatActivity);
+                            if (appCtx != null) {
+                                VortexGramLogManager.d(appCtx, "AddToFolder: opened native sheet from chat 3-dots dialog=" + dialogId);
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                Context appCtx = VortexGramPrefs.getAppContext();
+                if (appCtx != null) VortexGramLogManager.e(appCtx, "AddToFolder: header click failed", t);
             }
             return true;
         }

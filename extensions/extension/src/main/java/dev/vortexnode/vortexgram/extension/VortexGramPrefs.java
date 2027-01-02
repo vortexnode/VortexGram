@@ -36,7 +36,10 @@ public final class VortexGramPrefs {
     public static final String KEY_DISABLE_CHANNEL_MUTE_BTN = "vg_disable_channel_mute_btn";
     public static final String KEY_HIDE_CHANNEL_GIFT_BTN = "vg_hide_channel_gift_btn";
     public static final String KEY_HIDE_CHANNEL_SUGGEST_BTN = "vg_hide_channel_suggest_btn";
+    public static final String KEY_HIDE_CHANNEL_SEARCH_BTN = "vg_hide_channel_search_btn";
     public static final String KEY_HIDE_BLOCKED_MESSAGES = "vg_hide_blocked_messages";
+    public static final String KEY_FAST_UPLOAD = "vg_fast_upload";
+    private static final String KEY_SAFE_MODE_NEXT_LAUNCH = "vg_safe_mode_next_launch";
     public static final String KEY_MATERIAL_YOU = "vg_material_you";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
@@ -233,6 +236,8 @@ public final class VortexGramPrefs {
     public static final String FEATURE_ROUND_VIDEO_140 = "feat_round_video_140";
     public static final String FEATURE_FORUM_VIEW_141 = "feat_forum_view_141";
     public static final String FEATURE_CHANNEL_BLOCKED_141 = "feat_channel_blocked_141";
+    public static final String FEATURE_FAST_UPLOAD_142 = "feat_fast_upload_142";
+    public static final String FEATURE_SAFE_MODE_142 = "feat_safe_mode_142";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -292,7 +297,9 @@ public final class VortexGramPrefs {
         FEATURE_SYSTEM_FONT_139,
         FEATURE_ROUND_VIDEO_140,
         FEATURE_FORUM_VIEW_141,
-        FEATURE_CHANNEL_BLOCKED_141
+        FEATURE_CHANNEL_BLOCKED_141,
+        FEATURE_FAST_UPLOAD_142,
+        FEATURE_SAFE_MODE_142
     };
 
     private static volatile Context appContext;
@@ -300,10 +307,46 @@ public final class VortexGramPrefs {
 
     private VortexGramPrefs() {}
 
+    private static volatile boolean sSafeModeActive = false;
+    private static volatile boolean sSafeModeChecked = false;
+    private static volatile boolean sSettingsUiActive = false;
+
+    public static boolean isSafeModeActive() {
+        return sSafeModeActive;
+    }
+
+    public static void setSettingsUiActive(boolean active) {
+        sSettingsUiActive = active;
+    }
+
+    public static boolean isHookBypassed() {
+        return sSafeModeActive && !sSettingsUiActive;
+    }
+
+    public static void armSafeModeNextLaunch(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) {
+            p.edit().putBoolean(KEY_SAFE_MODE_NEXT_LAUNCH, true).commit();
+        }
+    }
+
+    private static void checkSafeModeOnStartup(Context ctx) {
+        if (sSafeModeChecked || ctx == null) return;
+        sSafeModeChecked = true;
+        try {
+            SharedPreferences p = prefs(ctx);
+            if (p != null && p.getBoolean(KEY_SAFE_MODE_NEXT_LAUNCH, false)) {
+                sSafeModeActive = true;
+                p.edit().putBoolean(KEY_SAFE_MODE_NEXT_LAUNCH, false).commit();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public static void init(Context ctx) {
         if (ctx != null && appContext == null) {
             appContext = ctx.getApplicationContext();
             ensureFeatureTimestamps(appContext);
+        checkSafeModeOnStartup(appContext);
             VortexGramMediaTools.ensureInappCameraRestored(appContext);
         }
     }
@@ -333,6 +376,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableUpdateChecks(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_UPDATE_CHECKS, true);
     }
     public static void setDisableUpdateChecks(Context ctx, boolean v) {
@@ -347,6 +391,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableAnalytics(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_ANALYTICS, true);
     }
     public static void setDisableAnalytics(Context ctx, boolean v) {
@@ -354,6 +399,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideAds(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_ADS, true);
     }
     public static void setHideAds(Context ctx, boolean v) {
@@ -361,6 +407,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideSearchAds(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_SEARCH_ADS, false);
     }
     public static void setHideSearchAds(Context ctx, boolean v) {
@@ -368,6 +415,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHidePromoBanners(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_PROMO_BANNERS, false);
     }
     public static void setHidePromoBanners(Context ctx, boolean v) {
@@ -375,6 +423,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideSimilarChannels(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_SIMILAR_CHANNELS, false);
     }
     public static void setHideSimilarChannels(Context ctx, boolean v) {
@@ -382,6 +431,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHidePopularApps(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_POPULAR_APPS, false);
     }
     public static void setHidePopularApps(Context ctx, boolean v) {
@@ -389,6 +439,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideGreetingSticker(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_GREETING_STICKER, false);
     }
     public static void setHideGreetingSticker(Context ctx, boolean v) {
@@ -396,6 +447,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideContactsNag(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_CONTACTS_NAG, false);
     }
     public static void setHideContactsNag(Context ctx, boolean v) {
@@ -403,6 +455,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideDrawerPromo(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_DRAWER_PROMO, false);
     }
     public static void setHideDrawerPromo(Context ctx, boolean v) {
@@ -439,6 +492,7 @@ public final class VortexGramPrefs {
             .apply();
     }
     public static boolean isHideStories(Context ctx) {
+        if (isHookBypassed()) return false;
         return getStoriesMode(ctx) != STORIES_MODE_SHOW;
     }
     public static void setHideStories(Context ctx, boolean v) {
@@ -446,6 +500,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideUpsells(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_UPSELLS, false);
     }
     public static void setHideUpsells(Context ctx, boolean v) {
@@ -453,6 +508,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isExactCounters(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_EXACT_COUNTERS, false);
     }
     public static void setExactCounters(Context ctx, boolean v) {
@@ -460,6 +516,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isShowSeconds(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_SHOW_SECONDS, false);
     }
     public static void setShowSeconds(Context ctx, boolean v) {
@@ -467,6 +524,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHidePhoneNumber(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_PHONE_NUMBER, false);
     }
     public static void setHidePhoneNumber(Context ctx, boolean v) {
@@ -474,6 +532,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAutoExpandQuotes(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_AUTO_EXPAND_QUOTES, false);
     }
     public static void setAutoExpandQuotes(Context ctx, boolean v) {
@@ -481,6 +540,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAmoledBlack(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_AMOLED_BLACK, false);
     }
     public static void setAmoledBlack(Context ctx, boolean v) {
@@ -488,6 +548,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isUseSystemFont(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_USE_SYSTEM_FONT, false);
     }
     public static void setUseSystemFont(Context ctx, boolean v) {
@@ -496,6 +557,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMaterialYou(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_MATERIAL_YOU, false);
     }
     public static void setMaterialYou(Context ctx, boolean v) {
@@ -503,6 +565,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableChatSwipe(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_CHAT_SWIPE, false);
     }
     public static void setDisableChatSwipe(Context ctx, boolean v) {
@@ -510,6 +573,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableNextChannel(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_NEXT_CHANNEL, false);
     }
     public static void setDisableNextChannel(Context ctx, boolean v) {
@@ -517,6 +581,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisablePullToArchive(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_PULL_TO_ARCHIVE, false);
     }
 
@@ -526,6 +591,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableNextTopic(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_NEXT_TOPIC, false);
     }
 
@@ -534,6 +600,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isLocalPremium(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_LOCAL_PREMIUM, false);
     }
     public static void setLocalPremium(Context ctx, boolean v) {
@@ -541,6 +608,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isForwardNoAuthor(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_FORWARD_NO_AUTHOR, false);
     }
     public static void setForwardNoAuthor(Context ctx, boolean v) {
@@ -548,6 +616,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isRearCameraVideoNotes(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_REAR_CAMERA_VIDEO_NOTES, false);
     }
     public static void setRearCameraVideoNotes(Context ctx, boolean v) {
@@ -555,6 +624,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isOriginalFilename(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_ORIGINAL_FILENAME, false);
     }
     public static void setOriginalFilename(Context ctx, boolean v) {
@@ -562,6 +632,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isVoiceInFullPlayer(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_VOICE_IN_FULL_PLAYER, false);
     }
     public static void setVoiceInFullPlayer(Context ctx, boolean v) {
@@ -569,6 +640,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isFasterDownloads(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_FASTER_DOWNLOADS, false);
     }
     public static void setFasterDownloads(Context ctx, boolean v) {
@@ -576,6 +648,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableDoubleTapReaction(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_DOUBLE_TAP_REACTION, false);
     }
     public static void setDisableDoubleTapReaction(Context ctx, boolean v) {
@@ -583,6 +656,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableAutoNextVoice(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_AUTO_NEXT_VOICE, false);
     }
     public static void setDisableAutoNextVoice(Context ctx, boolean v) {
@@ -590,6 +664,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableScreenshotNotification(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_DISABLE_SCREENSHOT_NOTIFICATION, false);
     }
     public static void setDisableScreenshotNotification(Context ctx, boolean v) {
@@ -597,6 +672,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isCleanUrlTrackers(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_CLEAN_URL_TRACKERS, false);
     }
     public static void setCleanUrlTrackers(Context ctx, boolean v) {
@@ -604,6 +680,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHidePinnedMessages(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_PINNED_MESSAGES, false);
     }
     public static void setHidePinnedMessages(Context ctx, boolean v) {
@@ -614,6 +691,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideKeyboardOnScroll(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_HIDE_KEYBOARD_ON_SCROLL, false);
     }
     public static void setHideKeyboardOnScroll(Context ctx, boolean v) {
@@ -621,6 +699,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isOpenLinksExternal(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_OPEN_LINKS_EXTERNAL, false);
     }
     public static void setOpenLinksExternal(Context ctx, boolean v) {
@@ -628,6 +707,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isConfirmBeforeCall(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_CONFIRM_BEFORE_CALL, false);
     }
     public static void setConfirmBeforeCall(Context ctx, boolean v) {
@@ -635,6 +715,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isPhotoHdDefault(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_PHOTO_HD_DEFAULT, false);
     }
     public static void setPhotoHdDefault(Context ctx, boolean v) {
@@ -642,6 +723,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAlwaysAddToFolder(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_ALWAYS_ADD_TO_FOLDER, false);
     }
     public static void setAlwaysAddToFolder(Context ctx, boolean v) {
@@ -688,12 +770,14 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isCyclicFoldersEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_CYCLIC_FOLDERS, false);
     }
     public static void setCyclicFoldersEnabled(Context ctx, boolean v) {
         prefs(ctx).edit().putBoolean(KEY_CYCLIC_FOLDERS, v).apply();
     }
     public static boolean isOneUiFolderChipEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_ONEUI_FOLDER_CHIP, true);
     }
     public static void setOneUiFolderChipEnabled(Context ctx, boolean v) {
@@ -701,6 +785,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isQuickSaveButtonEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_QUICK_SAVE_BUTTON, false);
     }
     public static void setQuickSaveButtonEnabled(Context ctx, boolean v) {
@@ -708,6 +793,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAllowScreenshotsEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_ALLOW_SCREENSHOTS, false);
     }
     public static void setAllowScreenshotsEnabled(Context ctx, boolean v) {
@@ -715,6 +801,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isShowPeerId(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_SHOW_PEER_ID, false);
     }
     public static void setShowPeerId(Context ctx, boolean v) {
@@ -732,6 +819,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isBypassRestrictions(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_BYPASS_RESTRICTIONS, false);
     }
 
@@ -740,6 +828,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isTranslateOwnMessages(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_TRANSLATE_OWN_MESSAGES, false);
     }
 
@@ -748,6 +837,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAntiDeleteMessages(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_ANTI_DELETE_MESSAGES, false);
     }
 
@@ -879,10 +969,12 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isTestBuild(Context ctx) {
+        if (isHookBypassed()) return false;
         return getBuildVersion(ctx).contains("-test");
     }
 
     public static boolean isConfirmSendSticker(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_CONFIRM_SEND_STICKER, false);
     }
@@ -893,6 +985,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isConfirmSendGif(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_CONFIRM_SEND_GIF, false);
     }
@@ -903,6 +996,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isConfirmSendVoice(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_CONFIRM_SEND_VOICE, false);
     }
@@ -913,6 +1007,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isConfirmSendVideoNote(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_CONFIRM_SEND_VIDEO_NOTE, false);
     }
@@ -923,6 +1018,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAnySendConfirmEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         if (p == null) return false;
         return p.getBoolean(KEY_CONFIRM_SEND_STICKER, false)
@@ -945,6 +1041,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isConfirmSendPhoto(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_CONFIRM_SEND_PHOTO, false);
     }
@@ -955,6 +1052,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isQuickShareButtonEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         return isQuickSaveButtonEnabled(ctx);
     }
 
@@ -988,6 +1086,7 @@ public final class VortexGramPrefs {
 
 
     public static boolean isExtendedShareMenuEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_EXTENDED_SHARE_MENU, false);
     }
@@ -998,6 +1097,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isShareAsList(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_SHARE_AS_LIST, false);
     }
@@ -1008,6 +1108,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isCollapseLongPostsEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_COLLAPSE_LONG_POSTS, false);
     }
@@ -1047,6 +1148,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideTimeOnStickersEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         boolean v = p != null && p.getBoolean(KEY_HIDE_TIME_ON_STICKERS, false);
         VortexGramHooks.setCachedHideTimeOnStickers(v);
@@ -1060,6 +1162,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuCopyPartEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_COPY_PART, false);
     }
@@ -1070,6 +1173,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuCopyPhotoEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_COPY_PHOTO, false);
     }
@@ -1080,6 +1184,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuDetailsEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_DETAILS, false);
     }
@@ -1090,6 +1195,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuDetailsJsonEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_DETAILS_JSON, false);
     }
@@ -1100,6 +1206,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuRepeatEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_REPEAT, false);
     }
@@ -1110,6 +1217,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuRepeatNoQuoteEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p == null || p.getBoolean(KEY_MSG_MENU_REPEAT_NO_QUOTE, true);
     }
@@ -1120,6 +1228,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuReplyPmEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_REPLY_PM, false);
     }
@@ -1130,6 +1239,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuBookmarksEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_BOOKMARKS, false);
     }
@@ -1140,6 +1250,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isMsgMenuHideForMeEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_MSG_MENU_HIDE_FOR_ME, false);
     }
@@ -1211,6 +1322,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isNormalPaste(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_NORMAL_PASTE, false);
     }
@@ -1222,6 +1334,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isOpenLinksNoConfirm(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_OPEN_LINKS_NO_CONFIRM, false);
     }
@@ -1233,6 +1346,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideCameraTile(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HIDE_CAMERA_TILE, false);
     }
@@ -1244,6 +1358,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isShowDcInProfile(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_SHOW_DC_IN_PROFILE, false);
     }
@@ -1254,6 +1369,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isBackAfterPinnedJump(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_BACK_AFTER_PINNED_JUMP, false);
     }
@@ -1265,6 +1381,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isFloatingDateFull(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_FLOATING_DATE_FULL, false);
     }
@@ -1276,6 +1393,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isPinnedMenuEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_PINNED_MENU_ENABLED, false);
     }
@@ -1334,6 +1452,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isKeepVideosMuted(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_KEEP_VIDEOS_MUTED, false);
     }
@@ -1344,6 +1463,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAutoPauseVideoBg(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_AUTOPAUSE_VIDEO_BG, false);
     }
@@ -1354,6 +1474,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAutoPauseVideoLock(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_AUTOPAUSE_VIDEO_LOCK, false);
     }
@@ -1364,6 +1485,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAutoPauseRoundBg(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_AUTOPAUSE_ROUND_BG, false);
     }
@@ -1374,6 +1496,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAutoPauseRoundLock(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_AUTOPAUSE_ROUND_LOCK, false);
     }
@@ -1384,6 +1507,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAutoPauseVoiceBg(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_AUTOPAUSE_VOICE_BG, false);
     }
@@ -1394,6 +1518,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAutoPauseVoiceLock(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_AUTOPAUSE_VOICE_LOCK, false);
     }
@@ -1404,6 +1529,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isEnhancedMediaSendMenu(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_ENHANCED_MEDIA_SEND_MENU, false);
     }
@@ -1414,6 +1540,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isClearChatCache(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_CLEAR_CHAT_CACHE, false);
     }
@@ -1424,6 +1551,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isPauseVideoPrefetch(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_PAUSE_VIDEO_PREFETCH, false);
     }
@@ -1434,6 +1562,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isVideoPlayerHud(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_VIDEO_PLAYER_HUD, false);
     }
@@ -1457,6 +1586,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableProximitySensor(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_DISABLE_PROXIMITY_SENSOR, false);
     }
@@ -1489,6 +1619,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAudioSleepTimer(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p == null || p.getBoolean(KEY_AUDIO_SLEEP_TIMER, true);
     }
@@ -1499,6 +1630,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAudioLyrics(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p == null || p.getBoolean(KEY_AUDIO_LYRICS, true);
     }
@@ -1509,6 +1641,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isVortexAudioPlayer(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_VORTEX_AUDIO_PLAYER, false);
     }
@@ -1519,6 +1652,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isAudioWaveReactive(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_AUDIO_WAVE_REACTIVE, false);
     }
@@ -1529,6 +1663,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isLockscreenPlayerEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_LOCKSCREEN_PLAYER, false);
     }
@@ -1539,6 +1674,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isPlayerCoverFullBleed(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_PLAYER_COVER_FULLBLEED, false);
     }
@@ -1551,6 +1687,7 @@ public final class VortexGramPrefs {
     // --- Stage 5.1: Chat List & Folders Pro ---
 
     public static boolean isHeaderDownloadsButtonEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HEADER_DOWNLOADS_BTN, false);
     }
@@ -1561,6 +1698,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHeaderProxyButtonEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HEADER_PROXY_BTN, false);
     }
@@ -1603,6 +1741,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isBottomBarLongTapEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_BOTTOM_BAR_LONG_TAP, false);
     }
@@ -1613,6 +1752,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideChatFabEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HIDE_CHAT_FAB, false);
     }
@@ -1623,6 +1763,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideStoriesFabEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HIDE_STORIES_FAB, false);
     }
@@ -1654,6 +1795,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideAllChatsEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HIDE_ALL_CHATS, false);
     }
@@ -1664,6 +1806,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isArchiveAsTabEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_ARCHIVE_AS_TAB, false);
     }
@@ -1685,6 +1828,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isFoldersAtBottomEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_FOLDERS_AT_BOTTOM, false);
     }
@@ -1706,6 +1850,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isRecentChatsBarEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_RECENT_CHATS_BAR, false);
     }
@@ -1760,6 +1905,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isSearchOnlyMyChatsEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_SEARCH_ONLY_MY_CHATS, false);
     }
@@ -1770,6 +1916,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isPlayGifAsVideoEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_PLAY_GIF_AS_VIDEO, false);
     }
@@ -1810,6 +1957,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isRoundVideoNative60Fps(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_ROUND_VIDEO_NATIVE_60FPS, false);
     }
@@ -1830,6 +1978,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getForumViewMode(Context ctx) {
+        if (isHookBypassed()) return FORUM_VIEW_DEFAULT;
         SharedPreferences p = prefs(ctx);
         int v = (p != null) ? p.getInt(KEY_FORUM_VIEW_MODE, FORUM_VIEW_DEFAULT) : FORUM_VIEW_DEFAULT;
         return (v >= 0 && v <= 3) ? v : FORUM_VIEW_DEFAULT;
@@ -1842,6 +1991,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isDisableChannelMuteBtn(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_DISABLE_CHANNEL_MUTE_BTN, false);
     }
@@ -1852,6 +2002,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideChannelGiftBtn(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HIDE_CHANNEL_GIFT_BTN, false);
     }
@@ -1862,6 +2013,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isHideChannelSuggestBtn(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HIDE_CHANNEL_SUGGEST_BTN, false);
     }
@@ -1871,7 +2023,19 @@ public final class VortexGramPrefs {
         if (p != null) p.edit().putBoolean(KEY_HIDE_CHANNEL_SUGGEST_BTN, enabled).apply();
     }
 
+    public static boolean isHideChannelSearchBtn(Context ctx) {
+        if (isHookBypassed()) return false;
+        SharedPreferences p = prefs(ctx);
+        return p == null || p.getBoolean(KEY_HIDE_CHANNEL_SEARCH_BTN, true);
+    }
+
+    public static void setHideChannelSearchBtn(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_CHANNEL_SEARCH_BTN, enabled).apply();
+    }
+
     public static boolean isHideBlockedMessages(Context ctx) {
+        if (isHookBypassed()) return false;
         SharedPreferences p = prefs(ctx);
         return p != null && p.getBoolean(KEY_HIDE_BLOCKED_MESSAGES, false);
     }
@@ -1879,5 +2043,16 @@ public final class VortexGramPrefs {
     public static void setHideBlockedMessages(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_HIDE_BLOCKED_MESSAGES, enabled).apply();
+    }
+
+    public static boolean isFastUploadEnabled(Context ctx) {
+        if (isHookBypassed()) return false;
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_FAST_UPLOAD, false);
+    }
+
+    public static void setFastUploadEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_FAST_UPLOAD, enabled).apply();
     }
 }

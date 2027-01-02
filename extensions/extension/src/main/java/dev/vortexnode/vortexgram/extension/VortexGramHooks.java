@@ -6941,6 +6941,7 @@ public final class VortexGramHooks {
     private static volatile boolean sStage53LoggedMute = false;
     private static volatile boolean sStage53LoggedGift = false;
     private static volatile boolean sStage53LoggedSuggest = false;
+    private static volatile boolean sStage53LoggedSearch = false;
     private static volatile int sBlockedHiddenTotal = 0;
 
     private static volatile java.lang.reflect.Field sCachedChatForumField;
@@ -7077,6 +7078,21 @@ public final class VortexGramHooks {
                 if (!sStage53LoggedSuggest) {
                     sStage53LoggedSuggest = true;
                     VortexGramLogManager.i(ctx, "[ChannelBtn] hide_suggest=applied");
+                }
+                return false;
+            }
+        } catch (Throwable ignored) {}
+        return true;
+    }
+
+    public static boolean filterChannelSearchButton(boolean stockVisible) {
+        if (!stockVisible) return false;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isHideChannelSearchBtn(ctx)) {
+                if (!sStage53LoggedSearch) {
+                    sStage53LoggedSearch = true;
+                    VortexGramLogManager.i(ctx, "[ChannelBtn] hide_search=applied");
                 }
                 return false;
             }
@@ -7225,6 +7241,37 @@ public final class VortexGramHooks {
             }
         }
         return null;
+    }
+
+
+    // =========================================================================
+    // Stage 5.3 Final: Fast Upload 4x (512 KB chunks x 8 parallel connections)
+    // =========================================================================
+    private static volatile boolean sFastUploadLogged = false;
+
+    public static long resolveFastUploadChunkKb(long stockKb) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isFastUploadEnabled(ctx)) {
+                return Math.max(stockKb, 512L);
+            }
+        } catch (Throwable ignored) {}
+        return stockKb;
+    }
+
+    public static int resolveFastUploadConnections(int stockConns) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isFastUploadEnabled(ctx)) {
+                int boosted = Math.max(stockConns, 8);
+                if (!sFastUploadLogged) {
+                    sFastUploadLogged = true;
+                    VortexGramLogManager.i(ctx, "[FastUpload] active: chunk=512KB conns=" + boosted);
+                }
+                return boosted;
+            }
+        } catch (Throwable ignored) {}
+        return stockConns;
     }
 
 }

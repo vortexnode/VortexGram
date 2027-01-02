@@ -6,7 +6,10 @@ import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.StringReference
@@ -19,6 +22,7 @@ internal fun BytecodePatchContext.applyStage53Hooks(): String {
     var forumAsMsgHookCount = 0
     var chGiftHookCount = 0
     var chSuggestHookCount = 0
+    var chSearchHookCount = 0
     var chMuteHookCount = 0
     var blockedHookCount = 0
     var blockedChatFieldName = ""
@@ -293,6 +297,33 @@ internal fun BytecodePatchContext.applyStage53Hooks(): String {
                 }
             }
 
+            // Hide channel bottom bar Search button (index 0 in ChatActivityBottomBar.setButtonVisible(IZZ)V)
+            for ((idx, insn) in insns.withIndex()) {
+                if (insn.opcode == Opcode.INVOKE_VIRTUAL && insn is FiveRegisterInstruction) {
+                    val mr = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                    if (mr != null &&
+                        mr.definingClass != caDef.type &&
+                        mr.returnType == "V" &&
+                        mr.parameterTypes.size == 3 &&
+                        mr.parameterTypes[0].toString() == "I" &&
+                        mr.parameterTypes[1].toString() == "Z" &&
+                        mr.parameterTypes[2].toString() == "Z"
+                    ) {
+                        val visReg = insn.registerE
+                        if (visReg < 16) {
+                            edits.add(
+                                idx to """
+                                invoke-static {v$visReg}, $STAGE53_HOOKS_CLASS->filterChannelSearchButton(Z)Z
+                                move-result v$visReg
+                                """.trimIndent(),
+                            )
+                            chSearchHookCount++
+                        }
+                        break
+                    }
+                }
+            }
+
             for ((idx, smali) in edits.sortedByDescending { it.first }) {
                 fdM.addInstructions(idx, smali)
             }
@@ -405,6 +436,100 @@ internal fun BytecodePatchContext.applyStage53Hooks(): String {
         }
     }
 
-    val stage53Summary = "forum=${forumTabsHookCount}+${forumAsMsgHookCount},ch=${chMuteHookCount}/${chGiftHookCount}/${chSuggestHookCount},blocked=${blockedHookCount}"
+    // D. Stage 5.3 Final: Fast Upload 4x (FileUploadOperation: 512 KB chunks x 8 parallel connections)
+    var fastUploadHookCount = 0
+    classDefForEach { clsDef ->
+        if (fastUploadHookCount > 0) return@classDefForEach
+        if (clsDef.type.startsWith("Ldev/vortexnode/")) return@classDefForEach
+        val hasUploadInfo = clsDef.methods.any { m ->
+            m.parameters.isEmpty() && m.returnType == "V" &&
+                m.implementation?.instructions?.any {
+                    ((it as? ReferenceInstruction)?.reference as? StringReference)?.string == "uploadinfo"
+                } == true
+        }
+        if (!hasUploadInfo) return@classDefForEach
+        val startUploadM = clsDef.methods.firstOrNull { m ->
+            if (m.parameters.isNotEmpty() || m.returnType != "V") return@firstOrNull false
+            val insns = m.implementation?.instructions?.toList() ?: return@firstOrNull false
+            var has10Mb = false
+            var has512Kb = false
+            var has128Kb = false
+            var has8192 = false
+            var hasIputByte = false
+            for (insn in insns) {
+                if (insn is WideLiteralInstruction) {
+                    when (insn.wideLiteral) {
+                        0xa00000L -> has10Mb = true
+                        0x200L -> has512Kb = true
+                        0x80L -> has128Kb = true
+                    }
+                } else if (insn is NarrowLiteralInstruction && insn.narrowLiteral == 0x2000) {
+                    has8192 = true
+                } else if (insn.opcode == Opcode.IPUT_BYTE) {
+                    hasIputByte = true
+                }
+            }
+            has10Mb && has512Kb && has128Kb && has8192 && hasIputByte
+        }
+        if (startUploadM != null) {
+            val mutCls = mutableClassDefBy(clsDef)
+            val mutM = mutCls.methods.firstOrNull {
+                it.name == startUploadM.name && it.parameters.isEmpty() && it.returnType == "V"
+            }
+            val insns = mutM?.implementation?.instructions?.toList()
+            if (mutM != null && insns != null) {
+                val upEdits = mutableListOf<Pair<Int, String>>()
+
+                // D1. Boost 128 KB (0x80L) non-big upload chunk floor -> 512 KB (0x200L)
+                for ((i, insn) in insns.withIndex()) {
+                    if (insn is WideLiteralInstruction && insn.wideLiteral == 0x80L && insn is OneRegisterInstruction) {
+                        val has512Before = (maxOf(0, i - 15) until i).any { j ->
+                            (insns[j] as? WideLiteralInstruction)?.wideLiteral == 0x200L
+                        }
+                        if (has512Before) {
+                            val r = insn.registerA
+                            upEdits.add(
+                                (i + 1) to """
+                                invoke-static/range {v$r .. v${r + 1}}, $STAGE53_HOOKS_CLASS->resolveFastUploadChunkKb(J)J
+                                move-result-wide v$r
+                                """.trimIndent(),
+                            )
+                            fastUploadHookCount++
+                            break
+                        }
+                    }
+                }
+
+                // D2. Boost parallel upload connections (4 -> 8) right before iput-byte
+                for ((i, insn) in insns.withIndex()) {
+                    if (insn.opcode == Opcode.IPUT_BYTE && insn is TwoRegisterInstruction) {
+                        val has8Before = (maxOf(0, i - 10) until i).any { j ->
+                            (insns[j] as? NarrowLiteralInstruction)?.narrowLiteral == 8
+                        }
+                        val has4Before = (maxOf(0, i - 6) until i).any { j ->
+                            (insns[j] as? NarrowLiteralInstruction)?.narrowLiteral == 4
+                        }
+                        if (has8Before && has4Before) {
+                            val r = insn.registerA
+                            upEdits.add(
+                                i to """
+                                invoke-static/range {v$r .. v$r}, $STAGE53_HOOKS_CLASS->resolveFastUploadConnections(I)I
+                                move-result v$r
+                                """.trimIndent(),
+                            )
+                            fastUploadHookCount++
+                            break
+                        }
+                    }
+                }
+
+                for ((idx, smali) in upEdits.sortedByDescending { it.first }) {
+                    mutM.addInstructions(idx, smali)
+                }
+            }
+        }
+    }
+
+    val stage53Summary = "forum=${forumTabsHookCount}+${forumAsMsgHookCount},ch=${chMuteHookCount}/${chGiftHookCount}/${chSuggestHookCount}/${chSearchHookCount},blocked=${blockedHookCount},up=${fastUploadHookCount}"
     return "$stage53Summary|$blockedChatFieldName|$blockedPeersFieldName|$blockedFromChatIdMethodName"
 }

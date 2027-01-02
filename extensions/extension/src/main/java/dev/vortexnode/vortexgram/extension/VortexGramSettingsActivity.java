@@ -74,6 +74,7 @@ public class VortexGramSettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         VortexGramPrefs.init(this);
+        VortexGramPrefs.setSettingsUiActive(true);
         buildShell();
         setupPredictiveBack();
         String initPage = getIntent() != null ? getIntent().getStringExtra("vg_initial_page") : null;
@@ -87,7 +88,14 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     @Override
+    @Override
+    protected void onPause() {
+        VortexGramPrefs.setSettingsUiActive(false);
+        super.onPause();
+    }
+
     protected void onDestroy() {
+        VortexGramPrefs.setSettingsUiActive(false);
         unregisterPredictiveBack();
         super.onDestroy();
     }
@@ -269,6 +277,7 @@ public class VortexGramSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        VortexGramPrefs.setSettingsUiActive(true);
         VortexGramOneUi.applySystemBars(this);
     }
 
@@ -697,6 +706,7 @@ public class VortexGramSettingsActivity extends Activity {
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FAST_UPLOAD_142),
                 v -> showPage(PAGE_MEDIA, true, false)
             ));
         }
@@ -1096,6 +1106,17 @@ public class VortexGramSettingsActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+        if (VortexGramPrefs.isSafeModeActive()) {
+            LinearLayout safeBanner = VortexGramOneUi.createCard(this);
+            safeBanner.addView(VortexGramOneUi.createActionRow(
+                this,
+                VortexGramLocales.t(this, "safe_mode_active_title"),
+                VortexGramLocales.t(this, "safe_mode_active_sub"),
+                false,
+                v -> restartTelegram()
+            ));
+            body.addView(safeBanner);
+        }
 
         body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_icons")));
         LinearLayout iconsCard = VortexGramOneUi.createCard(this);
@@ -2112,6 +2133,18 @@ public class VortexGramSettingsActivity extends Activity {
         chGrpCard.addView(VortexGramOneUi.createDivider(this));
         chGrpCard.addView(VortexGramOneUi.createSwitchRow(
             this,
+            VortexGramLocales.t(this, "hide_channel_search_btn"),
+            VortexGramLocales.t(this, "hide_channel_search_btn_sub"),
+            VortexGramPrefs.isHideChannelSearchBtn(this),
+            isNewChGrp,
+            checked -> {
+                VortexGramPrefs.setHideChannelSearchBtn(this, checked);
+                VortexGramLogManager.i(this, "hide_channel_search_btn=" + checked);
+            }
+        ));
+        chGrpCard.addView(VortexGramOneUi.createDivider(this));
+        chGrpCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
             VortexGramLocales.t(this, "hide_channel_gift_btn"),
             VortexGramLocales.t(this, "hide_channel_gift_btn_sub"),
             VortexGramPrefs.isHideChannelGiftBtn(this),
@@ -2828,6 +2861,18 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setFasterDownloads(this, checked);
                 VortexGramLogManager.i(this, "faster_downloads=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "fast_upload"),
+            VortexGramLocales.t(this, "fast_upload_sub"),
+            VortexGramPrefs.isFastUploadEnabled(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FAST_UPLOAD_142),
+            checked -> {
+                VortexGramPrefs.setFastUploadEnabled(this, checked);
+                VortexGramLogManager.i(this, "fast_upload=" + checked);
             }
         ));
         card.addView(VortexGramOneUi.createDivider(this));
@@ -3590,6 +3635,16 @@ public class VortexGramSettingsActivity extends Activity {
             isBackupNew,
             v -> startBackupImport()
         ));
+        backupCard.addView(VortexGramOneUi.createDivider(this));
+        backupCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "safe_mode_title"),
+            VortexGramPrefs.isSafeModeActive()
+                ? VortexGramLocales.t(this, "safe_mode_active_sub")
+                : VortexGramLocales.t(this, "safe_mode_sub"),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142),
+            v -> showSafeModeDialog()
+        ));
         body.addView(backupCard);
 
         body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_updates_login")));
@@ -3599,7 +3654,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "disable_updates"),
             VortexGramLocales.t(this, "disable_updates_sub"),
             VortexGramPrefs.isDisableUpdateChecks(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DISABLE_UPDATES),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DISABLE_UPDATES)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142),
             checked -> {
                 VortexGramPrefs.setDisableUpdateChecks(this, checked);
                 markRestartNeeded();
@@ -3883,6 +3939,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_rnnoise"), "rnnoise noise suppression voice audio шумоподавление голосовые гс" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "forum_view_mode"), "forum tabs topics list normal chat вид форумов вкладки список тем обычный чат" },
             { PAGE_CHATS, VortexGramLocales.t(this, "disable_channel_mute_btn"), "channel mute unmute button disable звук канала кнопка неактивная" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_channel_search_btn"), "channel search button bottom bar hide поиск кнопка канал нижняя панель скрыть" },
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_channel_gift_btn"), "channel gift stars button hide подарок звёзды канал скрыть" },
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_channel_suggest_btn"), "channel suggest direct messages hide предложить сообщения канал скрыть" },
             { PAGE_CHATS, VortexGramLocales.t(this, "hide_blocked_messages"), "blocked users messages groups hide заблокированные сообщения группы скрыть" },
@@ -3897,6 +3954,8 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "audio_sleep_timer_setting"), "sleep timer audio music player fade pause таймер сна музыка плеер пауза затухание" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "audio_lyrics_setting"), "lyrics song text lrclib synced audio player текст песни слова музыка плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "faster_downloads"), "faster download speed boost 512 8 ускорение загрузок скорость" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "fast_upload"), "fast upload 4x speed boost 512 8 ускорение отправки загрузка файлов" },
+            { PAGE_SYSTEM, VortexGramLocales.t(this, "safe_mode_title"), "safe mode pause hooks disable troubleshooting безопасный режим пауза хуки" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "photo_hd_default"), "hd photo quality 2560 high resolution фото качество оригинал" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "autodownload_whitelist"), "auto download whitelist channel media автозагрузка каналы белый список" },
             { PAGE_VIDEO_QUALITY, VortexGramLocales.t(this, "default_video_quality"), "video quality best auto 1080p 720p 480p 360p 240p качество видео лучшее авто" },
@@ -4100,6 +4159,28 @@ public class VortexGramSettingsActivity extends Activity {
             default:
                 return VortexGramLocales.t(this, "forum_view_default");
         }
+    }
+
+    private void showSafeModeDialog() {
+        if (VortexGramPrefs.isSafeModeActive()) {
+            new AlertDialog.Builder(this)
+                .setTitle(VortexGramLocales.t(this, "safe_mode_active_title"))
+                .setMessage(VortexGramLocales.t(this, "safe_mode_exit_confirm"))
+                .setPositiveButton(VortexGramLocales.t(this, "safe_mode_restart_btn"), (d, w) -> restartTelegram())
+                .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+                .show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "safe_mode_title"))
+            .setMessage(VortexGramLocales.t(this, "safe_mode_confirm"))
+            .setPositiveButton(VortexGramLocales.t(this, "safe_mode_enable_btn"), (d, w) -> {
+                VortexGramPrefs.armSafeModeNextLaunch(this);
+                VortexGramLogManager.i(this, "[SafeMode] armed for next launch");
+                restartTelegram();
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
     }
 
     private void showForumViewModeDialog() {

@@ -63,6 +63,9 @@ public final class VortexGramSearchFilter {
     private static volatile String fChannelsQueryField = "";
     private static volatile String fBotsQueryField = "";
     private static volatile String fPostsQueryField = "";
+    private static volatile String fDialogsField = "";
+    private static volatile String fDialogsQueryField = "";
+    private static volatile String fDialogsMsgQueryField = "";
 
     private static volatile WeakReference<Object> lastPagerRef = null;
     private static volatile WeakReference<View> lastSearchViewRef = null;
@@ -96,6 +99,9 @@ public final class VortexGramSearchFilter {
             if (p.length >= 6) fChannelsQueryField = p[5];
             if (p.length >= 7) fBotsQueryField = p[6];
             if (p.length >= 8) fPostsQueryField = p[7];
+            if (p.length >= 9) fDialogsField = p[8];
+            if (p.length >= 10) fDialogsQueryField = p[9];
+            if (p.length >= 11) fDialogsMsgQueryField = p[10];
         } catch (Throwable ignored) {}
     }
 
@@ -345,6 +351,8 @@ public final class VortexGramSearchFilter {
             clearNestedQueryField(pager, fChannelsField, fChannelsQueryField);
             clearNestedQueryField(pager, fBotsField, fBotsQueryField);
             clearNestedQueryField(pager, fPostsField, fPostsQueryField);
+            clearNestedQueryField(pager, fDialogsField, fDialogsQueryField);
+            clearNestedQueryField(pager, fDialogsField, fDialogsMsgQueryField);
 
             View activeView = (lastSearchViewRef != null) ? lastSearchViewRef.get() : null;
             int pos = lastSearchPos;
@@ -415,11 +423,14 @@ public final class VortexGramSearchFilter {
 
     private static boolean isDarkTheme(Context ctx) {
         try {
-            int uiMode = ctx.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
-            return uiMode == android.content.res.Configuration.UI_MODE_NIGHT_YES
-                || VortexGramPrefs.isAmoledBlack(ctx);
+            return VortexGramHooks.isTelegramThemeDark(ctx);
         } catch (Throwable ignored) {
-            return true;
+            try {
+                int uiMode = ctx.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                return uiMode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            } catch (Throwable ignored2) {
+                return false;
+            }
         }
     }
 
@@ -452,7 +463,7 @@ public final class VortexGramSearchFilter {
             setPadding(dp(ctx, 16), 0, dp(ctx, 16), 0);
 
             boolean dark = isDarkTheme(ctx);
-            boolean amoled = VortexGramPrefs.isAmoledBlack(ctx);
+            boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
             setBackgroundColor(amoled ? 0xFF000000 : (dark ? 0xFF17181C : 0xFFFFFFFF));
             dividerPaint.setColor(dark ? 0x22FFFFFF : 0x18000000);
             dividerPaint.setStrokeWidth(Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.5f));
@@ -487,6 +498,9 @@ public final class VortexGramSearchFilter {
             Context ctx = getContext();
             boolean checked = VortexGramPrefs.isSearchOnlyMyChatsEnabled(ctx);
             boolean dark = isDarkTheme(ctx);
+            boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
+            setBackgroundColor(amoled ? 0xFF000000 : (dark ? 0xFF17181C : 0xFFFFFFFF));
+            dividerPaint.setColor(dark ? 0x22FFFFFF : 0x18000000);
             int accent = resolveAccentColor(ctx);
             checkBox.setChecked(checked, accent, dark);
             if (checked) {
@@ -621,7 +635,7 @@ public final class VortexGramSearchFilter {
         void syncThemeAndInsets(FrameLayout parentPostsView) {
             Context ctx = getContext();
             boolean dark = isDarkTheme(ctx);
-            boolean amoled = VortexGramPrefs.isAmoledBlack(ctx);
+            boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
             int accent = resolveAccentColor(ctx);
             setBackgroundColor(amoled ? 0xFF000000 : (dark ? 0xFF17181C : 0xFFFFFFFF));
             titleView.setTextColor(dark ? 0xFFF2F2F7 : 0xFF111114);

@@ -630,6 +630,8 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isHideChannelGiftBtn(ctx) + "/"
             + VortexGramPrefs.isHideChannelSuggestBtn(ctx) + "/"
             + VortexGramPrefs.isHideBlockedMessages(ctx)
+            + " | fast_upload=" + VortexGramPrefs.isFastUploadEnabled(ctx)
+            + " | safe_mode=" + VortexGramPrefs.isSafeModeActive()
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()
             + " | qol1(paste/links/cam/dc/pinBack/floatDate)="

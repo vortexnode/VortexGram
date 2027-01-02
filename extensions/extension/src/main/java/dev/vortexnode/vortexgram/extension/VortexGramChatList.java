@@ -4550,6 +4550,10 @@ public final class VortexGramChatList {
         }
     }
 
+    public static Object getActiveDialogsActivity() {
+        return (activeDialogsRef != null) ? activeDialogsRef.get() : null;
+    }
+
     private static Context getActiveDialogsContext() {
         Object dlg = (activeDialogsRef != null) ? activeDialogsRef.get() : null;
         if (dlg != null) {
