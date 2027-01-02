@@ -6968,18 +6968,18 @@ public final class VortexGramHooks {
         return sStage53BridgeStatus;
     }
 
-    public static boolean resolveForumTabs(Object chatObj, boolean stockResult) {
+    public static int resolveForumTabsEarly(Object chatObj) {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            if (ctx == null) return stockResult;
+            if (ctx == null) return -1;
             int mode = VortexGramPrefs.getForumViewMode(ctx);
-            if (mode == VortexGramPrefs.FORUM_VIEW_DEFAULT) return stockResult;
+            if (mode == VortexGramPrefs.FORUM_VIEW_DEFAULT) return -1;
             if (mode == VortexGramPrefs.FORUM_VIEW_TOPICS_LIST || mode == VortexGramPrefs.FORUM_VIEW_NORMAL_CHAT) {
                 if (!sStage53LoggedForum) {
                     sStage53LoggedForum = true;
                     VortexGramLogManager.i(ctx, "[ForumView] mode=" + mode + " isForumTabs=false");
                 }
-                return false;
+                return 0;
             }
             if (mode == VortexGramPrefs.FORUM_VIEW_TABS) {
                 if (chatObj != null) {
@@ -7002,12 +7002,12 @@ public final class VortexGramHooks {
                             sStage53LoggedForum = true;
                             VortexGramLogManager.i(ctx, "[ForumView] mode=3 isForumTabs=true");
                         }
-                        return true;
+                        return 1;
                     }
                 }
             }
         } catch (Throwable ignored) {}
-        return stockResult;
+        return -1;
     }
 
     public static boolean resolveViewForumAsMessages(boolean stockResult) {

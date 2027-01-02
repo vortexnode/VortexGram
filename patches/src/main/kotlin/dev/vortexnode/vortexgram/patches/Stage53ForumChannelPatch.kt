@@ -50,24 +50,20 @@ internal fun BytecodePatchContext.applyStage53Hooks(): String {
                         it.parameters[0].type == m.parameters[0].type
                 }
                 val impl = mutM?.implementation
-                if (impl != null) {
+                if (impl != null && impl.registerCount >= 2) {
                     val p0Reg = impl.registerCount - 1
-                    val list = impl.instructions.toList()
-                    for (idx in list.indices.reversed()) {
-                        val insn = list[idx]
-                        if (insn.opcode == Opcode.RETURN) {
-                            val retReg = (insn as OneRegisterInstruction).registerA
-                            if (p0Reg < 16 && retReg < 16) {
-                                mutM.addInstructions(
-                                    idx,
-                                    """
-                                    invoke-static {v$p0Reg, v$retReg}, $STAGE53_HOOKS_CLASS->resolveForumTabs(Ljava/lang/Object;Z)Z
-                                    move-result v$retReg
-                                    """.trimIndent(),
-                                )
-                                forumTabsHookCount++
-                            }
-                        }
+                    if (p0Reg in 1..15) {
+                        mutM.addInstructions(
+                            0,
+                            """
+                            invoke-static {v$p0Reg}, $STAGE53_HOOKS_CLASS->resolveForumTabsEarly(Ljava/lang/Object;)I
+                            move-result v0
+                            if-ltz v0, :vg_forum_tabs_stock
+                            return v0
+                            :vg_forum_tabs_stock
+                            """.trimIndent(),
+                        )
+                        forumTabsHookCount++
                     }
                 }
             }
