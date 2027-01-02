@@ -401,48 +401,21 @@ public final class VortexGramChatList {
         });
     }
 
-    private static volatile Method cachedTabSetSelectedMethod;
-
-    public static void onMainTabsSelected(final Object mainTabsActivity) {
-        if (mainTabsActivity == null) return;
-        ensureMetaParsed();
-        mainHandler.post(() -> enforceContactsShortcutUnselected(mainTabsActivity));
-    }
-
-    private static void enforceContactsShortcutUnselected(Object mainTabsActivity) {
-        if (mainTabsActivity == null) return;
+    /**
+     * Creates native ContactsActivity configured for MainTabsActivity's 5th ViewPager slot (position=4)
+     * so simultaneous News + Contacts keeps the bottom bar visible and highlighted.
+     */
+    public static Object createContactsTabFragment() {
         try {
-            Context ctx = getFragmentContext(mainTabsActivity);
-            if (ctx == null) return;
-            int mask = VortexGramPrefs.getBottomBarTabsMask(ctx);
-            boolean showNews = (mask & TAB_BIT_NEWS) != 0;
-            boolean showContacts = (mask & TAB_BIT_CONTACTS) != 0;
-            boolean hasNews = getBooleanField(mainTabsActivity, mtHasNewsField, false);
-        lastKnownHasNews = hasNews;
-            if (!(showNews && showContacts && hasNews)) return;
-
-            Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
-            if (!(tabsObj instanceof View[])) return;
-            View[] tabs = (View[]) tabsObj;
-            if (tabs.length < 3 || tabs[2] == null) return;
-
-            Method m = cachedTabSetSelectedMethod;
-            if (m == null) {
-                for (Method cand : tabs[2].getClass().getDeclaredMethods()) {
-                    Class<?>[] pts = cand.getParameterTypes();
-                    if (pts.length == 2 && pts[0] == boolean.class && pts[1] == boolean.class
-                            && cand.getReturnType() == void.class) {
-                        cand.setAccessible(true);
-                        m = cand;
-                        cachedTabSetSelectedMethod = m;
-                        break;
-                    }
-                }
-            }
-            if (m != null) {
-                m.invoke(tabs[2], false, false);
-            }
-        } catch (Throwable ignored) {}
+            Bundle args = new Bundle();
+            args.putBoolean("needPhonebook", true);
+            args.putBoolean("needFinishFragment", false);
+            args.putBoolean("hasMainTabs", true);
+            Class<?> cls = Class.forName("org.telegram.ui.ContactsActivity");
+            return cls.getConstructor(Bundle.class).newInstance(args);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     /** Called immediately when user changes bottom bar settings in VortexGramSettingsActivity. */
@@ -773,6 +746,7 @@ public final class VortexGramChatList {
 
         int mask = VortexGramPrefs.getBottomBarTabsMask(ctx);
         boolean hasNews = getBooleanField(mainTabsActivity, mtHasNewsField, false);
+        lastKnownHasNews = hasNews;
         boolean hasCalls = getBooleanField(mainTabsActivity, mtHasCallsField, false);
 
         boolean showNews;
@@ -861,16 +835,7 @@ public final class VortexGramChatList {
             tabsLayout.invalidate();
         }
 
-        // Simultaneous News + Contacts: when Telegram's ViewPager slot 1 is News (hasNews == true),
-        // tapping Contacts (tabs[2]) opens native ContactsActivity directly so there is no index collision.
-        if (showNews && showContacts && hasNews) {
-            tabs[2].setOnClickListener(v -> {
-                try {
-                    openContactsFragment(mainTabsActivity);
-                } catch (Throwable ignored) {}
-            });
-            enforceContactsShortcutUnselected(mainTabsActivity);
-        }
+
     }
 
     @SuppressWarnings("unchecked")

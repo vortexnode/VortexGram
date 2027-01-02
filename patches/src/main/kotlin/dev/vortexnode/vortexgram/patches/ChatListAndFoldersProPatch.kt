@@ -1,6 +1,7 @@
 package dev.vortexnode.vortexgram.patches
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
@@ -263,32 +264,6 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 )
             }
 
-            // Hook MainTabsActivity.selectTab(IZ)V (u0(IZ)V: loops over tabsArrayField and calls tab.setSelected(ZZ)V)
-            // at index 0 so simultaneous News + Contacts never leaves Contacts falsely highlighted when News is active.
-            if (mtTabsArrayField.isNotEmpty()) {
-                val tabElemType = mtCls.fields.firstOrNull { it.name == mtTabsArrayField }?.type?.removePrefix("[").orEmpty()
-                if (tabElemType.isNotEmpty()) {
-                    mutMt.methods.firstOrNull { m ->
-                        m.parameters.size == 2 &&
-                            m.parameters[0].type == "I" &&
-                            m.parameters[1].type == "Z" &&
-                            m.returnType == "V" &&
-                            m.implementation?.instructions?.any { insn ->
-                                val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
-                                fRef != null && fRef.definingClass == mtCls.type && fRef.name == mtTabsArrayField
-                            } == true &&
-                            m.implementation?.instructions?.any { insn ->
-                                val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference
-                                mRef != null && mRef.definingClass == tabElemType &&
-                                    mRef.parameterTypes == listOf("Z", "Z") && mRef.returnType == "V"
-                            } == true
-                    }?.addInstructions(
-                        0,
-                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onMainTabsSelected(Ljava/lang/Object;)V",
-                    )
-                }
-            }
-
             // Hook bottom-fade updater (j0()V: reads mtFadeViewField and calls setAlpha + setVisibility)
             // at index 0 (R8 overwrites p0 before return-void) so hidden/scrolled bar never restores the dark gradient!
             if (mtFadeViewField.isNotEmpty()) {
@@ -376,6 +351,124 @@ val chatListAndFoldersProPatch = bytecodePatch(
                                 invoke-virtual/range {v$thisReg .. v$thisReg}, $mtSuperType->$sumMethodName()V
                                 """.trimIndent(),
                             )
+                        }
+                    }
+                }
+            }
+
+            // 4c. Native 5th ViewPager slot (position=4) for Contacts when News is also active (hasNews==true),
+            // so tapping Contacts stays inside MainTabsActivity with the bottom bar visible and highlighted.
+            if (mtHasNewsField.isNotEmpty() && createFragMethod != null) {
+                // (1) Expand boolean[4] page-flags array (Lqh6;->H:[Z) to size 5 in constructor
+                val pageFlagsField = mtCls.instanceFields.firstOrNull { it.type == "[Z" }?.name.orEmpty()
+                if (pageFlagsField.isNotEmpty()) {
+                    mutMt.methods.firstOrNull { it.name == "<init>" && it.parameters.isEmpty() }?.let { ctor ->
+                        val insns = ctor.implementation?.instructions?.toList().orEmpty()
+                        for (idx in insns.indices) {
+                            val insn = insns[idx]
+                            if (insn.opcode == Opcode.IPUT_OBJECT) {
+                                val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass == mtCls.type && fRef.name == pageFlagsField) {
+                                    for (back in (idx - 1) downTo maxOf(0, idx - 5)) {
+                                        val bInsn = insns[back]
+                                        if (bInsn.opcode == Opcode.CONST_4 &&
+                                            (bInsn as? NarrowLiteralInstruction)?.narrowLiteral == 4 &&
+                                            bInsn is OneRegisterInstruction
+                                        ) {
+                                            ctor.replaceInstruction(back, "const/4 v${bInsn.registerA}, 0x5")
+                                            break
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // (2) Patch tabIndex->position mapper (v0(I)I): when tab==2 (Contacts) and hasNews==true, return 4
+                mutMt.methods.firstOrNull { m ->
+                    m.parameters.size == 1 && m.parameters[0].type == "I" && m.returnType == "I" &&
+                        m.implementation?.instructions?.any { insn ->
+                            val fRef = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                            fRef != null && fRef.definingClass == mtCls.type && fRef.name == mtHasNewsField
+                        } == true
+                }?.addInstructions(
+                    0,
+                    """
+                    const/4 v0, 0x2
+                    if-ne p1, v0, :vg_stock_tab_pos
+                    iget-boolean v0, p0, ${mtCls.type}->$mtHasNewsField:Z
+                    if-eqz v0, :vg_stock_tab_pos
+                    const/4 v0, 0x4
+                    return v0
+                    :vg_stock_tab_pos
+                    """.trimIndent(),
+                )
+
+                // (3) Patch createViewPagerFragment (h0(I)): when position==4, create ContactsActivity(hasMainTabs=true)
+                mutMt.methods.firstOrNull {
+                    it.name == createFragMethod.name && it.parameters.size == 1 &&
+                        it.parameters[0].type == "I" && it.returnType == baseFragmentType
+                }?.addInstructions(
+                    0,
+                    """
+                    const/4 v0, 0x4
+                    if-ne p1, v0, :vg_stock_frag_slot
+                    invoke-static {}, $CHAT_LIST_HELPER_CLASS->createContactsTabFragment()Ljava/lang/Object;
+                    move-result-object v0
+                    if-eqz v0, :vg_stock_frag_slot
+                    check-cast v0, $baseFragmentType
+                    return-object v0
+                    :vg_stock_frag_slot
+                    """.trimIndent(),
+                )
+
+                // (4) Expand ViewPagerFixed.Adapter.getItemCount() (Ldl0;->e()I) from 4 to 5 for ViewPagerActivity (Lu3f;)
+                val vpActType = mtCls.superclass.orEmpty()
+                val vpActCls = if (vpActType.isNotEmpty()) classDefByOrNull(vpActType) else null
+                val vpCreate = vpActCls?.methods?.firstOrNull {
+                    it.name == "createView" && it.parameters.size == 1 &&
+                        it.parameters[0].type == "Landroid/content/Context;"
+                }
+                if (vpCreate != null) {
+                    val insns = vpCreate.implementation?.instructions?.toList().orEmpty()
+                    var adapterType = ""
+                    for (idx in insns.indices) {
+                        val mRef = (insns[idx] as? ReferenceInstruction)?.reference as? MethodReference
+                        if (mRef != null && mRef.name == "setAdapter" && mRef.parameterTypes.size == 1) {
+                            for (back in (idx - 1) downTo maxOf(0, idx - 8)) {
+                                if (insns[back].opcode == Opcode.NEW_INSTANCE) {
+                                    val tRef = (insns[back] as? ReferenceInstruction)?.reference as? TypeReference
+                                    if (tRef != null) {
+                                        adapterType = tRef.type
+                                        break
+                                    }
+                                }
+                            }
+                            if (adapterType.isNotEmpty()) break
+                        }
+                    }
+                    val adapterCls = if (adapterType.isNotEmpty()) classDefByOrNull(adapterType) else null
+                    if (adapterCls != null) {
+                        val mutAdapter = mutableClassDefBy(adapterCls)
+                        mutAdapter.methods.firstOrNull { m ->
+                            m.parameters.isEmpty() && m.returnType == "I"
+                        }?.let { countMethod ->
+                            val cInsns = countMethod.implementation?.instructions?.toList().orEmpty()
+                            for (idx in 0 until cInsns.size - 1) {
+                                val insn = cInsns[idx]
+                                val next = cInsns[idx + 1]
+                                if (insn.opcode == Opcode.CONST_4 &&
+                                    (insn as? NarrowLiteralInstruction)?.narrowLiteral == 4 &&
+                                    insn is OneRegisterInstruction &&
+                                    next.opcode == Opcode.RETURN &&
+                                    (next as? OneRegisterInstruction)?.registerA == insn.registerA
+                                ) {
+                                    countMethod.replaceInstruction(idx, "const/4 v${insn.registerA}, 0x5")
+                                    break
+                                }
+                            }
                         }
                     }
                 }
