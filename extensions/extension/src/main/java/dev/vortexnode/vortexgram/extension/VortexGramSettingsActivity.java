@@ -705,8 +705,8 @@ public class VortexGramSettingsActivity extends Activity {
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067)
-                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FAST_UPLOAD_142),
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FAST_UPLOAD_142),
                 v -> showPage(PAGE_MEDIA, true, false)
             ));
         }

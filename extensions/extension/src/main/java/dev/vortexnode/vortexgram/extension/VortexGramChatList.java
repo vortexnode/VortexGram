@@ -4670,4 +4670,173 @@ public final class VortexGramChatList {
             return false;
         }
     }
+
+    // =========================================================================
+    // Blank Channel Preview Self-Heal + [DialogPreviewDiag] (DialogCell.v())
+    // =========================================================================
+
+    private static volatile boolean dpMetaParsed = false;
+    private static volatile String dpMcClass = "";
+    private static volatile String dpMcGetInstance = "";
+    private static volatile String dpMcGetInputPeer = "";
+    private static volatile String dpMcLoadUnknownDialog = "";
+    private static volatile String dpDcAccountField = "";
+    private static volatile String dpDcDialogIdField = "";
+    private static volatile String dpDcFolderIdField = "";
+    private static volatile String dpDcTopicIdField = "";
+    private static volatile String dpDcLastDateField = "";
+    private static volatile String dpDcMessageField = "";
+    private static volatile String dpDcMsgLayoutField = "";
+
+    private static volatile Field cachedDpAccountField;
+    private static volatile Field cachedDpDialogIdField;
+    private static volatile Field cachedDpFolderIdField;
+    private static volatile Field cachedDpTopicIdField;
+    private static volatile Field cachedDpLastDateField;
+    private static volatile Field cachedDpMessageField;
+    private static volatile Field cachedDpMsgLayoutField;
+    private static volatile Method cachedDpGetInstanceMethod;
+    private static volatile Method cachedDpGetInputPeerMethod;
+    private static volatile Method cachedDpLoadUnknownDialogMethod;
+    private static volatile boolean dpFieldsResolved = false;
+    private static volatile boolean dpMethodsResolved = false;
+
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Long> dpHealCooldown =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> dpEmptyLayoutLogged =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile int dpHealSessionCount = 0;
+    private static volatile int dpEmptyLayoutLogCount = 0;
+    private static final long DP_HEAL_COOLDOWN_MS = 10L * 60L * 1000L;
+    private static final int DP_HEAL_MAX_PER_SESSION = 30;
+
+    private static String getDialogPreviewMeta() {
+        return "";
+    }
+
+    private static void ensureDialogPreviewMeta() {
+        if (dpMetaParsed) return;
+        dpMetaParsed = true;
+        String raw = getDialogPreviewMeta();
+        if (raw == null || raw.isEmpty()) return;
+        String[] p = raw.split("\\|", -1);
+        if (p.length >= 11) {
+            dpMcClass = p[0];
+            dpMcGetInstance = p[1];
+            dpMcGetInputPeer = p[2];
+            dpMcLoadUnknownDialog = p[3];
+            dpDcAccountField = p[4];
+            dpDcDialogIdField = p[5];
+            dpDcFolderIdField = p[6];
+            dpDcTopicIdField = p[7];
+            dpDcLastDateField = p[8];
+            dpDcMessageField = p[9];
+            dpDcMsgLayoutField = p[10];
+        }
+    }
+
+    public static void onDialogCellLayoutBuilt(Object cell) {
+        if (cell == null) return;
+        try {
+            ensureDialogPreviewMeta();
+            if (dpDcDialogIdField.isEmpty() || dpDcMessageField.isEmpty()) return;
+            if (!dpFieldsResolved) {
+                Class<?> cls = cell.getClass();
+                cachedDpAccountField = dpDcAccountField.isEmpty() ? null : findFieldInHierarchy(cls, dpDcAccountField);
+                cachedDpDialogIdField = findFieldInHierarchy(cls, dpDcDialogIdField);
+                cachedDpFolderIdField = dpDcFolderIdField.isEmpty() ? null : findFieldInHierarchy(cls, dpDcFolderIdField);
+                cachedDpTopicIdField = dpDcTopicIdField.isEmpty() ? null : findFieldInHierarchy(cls, dpDcTopicIdField);
+                cachedDpLastDateField = dpDcLastDateField.isEmpty() ? null : findFieldInHierarchy(cls, dpDcLastDateField);
+                cachedDpMessageField = findFieldInHierarchy(cls, dpDcMessageField);
+                cachedDpMsgLayoutField = dpDcMsgLayoutField.isEmpty() ? null : findFieldInHierarchy(cls, dpDcMsgLayoutField);
+                dpFieldsResolved = true;
+            }
+            if (cachedDpDialogIdField == null || cachedDpMessageField == null) return;
+
+            final long dialogId = cachedDpDialogIdField.getLong(cell);
+            if (dialogId == 0L) return;
+            if (cachedDpFolderIdField != null && cachedDpFolderIdField.getInt(cell) != 0) return;
+            if (cachedDpTopicIdField != null && cachedDpTopicIdField.getLong(cell) != 0L) return;
+            final int lastDate = (cachedDpLastDateField != null) ? cachedDpLastDateField.getInt(cell) : 0;
+            if (lastDate <= 0) return;
+
+            final Object msgObj = cachedDpMessageField.get(cell);
+            if (msgObj == null) {
+                // Case A: Dialog has last_message_date > 0, but MessagesController.dialogMessage(dialogId) is null.
+                long now = System.currentTimeMillis();
+                Long prev = dpHealCooldown.get(dialogId);
+                if (prev != null && (now - prev) < DP_HEAL_COOLDOWN_MS) return;
+                if (dpHealSessionCount >= DP_HEAL_MAX_PER_SESSION) return;
+                dpHealCooldown.put(dialogId, now);
+                final int attempt = ++dpHealSessionCount;
+                final int account = (cachedDpAccountField != null) ? cachedDpAccountField.getInt(cell) : 0;
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx != null) {
+                    VortexGramLogManager.i(ctx,
+                            "[DialogPreviewDiag] BLANK(msg=null) dialog=" + dialogId
+                                    + " date=" + lastDate + " acc=" + account
+                                    + " -> loadUnknownDialog queued (#" + attempt + ")");
+                }
+                long delayMs = Math.min(3000L, 150L * attempt);
+                new Handler(Looper.getMainLooper()).postDelayed(() -> triggerLoadUnknownDialog(account, dialogId), delayMs);
+                return;
+            }
+
+            // Case B: msgObj != null, yet StaticLayout is null or empty -> log once per dialog for verification.
+            if (cachedDpMsgLayoutField != null && dpEmptyLayoutLogCount < 20) {
+                Object slObj = cachedDpMsgLayoutField.get(cell);
+                boolean emptyLayout = (slObj == null);
+                if (!emptyLayout && slObj instanceof android.text.StaticLayout) {
+                    CharSequence txt = ((android.text.StaticLayout) slObj).getText();
+                    if (txt == null || txt.length() == 0) emptyLayout = true;
+                }
+                if (emptyLayout && dpEmptyLayoutLogged.putIfAbsent(dialogId, Boolean.TRUE) == null) {
+                    dpEmptyLayoutLogCount++;
+                    Context ctx = VortexGramPrefs.getAppContext();
+                    if (ctx != null) {
+                        VortexGramLogManager.i(ctx,
+                                "[DialogPreviewDiag] BLANK(layout=empty) dialog=" + dialogId
+                                        + " date=" + lastDate + " layoutNull=" + (slObj == null)
+                                        + " msgCls=" + msgObj.getClass().getSimpleName());
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void triggerLoadUnknownDialog(int account, long dialogId) {
+        try {
+            if (dpMcClass.isEmpty() || dpMcGetInstance.isEmpty()
+                    || dpMcGetInputPeer.isEmpty() || dpMcLoadUnknownDialog.isEmpty()) {
+                return;
+            }
+            if (!dpMethodsResolved) {
+                ClassLoader cl = VortexGramChatList.class.getClassLoader();
+                Class<?> mcCls = Class.forName(dpMcClass, false, cl);
+                cachedDpGetInstanceMethod = mcCls.getDeclaredMethod(dpMcGetInstance, int.class);
+                cachedDpGetInstanceMethod.setAccessible(true);
+                cachedDpGetInputPeerMethod = mcCls.getDeclaredMethod(dpMcGetInputPeer, long.class);
+                cachedDpGetInputPeerMethod.setAccessible(true);
+                Class<?> inputPeerCls = cachedDpGetInputPeerMethod.getReturnType();
+                cachedDpLoadUnknownDialogMethod = mcCls.getDeclaredMethod(dpMcLoadUnknownDialog, inputPeerCls, long.class);
+                cachedDpLoadUnknownDialogMethod.setAccessible(true);
+                dpMethodsResolved = true;
+            }
+            if (cachedDpGetInstanceMethod == null || cachedDpGetInputPeerMethod == null
+                    || cachedDpLoadUnknownDialogMethod == null) {
+                return;
+            }
+            Object mc = cachedDpGetInstanceMethod.invoke(null, account);
+            if (mc == null) return;
+            Object peer = cachedDpGetInputPeerMethod.invoke(mc, dialogId);
+            if (peer == null) return;
+            cachedDpLoadUnknownDialogMethod.invoke(mc, peer, 0L);
+        } catch (Throwable t) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.w(ctx, "[DialogPreviewDiag] loadUnknownDialog failed for " + dialogId + ": " + t);
+            }
+        }
+    }
 }

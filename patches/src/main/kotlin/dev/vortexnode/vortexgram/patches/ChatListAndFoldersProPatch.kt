@@ -1989,6 +1989,173 @@ val chatListAndFoldersProPatch = bytecodePatch(
         }
 
 
+        // 5c. Blank Channel Preview Self-Heal + [DialogPreviewDiag]:
+        //     Resolve DialogCell (Lmc3;) fields & buildLayout()V + MessagesController.loadUnknownDialog(InputPeer, J)V.
+        var mcGetInstanceMethod = ""
+        var mcGetInputPeerMethod = ""
+        var mcLoadUnknownDialogMethod = ""
+        if (msgCtrlType.isNotEmpty()) {
+            classDefByOrNull(msgCtrlType)?.let { mcCls ->
+                mcGetInstanceMethod = mcCls.methods.firstOrNull { m ->
+                    (m.accessFlags and 0x8) != 0 &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type == "I" &&
+                        m.returnType == msgCtrlType
+                }?.name.orEmpty()
+                val loadUnknownM = mcCls.methods.firstOrNull { m ->
+                    m.parameters.size == 2 &&
+                        m.parameters[0].type.startsWith("L") &&
+                        m.parameters[1].type == "J" &&
+                        m.returnType == "V" &&
+                        m.implementation?.instructions?.any { insn ->
+                            ((insn as? ReferenceInstruction)?.reference as? StringReference)?.string == "load unknown dialog "
+                        } == true
+                }
+                if (loadUnknownM != null) {
+                    mcLoadUnknownDialogMethod = loadUnknownM.name
+                    val inputPeerType = loadUnknownM.parameters[0].type
+                    mcGetInputPeerMethod = mcCls.methods.firstOrNull { m ->
+                        m.parameters.size == 1 &&
+                            m.parameters[0].type == "J" &&
+                            m.returnType == inputPeerType
+                    }?.name.orEmpty()
+                }
+            }
+        }
+
+        var dcAccountField = ""
+        var dcDialogIdField = ""
+        var dcFolderIdField = ""
+        var dcTopicIdField = ""
+        var dcLastDateField = ""
+        var dcMessageField = ""
+        var dcMsgLayoutField = ""
+        var dialogCellType: String? = null
+        classDefForEach { cls ->
+            if (dialogCellType != null) return@classDefForEach
+            val hasGetMsgName = cls.methods.any { it.name == "getMessageNameString" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;" }
+            val hasGetDlgId = cls.methods.any { it.name == "getDialogId" && it.parameters.isEmpty() && it.returnType == "J" }
+            val hasGetMsg = cls.methods.any { it.name == "getMessage" && it.parameters.isEmpty() && it.returnType.startsWith("L") }
+            if (hasGetMsgName && hasGetDlgId && hasGetMsg) {
+                dialogCellType = cls.type
+            }
+        }
+
+        if (dialogCellType != null) {
+            val mutDc = mutableClassDefBy(dialogCellType!!)
+            mutDc.methods.firstOrNull { it.name == "getDialogId" && it.parameters.isEmpty() }?.implementation?.instructions?.forEach { insn ->
+                if (dcDialogIdField.isEmpty() && insn.opcode == Opcode.IGET_WIDE) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == dialogCellType && ref.type == "J") {
+                        dcDialogIdField = ref.name
+                    }
+                }
+            }
+            mutDc.methods.firstOrNull { it.name == "getMessage" && it.parameters.isEmpty() }?.implementation?.instructions?.forEach { insn ->
+                if (dcMessageField.isEmpty() && insn.opcode == Opcode.IGET_OBJECT) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == dialogCellType) {
+                        dcMessageField = ref.name
+                    }
+                }
+            }
+            mutDc.methods.firstOrNull { it.name == "getMessageNameString" && it.parameters.isEmpty() }?.implementation?.instructions?.forEach { insn ->
+                if (dcAccountField.isEmpty() && insn.opcode == Opcode.IGET) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == dialogCellType && ref.type == "I") {
+                        dcAccountField = ref.name
+                    }
+                }
+            }
+            mutDc.methods.firstOrNull { it.name == "onPopulateAccessibilityEvent" }?.implementation?.instructions?.forEach { insn ->
+                if (dcMsgLayoutField.isEmpty() && insn.opcode == Opcode.IGET_OBJECT) {
+                    val ref = (insn as? ReferenceInstruction)?.reference as? FieldReference
+                    if (ref != null && ref.definingClass == dialogCellType && ref.type == "Landroid/text/StaticLayout;") {
+                        dcMsgLayoutField = ref.name
+                    }
+                }
+            }
+            // Resolve lastMessageDate (U0:I) written right after reading dialog.last_message_date
+            for (m in mutDc.methods) {
+                if (dcLastDateField.isNotEmpty()) break
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                for (i in 0 until insns.size - 1) {
+                    if (insns[i].opcode == Opcode.IGET) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                        if (ref?.name == "last_message_date" && ref.type == "I") {
+                            for (j in i + 1..minOf(insns.size - 1, i + 3)) {
+                                if (insns[j].opcode == Opcode.IPUT) {
+                                    val wRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (wRef != null && wRef.definingClass == dialogCellType && wRef.type == "I") {
+                                        dcLastDateField = wRef.name
+                                        break
+                                    }
+                                }
+                            }
+                            if (dcLastDateField.isNotEmpty()) break
+                        }
+                    }
+                }
+            }
+            // Locate buildLayout()V (largest ()V method referencing TextUtils.ellipsize)
+            val buildLayoutM = mutDc.methods
+                .filter { m ->
+                    m.parameters.isEmpty() && m.returnType == "V" && (m.implementation?.instructions?.count() ?: 0) >= 500 &&
+                        m.implementation?.instructions?.any { insn ->
+                            val ref = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            ref?.definingClass == "Landroid/text/TextUtils;" && ref.name == "ellipsize"
+                        } == true
+                }
+                .maxByOrNull { it.implementation?.instructions?.count() ?: 0 }
+            if (buildLayoutM != null) {
+                val insns = buildLayoutM.implementation!!.instructions.toList()
+                // Resolve topicId (N0:J) & folderId (M0:I) right after `if-nez i1` in buildLayout
+                if (dcMessageField.isNotEmpty()) {
+                    for (i in 0 until insns.size - 15) {
+                        if (insns[i].opcode == Opcode.IGET_OBJECT) {
+                            val ref = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
+                            if (ref?.definingClass == dialogCellType && ref.name == dcMessageField) {
+                                var foundIfNez = false
+                                for (j in i + 1..minOf(insns.size - 1, i + 4)) {
+                                    if (insns[j].opcode == Opcode.IF_NEZ) {
+                                        foundIfNez = true
+                                        break
+                                    }
+                                }
+                                if (foundIfNez) {
+                                    var tField = ""
+                                    var fField = ""
+                                    for (j in i + 2..minOf(insns.size - 1, i + 25)) {
+                                        val jRef = (insns[j] as? ReferenceInstruction)?.reference as? FieldReference ?: continue
+                                        if (jRef.definingClass != dialogCellType) continue
+                                        if (tField.isEmpty() && insns[j].opcode == Opcode.IGET_WIDE && jRef.type == "J") {
+                                            tField = jRef.name
+                                        } else if (tField.isNotEmpty() && fField.isEmpty() && insns[j].opcode == Opcode.IGET && jRef.type == "I") {
+                                            fField = jRef.name
+                                            break
+                                        }
+                                    }
+                                    if (tField.isNotEmpty() && fField.isNotEmpty()) {
+                                        dcTopicIdField = tField
+                                        dcFolderIdField = fField
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                val lastRetIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_VOID }
+                if (lastRetIdx >= 0) {
+                    buildLayoutM.addInstructions(
+                        lastRetIdx,
+                        "invoke-static/range {p0 .. p0}, $CHAT_LIST_HELPER_CLASS->onDialogCellLayoutBuilt(Ljava/lang/Object;)V",
+                    )
+                }
+            }
+        }
+        val dialogPreviewMeta = "${msgCtrlType.toJavaClassName()}|$mcGetInstanceMethod|$mcGetInputPeerMethod|$mcLoadUnknownDialogMethod|$dcAccountField|$dcDialogIdField|$dcFolderIdField|$dcTopicIdField|$dcLastDateField|$dcMessageField|$dcMsgLayoutField"
+
         // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
         //    and embed resolved R8 metadata directly in VortexGramChatList meta getters.
         val appLoaderDef = findApplicationLoaderDef()
@@ -2028,6 +2195,15 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 0,
                 """
                 const-string v0, "$foldersMeta"
+                return-object v0
+                """.trimIndent(),
+            )
+            mutHelper.methods.firstOrNull {
+                it.name == "getDialogPreviewMeta" && it.parameters.isEmpty() && it.returnType == "Ljava/lang/String;"
+            }?.addInstructions(
+                0,
+                """
+                const-string v0, "$dialogPreviewMeta"
                 return-object v0
                 """.trimIndent(),
             )
