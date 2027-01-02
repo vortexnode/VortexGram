@@ -92,7 +92,9 @@ public final class VortexGramBackup {
         if (key == null) return true;
         return VortexGramPrefs.KEY_PENDING_CRASH_DIALOG.equals(key)
             || VortexGramPrefs.KEY_ALL_VIEWED_AT.equals(key)
-            || key.startsWith(VortexGramPrefs.KEY_FIRST_SEEN_PREFIX);
+            || key.startsWith(VortexGramPrefs.KEY_FIRST_SEEN_PREFIX)
+            || key.startsWith("vg_autodot_")
+            || "vg_safe_mode_next_launch".equals(key);
     }
 
     public static BackupSummary exportToUri(Context ctx, Uri uri) throws Exception {

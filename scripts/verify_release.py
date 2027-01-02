@@ -200,6 +200,35 @@ def main() -> int:
                     if ck not in other_code:
                         errors.append(f"VortexGramLocales.java: dead locale key {ck}")
 
+    # 11. Automatic Safe Mode gateway gate: all feature preference reads in VortexGramPrefs.java
+    #     must go through readBool / readInt / readFloat / readStr / readStringSet (never direct prefs(...).get*).
+    prefs_file = ext_dir / "VortexGramPrefs.java"
+    if prefs_file.exists():
+        prefs_lines = prefs_file.read_text(encoding="utf-8").splitlines()
+        raw_allowlist = {
+            "checkSafeModeOnStartup", "ensureFeatureTimestamps", "ensureAutoDotsSynced",
+            "isAutoDotActiveForKey", "isVerboseLogging", "getHighlightDays",
+            "hasPendingCrashDialog", "isFeatureNew", "getAllPrefsMap", "applyBackupMap",
+            "ensureDeletedCache", "getAutoDownloadTitle", "updateDialogIdList",
+            "getAppIcon", "getNotifIcon", "getLogExportTreeUri", "getLastEmergencyDumpMs",
+            "readBool", "readInt", "readFloat", "readStr", "readStringSet",
+        }
+        cur_m = "TOP"
+        for lineno, line in enumerate(prefs_lines, 1):
+            m_sig = re.match(r"\s+(?:public|private|protected)\s+static\s+[\w.<>, \[\]?]+\s+(\w+)\s*\(", line)
+            if m_sig:
+                cur_m = m_sig.group(1)
+            if re.search(r"\bprefs\([^)]*\)\.get(Boolean|Int|Long|Float|String|StringSet|All)\s*\(", line):
+                errors.append(f"VortexGramPrefs.java:{lineno} [{cur_m}]: direct prefs().get* bypasses Safe Mode (use readBool/readInt/readFloat/readStr/readStringSet)")
+            if "rawPrefs(" in line and not line.strip().startswith("private static SharedPreferences rawPrefs(") and cur_m not in raw_allowlist:
+                errors.append(f"VortexGramPrefs.java:{lineno} [{cur_m}]: rawPrefs() is restricted to system/metadata methods (use Safe Mode gateway)")
+
+    # 12. Permanent Uniform Switch gate: all toggles in extensions/ must use VortexGramOneUi.createSwitchRow / OneUiSwitch
+    for jf in sorted(ext_dir.glob("*.java")):
+        jtxt = jf.read_text(encoding="utf-8")
+        if re.search(r"\bnew\s+(?:android\.widget\.)?Switch(?:Compat)?\s*\(", jtxt) or "import android.widget.Switch;" in jtxt:
+            errors.append(f"{jf.name}: forbidden native Switch/SwitchCompat; all toggles must use VortexGramOneUi.createSwitchRow / OneUiSwitch (40x22 dp)")
+
     if errors:
         for e in errors:
             print(f"[FAIL] {e}")

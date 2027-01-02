@@ -351,7 +351,7 @@ public final class VortexGramChatList {
     // =========================================================================
 
     public static void onMainTabsCreated(Object mainTabsActivity) {
-        if (mainTabsActivity == null) return;
+        if (mainTabsActivity == null || VortexGramPrefs.isHookBypassed()) return;
         ensureMetaParsed();
         mtHookCount.incrementAndGet();
         activeMainTabsRef = new WeakReference<>(mainTabsActivity);
@@ -394,7 +394,7 @@ public final class VortexGramChatList {
     }
 
     public static void onMainTabsVisibilityUpdated(final Object mainTabsActivity, final boolean animated) {
-        if (mainTabsActivity == null) return;
+        if (mainTabsActivity == null || VortexGramPrefs.isHookBypassed()) return;
         ensureMetaParsed();
         mainHandler.post(() -> {
             try {
@@ -1116,7 +1116,7 @@ public final class VortexGramChatList {
      * Preserves Telegram's native folder picker and appends VortexGram quick actions below a divider.
      */
     public static void onChatsLongTapMenu(Object itemOptions) {
-        if (itemOptions == null) return;
+        if (itemOptions == null || VortexGramPrefs.isHookBypassed()) return;
         ensureMetaParsed();
         Object mt = activeMainTabsRef.get();
         if (mt == null) return;
@@ -1177,6 +1177,7 @@ public final class VortexGramChatList {
             }
             if (ctx == null) return;
             ensureSafeModeBanner(ctx, dialogsActivity);
+            if (VortexGramPrefs.isHookBypassed()) return;
             ensureHeaderButtons(ctx, dialogsActivity);
             enforceFabVisibility(dialogsActivity);
             syncFilterTabsBottomPosition(dialogsActivity);
@@ -1205,6 +1206,7 @@ public final class VortexGramChatList {
             Context ctx = getFragmentContext(dialogsActivity);
             if (ctx == null) return;
             ensureSafeModeBanner(ctx, dialogsActivity);
+            if (VortexGramPrefs.isHookBypassed()) return;
             ensureHeaderButtons(ctx, dialogsActivity);
             updateDownloadsBadge(dialogsActivity);
             enforceFabVisibility(dialogsActivity);
@@ -1455,6 +1457,7 @@ public final class VortexGramChatList {
     }
 
     public static void onDialogsOverflowMenu(Object itemOptions) {
+        if (VortexGramPrefs.isHookBypassed()) return;
         Object dialogsActivity = stashedOverflowDialogsRef.get();
         if (dialogsActivity == null) dialogsActivity = activeDialogsRef.get();
         if (dialogsActivity == null || itemOptions == null) return;
@@ -3661,7 +3664,7 @@ public final class VortexGramChatList {
      * Attaches a native right-aligned ActionBar icon button for 1-tap "Create folders by type".
      */
     public static void onFiltersSetupResumed(final Object fragment) {
-        if (fragment == null) return;
+        if (fragment == null || VortexGramPrefs.isHookBypassed()) return;
         ensureMetaParsed();
         stripVirtualArchiveFromFilters(fragment);
         mainHandler.post(() -> {
@@ -3884,7 +3887,7 @@ public final class VortexGramChatList {
      * When isBlocked == true and blockedPeers.size() > 0, attaches an ActionBar button to unblock all users.
      */
     public static void onBlockedUsersResumed(final Object fragment) {
-        if (fragment == null) return;
+        if (fragment == null || VortexGramPrefs.isHookBypassed()) return;
         ensureMetaParsed();
         mainHandler.post(() -> {
             try {

@@ -467,7 +467,7 @@ public final class VortexGramOneUi {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            setMeasuredDimension(dp(getContext(), 48), dp(getContext(), 28));
+            setMeasuredDimension(dp(getContext(), 40), dp(getContext(), 22));
         }
 
         @Override
@@ -479,7 +479,7 @@ public final class VortexGramOneUi {
             trackPaint.setColor(blendColor(offTrackColor, onTrackColor, progress));
             canvas.drawRoundRect(trackRect, r, r, trackPaint);
 
-            float pad = dpf(getContext(), 3.2f);
+            float pad = dpf(getContext(), 2.5f);
             float thumbR = r - pad;
             float cx = pad + thumbR + progress * (w - 2f * (pad + thumbR));
             canvas.drawCircle(cx, r, thumbR, thumbPaint);
@@ -661,6 +661,7 @@ public final class VortexGramOneUi {
     public static LinearLayout createSubNavRow(
         Context ctx, String title, String subtitle, boolean isNew, View.OnClickListener onClick
     ) {
+        isNew = isNew || VortexGramPrefs.isAutoDotActiveForTitle(ctx, title);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -707,6 +708,7 @@ public final class VortexGramOneUi {
     public static LinearLayout createSwitchRow(
         Context ctx, String title, String subtitle, boolean checked, boolean isNew, OneUiSwitch.OnCheckedChangeListener listener
     ) {
+        isNew = isNew || VortexGramPrefs.isAutoDotActiveForTitle(ctx, title);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -752,6 +754,7 @@ public final class VortexGramOneUi {
     public static LinearLayout createActionRow(
         Context ctx, String title, String subtitle, boolean isNew, View.OnClickListener onClick
     ) {
+        isNew = isNew || VortexGramPrefs.isAutoDotActiveForTitle(ctx, title);
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(dp(ctx, 20), dp(ctx, 15), dp(ctx, 20), dp(ctx, 15));
@@ -812,7 +815,7 @@ public final class VortexGramOneUi {
         }
 
         TextView titleTv = new TextView(ctx);
-        titleTv.setText(title);
+        titleTv.setText(titleWithOptionalDot(title, VortexGramPrefs.isAutoDotActiveForTitle(ctx, title)));
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
         titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         titleTv.setTextColor(textPrimary(ctx));

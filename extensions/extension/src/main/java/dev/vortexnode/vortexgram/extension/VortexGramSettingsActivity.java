@@ -5,6 +5,7 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
@@ -667,7 +668,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138)
-                || (VortexGramHooks.isLocalPremiumPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_TRANSLATE_OWN))),
+                || (VortexGramHooks.isLocalPremiumPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_TRANSLATE_OWN)))
+                || hasAutoDotForSection(this, PAGE_APPEARANCE),
             v -> showPage(PAGE_APPEARANCE, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -680,7 +682,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FORUM_VIEW_141)
-                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138))),
+                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138)))
+                || hasAutoDotForSection(this, PAGE_CHAT_LIST),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -701,7 +704,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE3)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHANNEL_BLOCKED_141)
-                || (VortexGramHooks.isExtendedMessageActionsPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1)),
+                || (VortexGramHooks.isExtendedMessageActionsPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1))
+                || hasAutoDotForSection(this, PAGE_CHATS),
             v -> showPage(PAGE_CHATS, true, false)
         ));
         if (VortexGramMediaTools.isMediaEnhancerPatched()) {
@@ -719,7 +723,8 @@ public class VortexGramSettingsActivity extends Activity {
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140)
-                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FAST_UPLOAD_142),
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FAST_UPLOAD_142)
+                    || hasAutoDotForSection(this, PAGE_MEDIA),
                 v -> showPage(PAGE_MEDIA, true, false)
             ));
         }
@@ -734,7 +739,8 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140)
-                || (VortexGramHooks.isRestrictionsPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_RESTRICTIONS_PATCH) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ANTI_DELETE))),
+                || (VortexGramHooks.isRestrictionsPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_RESTRICTIONS_PATCH) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ANTI_DELETE)))
+                || hasAutoDotForSection(this, PAGE_PRIVACY),
             v -> showPage(PAGE_PRIVACY, true, false)
         ));
         body.addView(featuresCard);
@@ -747,7 +753,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "sec_system_sub"),
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MENU_BACKUP_062)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DISABLE_UPDATES)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_IN_APP_CODES),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_IN_APP_CODES)
+                || hasAutoDotForSection(this, PAGE_SYSTEM),
             v -> showPage(PAGE_SYSTEM, true, false)
         ));
         systemCard.addView(VortexGramOneUi.createDivider(this));
@@ -756,7 +763,8 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "sec_logs"),
             VortexGramLocales.t(this, "sec_logs_sub"),
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DIAGNOSTIC_LOGS)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142),
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142)
+                || hasAutoDotForSection(this, PAGE_LOGS),
             v -> showPage(PAGE_LOGS, true, false)
         ));
         body.addView(systemCard);
@@ -3900,6 +3908,183 @@ public class VortexGramSettingsActivity extends Activity {
         body.addView(recoveryCard);
 
         return wrapScroll(body);
+    }
+
+    private static final String[][] AUTO_DOT_SETTINGS_CATALOG = new String[][] {
+        { PAGE_APPEARANCE, "app_icon" },
+        { PAGE_APPEARANCE, "notif_icon" },
+        { PAGE_APPEARANCE, "material_you" },
+        { PAGE_APPEARANCE, "amoled_black" },
+        { PAGE_APPEARANCE, "use_system_font" },
+        { PAGE_APPEARANCE, "exact_counters" },
+        { PAGE_APPEARANCE, "show_seconds" },
+        { PAGE_APPEARANCE, "floating_date_full" },
+        { PAGE_APPEARANCE, "show_peer_id" },
+        { PAGE_APPEARANCE, "show_dc_in_profile" },
+        { PAGE_CHATS, "normal_paste" },
+        { PAGE_CHATS, "open_links_no_confirm" },
+        { PAGE_CHATS, "back_after_pinned_jump" },
+        { PAGE_MEDIA, "hide_camera_tile" },
+        { PAGE_APPEARANCE, "local_premium" },
+        { PAGE_APPEARANCE, "translate_own_messages" },
+        { PAGE_APPEARANCE, "highlight_days" },
+        { PAGE_APPEARANCE, "mark_all_viewed" },
+        { PAGE_CHATS, "auto_expand_quotes" },
+        { PAGE_CHATS, "disable_chat_swipe" },
+        { PAGE_CHATS, "disable_next_channel" },
+        { PAGE_CHATS, "disable_next_topic" },
+        { PAGE_CHAT_LIST, "disable_pull_to_archive" },
+        { PAGE_CHATS, "disable_double_tap" },
+        { PAGE_CHATS, "forward_no_author" },
+        { PAGE_CHATS, "pinned_menu_enabled" },
+        { PAGE_CHATS, "hide_pinned_messages" },
+        { PAGE_CHATS, "hide_keyboard_on_scroll" },
+        { PAGE_CHAT_LIST, "always_add_to_folder" },
+        { PAGE_CHAT_LIST, "cyclic_folders" },
+        { PAGE_CHAT_LIST, "oneui_folder_chip" },
+        { PAGE_CHAT_LIST, "cl_header_downloads" },
+        { PAGE_CHAT_LIST, "cl_header_proxy" },
+        { PAGE_CHAT_LIST, "cl_bottom_bar" },
+        { PAGE_CHAT_LIST, "cl_bottom_bar_long_tap" },
+        { PAGE_CHAT_LIST, "cl_hide_chat_fab" },
+        { PAGE_CHAT_LIST, "cl_hide_stories_fab" },
+        { PAGE_CHAT_LIST, "cl_folder_tab_style" },
+        { PAGE_CHAT_LIST, "cl_start_folder" },
+        { PAGE_CHAT_LIST, "cl_hide_all_chats" },
+        { PAGE_CHAT_LIST, "cl_archive_as_tab" },
+        { PAGE_CHAT_LIST, "cl_folder_unread_mode" },
+        { PAGE_CHAT_LIST, "cl_folders_at_bottom" },
+        { PAGE_CHAT_LIST, "cl_unread_first" },
+        { PAGE_CHAT_LIST, "cl_recent_chats_bar" },
+        { PAGE_CHAT_LIST, "cl_recent_chats_count" },
+        { PAGE_SEND_CONFIRM, "page_send_confirm" },
+        { PAGE_SEND_CONFIRM, "confirm_send_sticker" },
+        { PAGE_SEND_CONFIRM, "confirm_send_gif" },
+        { PAGE_SEND_CONFIRM, "confirm_send_voice" },
+        { PAGE_SEND_CONFIRM, "confirm_send_video_note" },
+        { PAGE_SEND_CONFIRM, "confirm_send_photo" },
+        { PAGE_CHATS, "collapse_long_posts" },
+        { PAGE_CHATS, "collapse_long_posts_lines" },
+        { PAGE_APPEARANCE, "sticker_size" },
+        { PAGE_APPEARANCE, "hide_time_on_stickers" },
+        { PAGE_MEDIA, "rear_camera_video_notes" },
+        { PAGE_MEDIA, "rv_native_60fps" },
+        { PAGE_MEDIA, "rv_fps_setting" },
+        { PAGE_MEDIA, "rv_output_res" },
+        { PAGE_MEDIA, "rv_camera_res" },
+        { PAGE_MEDIA, "rv_bitrate" },
+        { PAGE_MEDIA, "voice_rnnoise" },
+        { PAGE_CHAT_LIST, "forum_view_mode" },
+        { PAGE_CHATS, "disable_channel_mute_btn" },
+        { PAGE_CHATS, "hide_channel_search_btn" },
+        { PAGE_CHATS, "hide_channel_gift_btn" },
+        { PAGE_CHATS, "hide_channel_suggest_btn" },
+        { PAGE_CHATS, "hide_blocked_messages" },
+        { PAGE_PRIVACY, "clear_webview_cookies" },
+        { PAGE_MEDIA, "original_filename" },
+        { PAGE_MEDIA, "voice_in_full_player" },
+        { PAGE_MEDIA, "disable_auto_next_voice" },
+        { PAGE_MEDIA, "disable_proximity_sensor" },
+        { PAGE_MEDIA, "vortex_audio_player_setting" },
+        { PAGE_MEDIA, "audio_wave_reactive_setting" },
+        { PAGE_MEDIA, "lockscreen_player_setting" },
+        { PAGE_MEDIA, "audio_sleep_timer_setting" },
+        { PAGE_MEDIA, "audio_lyrics_setting" },
+        { PAGE_MEDIA, "faster_downloads" },
+        { PAGE_MEDIA, "fast_upload" },
+        { PAGE_LOGS, "safe_mode_title" },
+        { PAGE_MEDIA, "photo_hd_default" },
+        { PAGE_MEDIA, "autodownload_whitelist" },
+        { PAGE_VIDEO_QUALITY, "default_video_quality" },
+        { PAGE_PRIVACY, "disable_analytics" },
+        { PAGE_CLEANUP, "page_cleanup" },
+        { PAGE_CLEANUP, "hide_ads" },
+        { PAGE_CLEANUP, "hide_search_ads" },
+        { PAGE_CLEANUP, "hide_promo_banners" },
+        { PAGE_CLEANUP, "hide_similar_channels" },
+        { PAGE_CLEANUP, "hide_popular_apps" },
+        { PAGE_CLEANUP, "hide_greeting_sticker" },
+        { PAGE_CLEANUP, "hide_contacts_nag" },
+        { PAGE_CLEANUP, "hide_drawer_promo" },
+        { PAGE_APPEARANCE, "hide_stories" },
+        { PAGE_APPEARANCE, "hide_upsells" },
+        { PAGE_PRIVACY, "hide_phone_number" },
+        { PAGE_PRIVACY, "clean_url_trackers" },
+        { PAGE_PRIVACY, "open_links_external" },
+        { PAGE_PRIVACY, "confirm_before_call" },
+        { PAGE_SYSTEM, "backup_export" },
+        { PAGE_SYSTEM, "backup_import" },
+        { PAGE_SYSTEM, "disable_updates" },
+        { PAGE_SYSTEM, "in_app_codes" },
+        { PAGE_LOGS, "verbose_log" },
+        { PAGE_LOGS, "log_save" },
+        { PAGE_LOGS, "log_folder" },
+        { PAGE_LOGS, "log_share" },
+        { PAGE_LOGS, "log_crash" },
+        { PAGE_CHAT_LIST, "cl_recount_counters" },
+        { PAGE_LOGS, "log_clear" },
+        { PAGE_CHATS, "quick_save_button" },
+        { PAGE_CHATS, "smart_btn_icon" },
+        { PAGE_CHATS, "smart_btn_surface" },
+        { PAGE_CHATS, "extended_share_menu" },
+        { PAGE_MESSAGE_MENU, "page_message_menu" },
+        { PAGE_MESSAGE_MENU, "msg_menu_copy_part" },
+        { PAGE_MESSAGE_MENU, "msg_menu_copy_photo" },
+        { PAGE_MESSAGE_MENU, "msg_menu_details" },
+        { PAGE_MESSAGE_MENU, "msg_menu_details_json" },
+        { PAGE_MESSAGE_MENU, "msg_menu_repeat" },
+        { PAGE_MESSAGE_MENU, "msg_menu_repeat_no_quote" },
+        { PAGE_MESSAGE_MENU, "msg_menu_reply_pm" },
+        { PAGE_MESSAGE_MENU, "msg_menu_bookmarks" },
+        { PAGE_MESSAGE_MENU, "msg_menu_bookmarks_open" },
+        { PAGE_MESSAGE_MENU, "msg_menu_hide_for_me" },
+        { PAGE_MESSAGE_MENU, "msg_menu_hide_reset" },
+        { PAGE_PRIVACY, "bypass_restrictions" },
+        { PAGE_PRIVACY, "anti_delete_messages" },
+        { PAGE_PRIVACY, "allow_screenshots" },
+        { PAGE_PRIVACY, "disable_screenshot_notice" },
+        { PAGE_MEDIA, "keep_videos_muted" },
+        { PAGE_MEDIA, "enhanced_media_send_menu" },
+        { PAGE_MEDIA, "clear_chat_cache" },
+        { PAGE_MEDIA, "pause_video_prefetch" },
+        { PAGE_MEDIA, "video_player_hud" },
+        { PAGE_MEDIA, "double_tap_seek_step" },
+        { PAGE_MEDIA, "media_play_gif_as_video" },
+        { PAGE_AUTOPAUSE_MEDIA, "autopause_media" },
+        { PAGE_AUTOPAUSE_MEDIA, "autopause_video" },
+        { PAGE_AUTOPAUSE_MEDIA, "autopause_round" },
+        { PAGE_AUTOPAUSE_MEDIA, "autopause_voice" },
+        { PAGE_AUTOPAUSE_MEDIA, "autopause_on_bg" },
+        { PAGE_AUTOPAUSE_MEDIA, "autopause_on_lock" },
+    };
+
+    private static String mapToHubSection(String pageId) {
+        if (PAGE_CLEANUP.equals(pageId)) return PAGE_APPEARANCE;
+        if (PAGE_BOTTOM_BAR.equals(pageId)) return PAGE_CHAT_LIST;
+        if (PAGE_SEND_CONFIRM.equals(pageId) || PAGE_MESSAGE_MENU.equals(pageId)) return PAGE_CHATS;
+        if (PAGE_AUTODL_WHITELIST.equals(pageId) || PAGE_VIDEO_QUALITY.equals(pageId) || PAGE_AUTOPAUSE_MEDIA.equals(pageId)) return PAGE_MEDIA;
+        return pageId;
+    }
+
+    private static boolean hasAutoDotForSection(Context ctx, String sectionPage) {
+        if (ctx == null || sectionPage == null) return false;
+        for (String[] entry : AUTO_DOT_SETTINGS_CATALOG) {
+            if (sectionPage.equals(mapToHubSection(entry[0]))
+                    && VortexGramPrefs.isAutoDotActiveForKey(ctx, entry[1])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean hasAnyAutoDotInSettings(Context ctx) {
+        if (ctx == null) return false;
+        for (String[] entry : AUTO_DOT_SETTINGS_CATALOG) {
+            if (VortexGramPrefs.isAutoDotActiveForKey(ctx, entry[1])) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private View buildSearchResultsView(String rawQuery) {

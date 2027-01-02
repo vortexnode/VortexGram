@@ -8,6 +8,40 @@ import java.util.Map;
 public final class VortexGramLocales {
     private static String cachedLang;
     private static Map<String, String> cachedMap;
+    private static Map<String, String> cachedEnMap;
+    private static String cachedReverseLang;
+    private static Map<String, String> cachedReverseMap;
+
+    public static Map<String, String> getEnglishMap() {
+        Map<String, String> m = cachedEnMap;
+        if (m == null) {
+            m = load_en();
+            cachedEnMap = m;
+        }
+        return m;
+    }
+
+    /** Reverse lookup from currently localized title back to its canonical locale key. */
+    public static String findKeyForLocalizedText(Context ctx, String localizedText) {
+        if (localizedText == null || localizedText.isEmpty()) return null;
+        String lang = resolveLang(ctx);
+        Map<String, String> rev = cachedReverseMap;
+        if (rev == null || !lang.equals(cachedReverseLang)) {
+            Map<String, String> fwd = (lang.equals(cachedLang) && cachedMap != null) ? cachedMap : loadLocale(lang);
+            Map<String, String> next = new HashMap<>(fwd.size() * 2);
+            for (Map.Entry<String, String> e : fwd.entrySet()) {
+                String k = e.getKey();
+                String v = e.getValue();
+                if (v != null && !v.isEmpty() && !k.endsWith("_sub") && !next.containsKey(v)) {
+                    next.put(v, k);
+                }
+            }
+            cachedReverseLang = lang;
+            cachedReverseMap = next;
+            rev = next;
+        }
+        return rev.get(localizedText);
+    }
 
     private VortexGramLocales() {}
 
