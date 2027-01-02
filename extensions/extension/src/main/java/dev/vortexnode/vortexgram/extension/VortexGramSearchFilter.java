@@ -501,39 +501,46 @@ public final class VortexGramSearchFilter {
         return Math.round(dp * ctx.getResources().getDisplayMetrics().density);
     }
 
-    private static void refreshPagerGraySections(Context ctx, View root, boolean dark) {
-        if (ctx == null || root == null) return;
+    private static volatile String sGraySectionClass = "";
+    private static volatile Method sGraySectionUpdateColors = null;
+
+    public static void registerGraySectionClass(String clsName) {
+        if (clsName != null && !clsName.isEmpty()) {
+            sGraySectionClass = clsName;
+            sGraySectionUpdateColors = null;
+        }
+    }
+
+    private static void refreshPagerGraySections(View root) {
+        if (root == null) return;
         try {
-            int grayBg = VortexGramHooks.getTelegramThemeColor(ctx, "graySection", dark ? 0xFF1F2329 : 0xFFF0F0F2);
-            if (dark && VortexGramPrefs.isAmoledBlack(ctx)) {
-                grayBg = 0xFF0E0E10;
-            }
-            int grayTxt = VortexGramHooks.getTelegramThemeColor(ctx, "graySectionText", dark ? 0xFF8E939A : 0xFF7D8085);
-            refreshGraySectionsWalk(root, grayBg, grayTxt, 0);
+            refreshGraySectionsWalk(root, 0);
         } catch (Throwable ignored) {}
     }
 
-    private static void refreshGraySectionsWalk(View v, int grayBg, int grayTxt, int depth) {
-        if (v == null || depth > 8) return;
+    private static void refreshGraySectionsWalk(View v, int depth) {
+        if (v == null || depth > 10) return;
         String clsName = v.getClass().getName();
-        if (clsName.contains("GraySectionCell")) {
-            v.setBackgroundColor(grayBg);
-            if (v instanceof ViewGroup) {
-                ViewGroup vg = (ViewGroup) v;
-                for (int i = 0; i < vg.getChildCount(); i++) {
-                    View ch = vg.getChildAt(i);
-                    if (ch instanceof TextView) {
-                        ((TextView) ch).setTextColor(grayTxt);
-                    }
+        String target = sGraySectionClass;
+        boolean isGraySection = (!target.isEmpty() && target.equals(clsName))
+                || clsName.contains("GraySectionCell");
+        if (isGraySection) {
+            try {
+                Method m = sGraySectionUpdateColors;
+                if (m == null) {
+                    m = v.getClass().getMethod("updateColors");
+                    m.setAccessible(true);
+                    sGraySectionUpdateColors = m;
                 }
-            }
+                m.invoke(v);
+            } catch (Throwable ignored) {}
             return;
         }
         if (v instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) v;
             int n = vg.getChildCount();
             for (int i = 0; i < n; i++) {
-                refreshGraySectionsWalk(vg.getChildAt(i), grayBg, grayTxt, depth + 1);
+                refreshGraySectionsWalk(vg.getChildAt(i), depth + 1);
             }
         }
     }
@@ -641,12 +648,12 @@ public final class VortexGramSearchFilter {
             int bg = resolveLiveBgColor(ctx);
             boolean dark = isColorDark(bg);
             int accent = resolveAccentColor(ctx);
-            boolean themeSwitched = (lastAppliedBg != 0 && lastAppliedBg != bg);
+            boolean themeSwitched = (lastAppliedBg != 0 && (lastAppliedBg != bg || lastAppliedAccent != accent));
             lastAppliedBg = bg;
             lastAppliedAccent = accent;
             lastAppliedChecked = checked ? 1 : 0;
             if (themeSwitched && pager != null) {
-                refreshPagerGraySections(ctx, pager, dark);
+                refreshPagerGraySections(pager);
             }
             setBackgroundColor(bg);
             int divCol = VortexGramHooks.getTelegramThemeColor(ctx, "divider", dark ? 0x22FFFFFF : 0x18000000);

@@ -4450,6 +4450,49 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
+            // Live theme sync for GraySectionCell (RecycledViewPool headers in search/lists):
+            // Structurally locate GraySectionCell (R8-obfuscated, e.g. Lq55;) and invoke its
+            // native updateColors() on every setText(...) bind so recycled headers always match
+            // the active theme (Standard, Custom, Monet/Material You, AMOLED).
+            var graySectionClass = ""
+            classDefForEach { clsDef ->
+                if (graySectionClass.isNotEmpty()) return@classDefForEach
+                if (clsDef.superclass != "Landroid/widget/FrameLayout;") return@classDefForEach
+                if (clsDef.type.startsWith("Ldev/vortexnode/")) return@classDefForEach
+                val hasUpdateColors = clsDef.methods.any {
+                    it.name == "updateColors" && it.parameters.isEmpty() && it.returnType == "V"
+                }
+                val hasSetLayerHeight = clsDef.methods.any {
+                    it.name == "setLayerHeight" && it.parameters.size == 1 &&
+                        it.parameters[0].type == "I" && it.returnType == "V"
+                }
+                val hasSetNoBackground = clsDef.methods.any {
+                    it.name == "setNoBackground" && it.parameters.size == 1 &&
+                        it.parameters[0].type == "Z" && it.returnType == "V"
+                }
+                val hasSetText1 = clsDef.methods.any {
+                    it.name == "setText" && it.parameters.size == 1 &&
+                        it.parameters[0].type == "Ljava/lang/CharSequence;" && it.returnType == "V"
+                }
+                if (hasUpdateColors && hasSetLayerHeight && hasSetNoBackground && hasSetText1) {
+                    val mutCls = mutableClassDefBy(clsDef)
+                    val clsDesc = clsDef.type
+                    graySectionClass = clsDesc.removePrefix("L").removeSuffix(";").replace('/', '.')
+                    mutCls.methods.forEach { m ->
+                        val isSetText1 = m.name == "setText" && m.parameters.size == 1 &&
+                            m.parameters[0].type == "Ljava/lang/CharSequence;" && m.returnType == "V"
+                        val isSetText3 = m.parameters.size == 3 &&
+                            m.parameters[0].type == "Ljava/lang/CharSequence;" &&
+                            m.parameters[1].type == "Ljava/lang/CharSequence;" &&
+                            m.parameters[2].type == "Landroid/view/View\$OnClickListener;" &&
+                            m.returnType == "V"
+                        if ((isSetText1 || isSetText3) && m.implementation != null) {
+                            m.addInstructions(0, "invoke-virtual {p0}, $clsDesc->updateColors()V")
+                        }
+                    }
+                }
+            }
+
             val packedStage53 = applyStage53Hooks()
 
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
@@ -4471,6 +4514,8 @@ val vortexGramCorePatch = bytecodePatch(
                 invoke-static {v0}, $ICONS_CLASS->registerBridge(Ljava/lang/String;)V
                 const-string v0, "$searchFilterMeta"
                 invoke-static {v0}, $SEARCH_FILTER_CLASS->registerMeta(Ljava/lang/String;)V
+                const-string v0, "$graySectionClass"
+                invoke-static {v0}, $SEARCH_FILTER_CLASS->registerGraySectionClass(Ljava/lang/String;)V
                 const-string v0, "$addToFolderSheetClass"
                 invoke-static {v0}, Ldev/vortexnode/vortexgram/extension/VortexGramMessageMenu;->registerAddToFolderSheet(Ljava/lang/String;)V
                 """.trimIndent(),
