@@ -88,12 +88,12 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     @Override
-    @Override
     protected void onPause() {
         VortexGramPrefs.setSettingsUiActive(false);
         super.onPause();
     }
 
+    @Override
     protected void onDestroy() {
         VortexGramPrefs.setSettingsUiActive(false);
         unregisterPredictiveBack();
