@@ -42,7 +42,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         "• Bottom bar modes: Standard, Compact, Hide on scroll, Hidden completely (with automatic overflow menu fallback)\n" +
         "• Customizable bottom bar tabs with drag-and-drop reordering and evenly spaced icons (keep both News and Contacts visible together)\n" +
         "• Quick long-tap menus on Chats & Settings bottom bar tabs\n" +
-        "• Option to hide the floating New Chat button (FAB)" +
+        "• Options to hide the floating New Chat and Stories camera buttons (FABs)" +
         "\n• Move All Chats & reorder folders freely without Premium (persisted locally)\n" +
         "• Folder tab styles (Icons+Text / Icons only / Text only), Starting folder, Hide All Chats\n" +
         "• Folder unread counters (Standard / Unmuted only / Hidden)" +
@@ -479,6 +479,8 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var dlgDownloadsItemField = ""
         var dlgOverflowItemField = ""
         var dlgFabField = ""
+        var dlgStoriesFabField = ""
+        var dlgStoriesVisMethod = ""
         var dlListField = ""
         var dlSparseField = ""
         var dlMsgFileNameMethod = ""
@@ -563,7 +565,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
 
             if (fabFieldTypes.isNotEmpty()) {
                 for (m in dlgCls.methods) {
-                    if (dlgFabField.isNotEmpty()) break
+                    if (dlgFabField.isNotEmpty() && dlgStoriesFabField.isNotEmpty()) break
                     val insns = m.implementation?.instructions?.toList() ?: continue
                     for (i in insns.indices) {
                         if (insns[i].opcode != Opcode.IPUT_OBJECT) continue
@@ -574,13 +576,29 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             mRef != null && mRef.definingClass == fRef.type && mRef.name == "<init>" &&
                                 mRef.parameterTypes.size == 2 && mRef.parameterTypes[0] == "Landroid/content/Context;"
                         }
-                        if (has2ArgContextCtor) {
+                        if (has2ArgContextCtor && dlgFabField.isEmpty()) {
                             dlgFabField = fRef.name
-                            break
+                        }
+                        val has3ArgStoriesCtor = (maxOf(0, i - 6) until i).any { j ->
+                            val mRef = (insns[j] as? ReferenceInstruction)?.reference as? MethodReference
+                            mRef != null && mRef.definingClass == fRef.type && mRef.name == "<init>" &&
+                                mRef.parameterTypes.size == 3 && mRef.parameterTypes[1] == "Landroid/content/Context;"
+                        }
+                        if (has3ArgStoriesCtor && dlgStoriesFabField.isEmpty()) {
+                            dlgStoriesFabField = fRef.name
                         }
                     }
                 }
             }
+
+            // 5b2. Find DialogsActivity.updateStoriesVisibility(Z)V (calls getLastStoryViewer)
+            dlgStoriesVisMethod = dlgCls.methods.firstOrNull { m ->
+                m.parameters.size == 1 && m.parameters[0].type == "Z" && m.returnType == "V" &&
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is MethodReference && ref.name == "getLastStoryViewer"
+                    } == true
+            }?.name.orEmpty()
 
             // 5c. Find 3-dots overflow ItemOptions builder method (g5()V)
             val overflowMethod = dlgCls.methods.firstOrNull { m ->
@@ -1977,7 +1995,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         )
 
         val mtMeta = "$mtWrapperField|$mtLayoutField|$mtTabsArrayField|$mtSetVisibleMethod|$mtHasNewsField|$mtHasCallsField|$mtNewsFragClass|$mtSettingsFragClass|$mtAccountSwitcherMethod|$mtFadeViewField|$mtIsVisibleMethod"
-        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod|$itemOptClass|$itemOptFactoryMethod|$dlMsgFileNameMethod|$dlFileLoaderIsLoadingMethod"
+        val dlgMeta = "$dlgDownloadsItemField|$dlgOverflowItemField|$dlgFabField|$dlListField|$dlSparseField|$itemOptAddMethod|$itemOptDividerMethod|$itemOptShowMethod|${chatActivityType?.toJavaClassName().orEmpty()}|$dlCancelMethod|$itemOptClass|$itemOptFactoryMethod|$dlMsgFileNameMethod|$dlFileLoaderIsLoadingMethod|$dlgStoriesFabField|$dlgStoriesVisMethod"
         classDefByOrNull(CHAT_LIST_HELPER_CLASS)?.let { helperDef ->
             val mutHelper = mutableClassDefBy(helperDef)
             mutHelper.methods.firstOrNull {

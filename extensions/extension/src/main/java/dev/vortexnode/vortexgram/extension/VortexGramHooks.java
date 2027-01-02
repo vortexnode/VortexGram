@@ -298,10 +298,32 @@ public final class VortexGramHooks {
         } catch (Throwable ignored) { return true; }
     }
 
+    private static volatile boolean storiesTempRevealed = false;
+
+    public static boolean isStoriesTempRevealed() {
+        return storiesTempRevealed;
+    }
+
+    public static void setStoriesTempRevealed(boolean revealed) {
+        storiesTempRevealed = revealed;
+    }
+
+    public static void resetStoriesTempRevealed() {
+        storiesTempRevealed = false;
+    }
+
+    private static boolean isStoriesCurrentlyHidden(Context ctx) {
+        if (ctx == null) return false;
+        int mode = VortexGramPrefs.getStoriesMode(ctx);
+        if (mode == VortexGramPrefs.STORIES_MODE_HIDE) return true;
+        if (mode == VortexGramPrefs.STORIES_MODE_MENU) return !storiesTempRevealed;
+        return false;
+    }
+
     public static boolean isHideStoriesEnabled() {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
-            boolean enabled = ctx != null && VortexGramPrefs.isHideStories(ctx);
+            boolean enabled = isStoriesCurrentlyHidden(ctx);
             if (enabled) VortexGramLogManager.recordStoriesHidden(ctx, "DialogsActivity");
             return enabled;
         } catch (Throwable ignored) { return false; }
@@ -310,7 +332,7 @@ public final class VortexGramHooks {
     public static boolean shouldHideDialogStoriesCell(View cell) {
         try {
             Context ctx = cell != null ? cell.getContext() : VortexGramPrefs.getAppContext();
-            if (ctx != null && VortexGramPrefs.isHideStories(ctx)) {
+            if (isStoriesCurrentlyHidden(ctx)) {
                 if (cell != null && cell.getVisibility() != View.GONE) {
                     cell.setVisibility(View.GONE);
                 }

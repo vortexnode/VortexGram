@@ -20,6 +20,10 @@ public final class VortexGramPrefs {
     public static final String KEY_DISABLE_ANALYTICS = "vg_disable_analytics";
     public static final String KEY_HIDE_ADS = "vg_hide_ads";
     public static final String KEY_HIDE_STORIES = "vg_hide_stories";
+    public static final String KEY_STORIES_MODE = "vg_stories_mode";
+    public static final int STORIES_MODE_SHOW = 0;
+    public static final int STORIES_MODE_MENU = 1;
+    public static final int STORIES_MODE_HIDE = 2;
     public static final String KEY_HIDE_UPSELLS = "vg_hide_upsells";
     public static final String KEY_EXACT_COUNTERS = "vg_exact_counters";
     public static final String KEY_SHOW_SECONDS = "vg_show_seconds";
@@ -145,6 +149,7 @@ public final class VortexGramPrefs {
     private static final String KEY_BOTTOM_BAR_TABS_ORDER = "vg_bottom_bar_tabs_order";
     private static final String KEY_BOTTOM_BAR_LONG_TAP = "vg_bottom_bar_long_tap";
     private static final String KEY_HIDE_CHAT_FAB = "vg_hide_chat_fab";
+    private static final String KEY_HIDE_STORIES_FAB = "vg_hide_stories_fab";
     private static final String KEY_FOLDER_TAB_STYLE = "vg_folder_tab_style";
     private static final String KEY_START_FOLDER_ID = "vg_start_folder_id";
     private static final String KEY_HIDE_ALL_CHATS = "vg_hide_all_chats";
@@ -216,6 +221,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_CHAT_LIST_FOLDERS_091 = "feat_chat_list_folders_091";
     public static final String FEATURE_CHAT_LIST_STAGE53_129 = "feat_chat_list_stage53_129";
     public static final String FEATURE_BOTTOM_BAR_REORDER_134 = "feat_bottom_bar_reorder_134";
+    public static final String FEATURE_STORIES_PRO_138 = "feat_stories_pro_138";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -270,7 +276,8 @@ public final class VortexGramPrefs {
         FEATURE_CHAT_LIST_PRO_090,
         FEATURE_CHAT_LIST_FOLDERS_091,
         FEATURE_CHAT_LIST_STAGE53_129,
-        FEATURE_BOTTOM_BAR_REORDER_134
+        FEATURE_BOTTOM_BAR_REORDER_134,
+        FEATURE_STORIES_PRO_138
     };
 
     private static volatile Context appContext;
@@ -399,11 +406,27 @@ public final class VortexGramPrefs {
         return c;
     }
 
+    public static int getStoriesMode(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        if (sp.contains(KEY_STORIES_MODE)) {
+            int m = sp.getInt(KEY_STORIES_MODE, STORIES_MODE_SHOW);
+            if (m < STORIES_MODE_SHOW || m > STORIES_MODE_HIDE) return STORIES_MODE_SHOW;
+            return m;
+        }
+        return sp.getBoolean(KEY_HIDE_STORIES, false) ? STORIES_MODE_HIDE : STORIES_MODE_SHOW;
+    }
+    public static void setStoriesMode(Context ctx, int mode) {
+        int safe = Math.max(STORIES_MODE_SHOW, Math.min(STORIES_MODE_HIDE, mode));
+        prefs(ctx).edit()
+            .putInt(KEY_STORIES_MODE, safe)
+            .putBoolean(KEY_HIDE_STORIES, safe != STORIES_MODE_SHOW)
+            .apply();
+    }
     public static boolean isHideStories(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_HIDE_STORIES, false);
+        return getStoriesMode(ctx) != STORIES_MODE_SHOW;
     }
     public static void setHideStories(Context ctx, boolean v) {
-        prefs(ctx).edit().putBoolean(KEY_HIDE_STORIES, v).apply();
+        setStoriesMode(ctx, v ? STORIES_MODE_HIDE : STORIES_MODE_SHOW);
     }
 
     public static boolean isHideUpsells(Context ctx) {
@@ -1573,6 +1596,16 @@ public final class VortexGramPrefs {
     public static void setHideChatFabEnabled(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_HIDE_CHAT_FAB, enabled).apply();
+    }
+
+    public static boolean isHideStoriesFabEnabled(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HIDE_STORIES_FAB, false);
+    }
+
+    public static void setHideStoriesFabEnabled(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_STORIES_FAB, enabled).apply();
     }
 
     public static int getFolderTabStyle(Context ctx) {

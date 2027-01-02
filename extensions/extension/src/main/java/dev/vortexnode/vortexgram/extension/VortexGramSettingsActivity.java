@@ -643,6 +643,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ICONS_068)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CLEANUP_PACK)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138)
                 || (VortexGramHooks.isLocalPremiumPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_LOCAL_PREMIUM) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_TRANSLATE_OWN))),
             v -> showPage(PAGE_APPEARANCE, true, false)
         ));
@@ -655,7 +656,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
-                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134))),
+                || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
         featuresCard.addView(VortexGramOneUi.createDivider(this));
@@ -1262,17 +1263,12 @@ public class VortexGramSettingsActivity extends Activity {
             v -> showPage(PAGE_CLEANUP, true, false)
         ));
         cleanupUiCard.addView(VortexGramOneUi.createDivider(this));
-        cleanupUiCard.addView(VortexGramOneUi.createSwitchRow(
+        cleanupUiCard.addView(VortexGramOneUi.createActionRow(
             this,
             VortexGramLocales.t(this, "hide_stories"),
-            VortexGramLocales.t(this, "hide_stories_sub"),
-            VortexGramPrefs.isHideStories(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_PRIVACY_CLEAN),
-            checked -> {
-                VortexGramPrefs.setHideStories(this, checked);
-                VortexGramLogManager.i(this, "hide_stories=" + checked);
-                markRestartNeeded();
-            }
+            getStoriesModeLabel(),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138),
+            v -> showStoriesModeDialog()
         ));
         cleanupUiCard.addView(VortexGramOneUi.createDivider(this));
         cleanupUiCard.addView(VortexGramOneUi.createSwitchRow(
@@ -1382,6 +1378,19 @@ public class VortexGramSettingsActivity extends Activity {
                 checked -> {
                     VortexGramPrefs.setHideChatFabEnabled(this, checked);
                     VortexGramLogManager.i(this, "hide_chat_fab=" + checked);
+                    VortexGramChatList.refreshActiveBottomBar(this);
+                }
+            ));
+            hbCard.addView(VortexGramOneUi.createDivider(this));
+            hbCard.addView(VortexGramOneUi.createSwitchRow(
+                this,
+                VortexGramLocales.t(this, "cl_hide_stories_fab"),
+                VortexGramLocales.t(this, "cl_hide_stories_fab_sub"),
+                VortexGramPrefs.isHideStoriesFabEnabled(this),
+                VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138),
+                checked -> {
+                    VortexGramPrefs.setHideStoriesFabEnabled(this, checked);
+                    VortexGramLogManager.i(this, "hide_stories_fab=" + checked);
                     VortexGramChatList.refreshActiveBottomBar(this);
                 }
             ));
@@ -3604,6 +3613,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_bottom_bar"), "bottom bar navigation tabs compact scroll hide contacts news reorder order drag spacing нижняя панель вкладки контакты новости скрыть компактная порядок перетаскивание расстояния" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_bottom_bar_long_tap"), "bottom bar long tap quick menu archive folders accounts долгий тап быстрые действия" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_chat_fab"), "hide fab floating button new chat pencil скрыть кнопку нового чата карандаш" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_stories_fab"), "hide stories camera fab floating button скрыть кнопку камеры историй" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_folder_tab_style"), "folder tab style icons text emoji папки вкладки стиль иконки текст" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_start_folder"), "start default folder open launch стартовая папка по умолчанию" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_hide_all_chats"), "hide all chats folder tab скрыть все чаты вкладка" },
@@ -3794,6 +3804,36 @@ public class VortexGramSettingsActivity extends Activity {
             .show();
     }
 
+
+    private String getStoriesModeLabel() {
+        int m = VortexGramPrefs.getStoriesMode(this);
+        if (m == VortexGramPrefs.STORIES_MODE_MENU) return VortexGramLocales.t(this, "stories_mode_menu");
+        if (m == VortexGramPrefs.STORIES_MODE_HIDE) return VortexGramLocales.t(this, "stories_mode_hide");
+        return VortexGramLocales.t(this, "stories_mode_show");
+    }
+
+    private void showStoriesModeDialog() {
+        final String[] labels = {
+            VortexGramLocales.t(this, "stories_mode_show"),
+            VortexGramLocales.t(this, "stories_mode_menu"),
+            VortexGramLocales.t(this, "stories_mode_hide")
+        };
+        int cur = VortexGramPrefs.getStoriesMode(this);
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "hide_stories"))
+            .setSingleChoiceItems(labels, cur, (d, which) -> {
+                if (which >= 0 && which < labels.length) {
+                    VortexGramPrefs.setStoriesMode(this, which);
+                    VortexGramHooks.resetStoriesTempRevealed();
+                    VortexGramLogManager.i(this, "stories_mode=" + which);
+                    VortexGramChatList.refreshDialogsStoriesVisibility();
+                    d.dismiss();
+                    showPage(PAGE_APPEARANCE, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
+    }
 
     private void showFolderTabStyleDialog() {
         final String[] labels = {

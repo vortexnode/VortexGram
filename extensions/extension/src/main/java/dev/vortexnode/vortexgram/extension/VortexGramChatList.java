@@ -131,6 +131,8 @@ public final class VortexGramChatList {
     private static String dlgDownloadsItemField = "";
     private static String dlgOverflowItemField = "";
     private static String dlgFabField = "";
+    private static String dlgStoriesFabField = "";
+    private static String dlgStoriesVisMethod = "";
     private static String dlListField = "";
     private static String dlSparseField = "";
     private static String itemOptAddMethod = "";
@@ -282,6 +284,8 @@ public final class VortexGramChatList {
                 if (dlg.length >= 12) itemOptFactoryMethod = dlg[11];
                 if (dlg.length >= 13) dlMsgFileNameMethod = dlg[12];
                 if (dlg.length >= 14) dlFileLoaderIsLoadingMethod = dlg[13];
+                if (dlg.length >= 15) dlgStoriesFabField = dlg[14];
+                if (dlg.length >= 16) dlgStoriesVisMethod = dlg[15];
             }
             String[] fl = getFoldersMeta().split("\\|", -1);
             if (fl.length >= 11) {
@@ -1185,7 +1189,8 @@ public final class VortexGramChatList {
             VortexGramLogManager.d(ctx, TAG + "onDialogsCreated dlBtn="
                 + VortexGramPrefs.isHeaderDownloadsButtonEnabled(ctx)
                 + " proxyBtn=" + VortexGramPrefs.isHeaderProxyButtonEnabled(ctx)
-                + " hideFab=" + VortexGramPrefs.isHideChatFabEnabled(ctx));
+                + " hideFab=" + VortexGramPrefs.isHideChatFabEnabled(ctx)
+                + " hideStoriesFab=" + VortexGramPrefs.isHideStoriesFabEnabled(ctx));
         } catch (Throwable t) {
             VortexGramLogManager.e(null, TAG + "onDialogsCreated err", t);
         }
@@ -1249,6 +1254,40 @@ public final class VortexGramChatList {
 
     private static final WeakHashMap<View, Boolean> guardedFabs = new WeakHashMap<>();
 
+    private static void applySingleFabGuard(final View fab, final boolean isStoriesFab, final boolean hide) {
+        if (fab == null) return;
+        if (!Boolean.TRUE.equals(guardedFabs.get(fab))) {
+            guardedFabs.put(fab, Boolean.TRUE);
+            fab.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                Context c = v.getContext();
+                boolean shouldHide = c != null && (isStoriesFab
+                    ? VortexGramPrefs.isHideStoriesFabEnabled(c)
+                    : VortexGramPrefs.isHideChatFabEnabled(c));
+                if (shouldHide) {
+                    if (v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
+                    if (v.getAlpha() != 0f) v.setAlpha(0f);
+                    if (v.isClickable()) v.setClickable(false);
+                }
+            });
+        }
+        if (hide) {
+            if (fab.getVisibility() != View.GONE) {
+                fabHideCount.incrementAndGet();
+            }
+            fab.setVisibility(View.GONE);
+            fab.setAlpha(0f);
+            fab.setClickable(false);
+        } else {
+            if (fab.getVisibility() == View.GONE) {
+                fab.setVisibility(View.VISIBLE);
+            }
+            if (fab.getAlpha() == 0f) {
+                fab.setAlpha(1f);
+            }
+            fab.setClickable(true);
+        }
+    }
+
     public static void enforceFabVisibility(final Object dialogsActivity) {
         if (dialogsActivity == null || !isMainDialogsList(dialogsActivity)) return;
         ensureMetaParsed();
@@ -1256,36 +1295,44 @@ public final class VortexGramChatList {
             try {
                 Context ctx = getFragmentContext(dialogsActivity);
                 if (ctx == null) return;
-                final View fab = getFieldAs(dialogsActivity, dlgFabField, View.class);
-                if (fab == null) return;
-                if (!Boolean.TRUE.equals(guardedFabs.get(fab))) {
-                    guardedFabs.put(fab, Boolean.TRUE);
-                    fab.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                        Context c = v.getContext();
-                        if (c != null && VortexGramPrefs.isHideChatFabEnabled(c)) {
-                            if (v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
-                            if (v.getAlpha() != 0f) v.setAlpha(0f);
-                            if (v.isClickable()) v.setClickable(false);
-                        }
-                    });
+                if (!dlgFabField.isEmpty()) {
+                    applySingleFabGuard(
+                        getFieldAs(dialogsActivity, dlgFabField, View.class),
+                        false,
+                        VortexGramPrefs.isHideChatFabEnabled(ctx)
+                    );
                 }
-                if (VortexGramPrefs.isHideChatFabEnabled(ctx)) {
-                    if (fab.getVisibility() != View.GONE) {
-                        fabHideCount.incrementAndGet();
-                    }
-                    fab.setVisibility(View.GONE);
-                    fab.setAlpha(0f);
-                    fab.setClickable(false);
-                } else {
-                    if (fab.getVisibility() == View.GONE) {
-                        fab.setVisibility(View.VISIBLE);
-                    }
-                    if (fab.getAlpha() == 0f) {
-                        fab.setAlpha(1f);
-                    }
-                    fab.setClickable(true);
+                if (!dlgStoriesFabField.isEmpty()) {
+                    applySingleFabGuard(
+                        getFieldAs(dialogsActivity, dlgStoriesFabField, View.class),
+                        true,
+                        VortexGramPrefs.isHideStoriesFabEnabled(ctx)
+                    );
                 }
             } catch (Throwable ignored) {}
+        });
+    }
+
+    public static void refreshDialogsStoriesVisibility() {
+        refreshDialogsStoriesVisibility(activeDialogsRef.get());
+    }
+
+    public static void refreshDialogsStoriesVisibility(final Object dialogsActivity) {
+        if (dialogsActivity == null) return;
+        ensureMetaParsed();
+        if (dlgStoriesVisMethod.isEmpty()) return;
+        mainHandler.post(() -> {
+            try {
+                Method m = dialogsActivity.getClass().getDeclaredMethod(dlgStoriesVisMethod, boolean.class);
+                m.setAccessible(true);
+                m.invoke(dialogsActivity, true);
+                View fragView = getFragmentView(dialogsActivity);
+                if (fragView != null) {
+                    fragView.requestLayout();
+                }
+            } catch (Throwable t) {
+                VortexGramLogManager.e(null, TAG + "refreshDialogsStoriesVisibility err", t);
+            }
         });
     }
 
@@ -1308,7 +1355,9 @@ public final class VortexGramChatList {
             Context ctx = getFragmentContext(dialogsActivity);
             if (ctx == null) return;
             int mode = VortexGramPrefs.getBottomBarMode(ctx);
-            if (mode != BOTTOM_BAR_HIDDEN) return;
+            boolean needBottomBarFallback = (mode == BOTTOM_BAR_HIDDEN);
+            boolean needStoriesEntry = (VortexGramPrefs.getStoriesMode(ctx) == VortexGramPrefs.STORIES_MODE_MENU);
+            if (!needBottomBarFallback && !needStoriesEntry) return;
             if (itemOptAddMethod.isEmpty()) return;
 
             Method addMethod = itemOptions.getClass().getMethod(
@@ -1319,6 +1368,23 @@ public final class VortexGramChatList {
                     Method divMethod = itemOptions.getClass().getMethod(itemOptDividerMethod);
                     divMethod.invoke(itemOptions);
                 } catch (Throwable ignored) {}
+            }
+
+            if (needStoriesEntry) {
+                final boolean currentlyRevealed = VortexGramHooks.isStoriesTempRevealed();
+                final Object targetDlg = dialogsActivity;
+                String storiesLabel = VortexGramLocales.t(ctx, currentlyRevealed ? "stories_menu_hide" : "stories_menu_show");
+                int storiesIcon = resolveTgDrawable(ctx, 0x7f0805cd, "msg_stories_archive", "menu_story", "msg_camera", "msg_photos");
+                addMethod.invoke(itemOptions, storiesIcon, storiesLabel, (Runnable) () -> {
+                    boolean next = !VortexGramHooks.isStoriesTempRevealed();
+                    VortexGramHooks.setStoriesTempRevealed(next);
+                    VortexGramLogManager.i(ctx, TAG + "stories_menu_toggle revealed=" + next);
+                    refreshDialogsStoriesVisibility(targetDlg);
+                }, false);
+                if (!needBottomBarFallback) {
+                    overflowInjectCount.incrementAndGet();
+                    return;
+                }
             }
 
             Object mt = activeMainTabsRef.get();
