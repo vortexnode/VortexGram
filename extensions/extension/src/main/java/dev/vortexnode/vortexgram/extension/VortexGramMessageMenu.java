@@ -3071,7 +3071,7 @@ public final class VortexGramMessageMenu {
                         ArrayList<Long> targetSelList = null;
                         if (!selectedFieldName.isEmpty()) {
                             try {
-                                selField = findFieldInHierarchy(dialogsAct.getClass(), selectedFieldName);
+                                selField = findField(dialogsAct.getClass(), selectedFieldName);
                                 if (selField != null) {
                                     selField.setAccessible(true);
                                     Object curSel = selField.get(dialogsAct);
@@ -3107,7 +3107,7 @@ public final class VortexGramMessageMenu {
                                 cbCtor.setAccessible(true);
                                 Object cbObj = cbCtor.newInstance(ownerObj, cbCase);
 
-                                Field cbField = findFieldInHierarchy(sheetCls, cbFieldName);
+                                Field cbField = findField(sheetCls, cbFieldName);
                                 if (cbField != null) {
                                     cbField.setAccessible(true);
                                     cbField.set(dialog, cbObj);
