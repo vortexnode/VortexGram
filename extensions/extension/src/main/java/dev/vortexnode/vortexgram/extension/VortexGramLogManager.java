@@ -620,6 +620,8 @@ public final class VortexGramLogManager {
             + VortexGramPrefs.isBottomBarLongTapEnabled(ctx) + "/"
             + VortexGramPrefs.isHideChatFabEnabled(ctx)
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
+            + " | sys_font=" + VortexGramPrefs.isUseSystemFont(ctx)
+            + " | sys_font_bridge=" + VortexGramHooks.getSystemFontBridgeStatus()
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()
             + " | qol1(paste/links/cam/dc/pinBack/floatDate)="

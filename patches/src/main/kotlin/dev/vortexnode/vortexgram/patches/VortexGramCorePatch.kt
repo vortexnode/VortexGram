@@ -4313,6 +4313,52 @@ val vortexGramCorePatch = bytecodePatch(
 
             val searchFilterMeta = "$dialogsSearchHelperClass|$searchDispatchMethod|$searchChannelsField|$searchBotsField|$searchPostsField|$searchChannelsQueryField|$searchBotsQueryField|$searchPostsQueryField"
 
+            // System Font (Appearance): hook AndroidUtilities.getTypeface(String)
+            var sysFontBridgeStatus = "miss"
+            for (clsDef in classDefList) {
+                if (clsDef.type.startsWith("Ldev/vortexnode/")) continue
+                val targetM = clsDef.methods.firstOrNull { m ->
+                    (m.accessFlags and 0x8) != 0 &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type == "Ljava/lang/String;" &&
+                        m.returnType == "Landroid/graphics/Typeface;" &&
+                        m.implementation?.instructions?.any { insn ->
+                            ((insn as? ReferenceInstruction)?.reference as? StringReference)
+                                ?.string?.contains("Could not get typeface") == true
+                        } == true &&
+                        m.implementation?.instructions?.any { insn ->
+                            val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference
+                            mRef != null && (
+                                (mRef.definingClass == "Landroid/graphics/Typeface;" && mRef.name == "createFromAsset") ||
+                                    mRef.definingClass == "Landroid/graphics/Typeface\$Builder;"
+                                )
+                        } == true
+                }
+                if (targetM != null) {
+                    val mutCls = mutableClassDefBy(clsDef)
+                    val mutM = mutCls.methods.firstOrNull {
+                        it.name == targetM.name &&
+                            it.parameters.size == 1 &&
+                            it.parameters[0].type == "Ljava/lang/String;" &&
+                            it.returnType == "Landroid/graphics/Typeface;"
+                    }
+                    if (mutM?.implementation != null) {
+                        mutM.addInstructions(
+                            0,
+                            """
+                            invoke-static {p0}, $HOOKS_CLASS->getSystemTypefaceOrNull(Ljava/lang/String;)Landroid/graphics/Typeface;
+                            move-result-object v0
+                            if-eqz v0, :vg_sys_font_skip
+                            return-object v0
+                            :vg_sys_font_skip
+                            """.trimIndent(),
+                        )
+                        sysFontBridgeStatus = "ok(${clsDef.type.removePrefix("L").removeSuffix(";")}.${mutM.name})"
+                        break
+                    }
+                }
+            }
+
             mutableClassDefBy(appLoaderDef).methods.firstOrNull {
                 it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
             }?.addInstructions(
@@ -4322,6 +4368,8 @@ val vortexGramCorePatch = bytecodePatch(
                 invoke-static {v0}, $LONG_POSTS_CLASS->registerBridge(Ljava/lang/String;)V
                 const-string v0, "$stickersBridgeStatus"
                 invoke-static {v0}, $HOOKS_CLASS->registerStickersBridge(Ljava/lang/String;)V
+                const-string v0, "$sysFontBridgeStatus"
+                invoke-static {v0}, $HOOKS_CLASS->registerSystemFontBridge(Ljava/lang/String;)V
                 const-string v0, "$qolBridgeStatus|$chatScrollMethodName|$pinnedBridgeExtra"
                 invoke-static {v0}, $INPUT_TOOLS_CLASS->registerQolBridge(Ljava/lang/String;)V
                 const-string v0, "notif_hooks=$notifIconHookCount,reset_guard=$iconResetGuardStatus"

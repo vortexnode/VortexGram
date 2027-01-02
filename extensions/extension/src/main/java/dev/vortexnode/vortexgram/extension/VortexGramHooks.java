@@ -4702,6 +4702,77 @@ public final class VortexGramHooks {
         return sStickersBridgeStatus;
     }
 
+    private static volatile String sSystemFontBridgeStatus = "none";
+    private static volatile int sCachedUseSystemFont = -1;
+    private static final java.util.concurrent.ConcurrentHashMap<String, Typeface> SYSTEM_TYPEFACE_CACHE =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void registerSystemFontBridge(String status) {
+        sSystemFontBridgeStatus = status != null ? status : "none";
+    }
+
+    public static String getSystemFontBridgeStatus() {
+        return sSystemFontBridgeStatus;
+    }
+
+    public static void setCachedUseSystemFont(boolean enabled) {
+        sCachedUseSystemFont = enabled ? 1 : 0;
+    }
+
+    public static Typeface getSystemTypefaceOrNull(String assetPath) {
+        try {
+            int flag = sCachedUseSystemFont;
+            if (flag < 0) {
+                Context ctx = VortexGramPrefs.getAppContext();
+                if (ctx == null) return null;
+                flag = VortexGramPrefs.isUseSystemFont(ctx) ? 1 : 0;
+                sCachedUseSystemFont = flag;
+            }
+            if (flag == 0) return null;
+            if (assetPath == null || assetPath.isEmpty()) return null;
+            String low = assetPath.toLowerCase(Locale.US);
+            // Keep special icon/decorative/numeric glyph fonts untouched
+            if (low.contains("gram.ttf") || low.contains("num.otf") || low.contains("username.ttf")) {
+                return null;
+            }
+            Typeface cached = SYSTEM_TYPEFACE_CACHE.get(low);
+            if (cached != null) return cached;
+            Typeface tf;
+            if (low.contains("mono")) {
+                tf = Typeface.MONOSPACE;
+            } else if (low.contains("mw_")) {
+                tf = Typeface.create(Typeface.SERIF, low.contains("italic") ? Typeface.BOLD_ITALIC : Typeface.BOLD);
+            } else {
+                boolean italic = low.contains("italic");
+                Typeface base = low.contains("condensed")
+                    ? Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+                    : Typeface.DEFAULT;
+                if (Build.VERSION.SDK_INT >= 28) {
+                    int weight = 400;
+                    if (low.contains("extrabold")) {
+                        weight = 800;
+                    } else if (low.contains("bold")) {
+                        weight = 700;
+                    } else if (low.contains("medium")) {
+                        weight = 500;
+                    }
+                    tf = Typeface.create(base, weight, italic);
+                } else {
+                    boolean bold = low.contains("bold") || low.contains("medium");
+                    int style = (bold && italic) ? Typeface.BOLD_ITALIC
+                        : (bold ? Typeface.BOLD : (italic ? Typeface.ITALIC : Typeface.NORMAL));
+                    tf = Typeface.create(base, style);
+                }
+            }
+            if (tf != null) {
+                SYSTEM_TYPEFACE_CACHE.put(low, tf);
+            }
+            return tf;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     public static void setCachedStickerSize(int percent) {
         sCachedStickerSize = Math.max(50, Math.min(150, percent));
     }

@@ -637,6 +637,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_READABILITY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_AMOLED)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MATERIAL_YOU_092)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SYSTEM_FONT_139)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B6_APPEARANCE)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STICKERS_STAGE4)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063)
@@ -1128,6 +1129,19 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramPrefs.setAmoledBlack(this, checked);
                 VortexGramMonet.invalidate();
                 VortexGramLogManager.i(this, "amoled=" + checked);
+                markRestartNeeded();
+            }
+        ));
+        visualCard.addView(VortexGramOneUi.createDivider(this));
+        visualCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "use_system_font"),
+            VortexGramLocales.t(this, "use_system_font_sub"),
+            VortexGramPrefs.isUseSystemFont(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SYSTEM_FONT_139),
+            checked -> {
+                VortexGramPrefs.setUseSystemFont(this, checked);
+                VortexGramLogManager.i(this, "use_system_font=" + checked);
                 markRestartNeeded();
             }
         ));
@@ -3582,6 +3596,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "notif_icon"), "notification icon status bar значок уведомлений статус бар" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "material_you"), "material you monet dynamic system colors palette цвета системы палитра обоев" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "amoled_black"), "amoled black dark theme черный темная тема" },
+            { PAGE_APPEARANCE, VortexGramLocales.t(this, "use_system_font"), "system font typeface roboto samsungone системный шрифт" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "exact_counters"), "exact counters numbers 12k точные счетчики числа" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "show_seconds"), "seconds time timestamp секунды время" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "floating_date_full"), "floating date time scroll year month day hour minute плавающая дата время прокрутка год месяц день часы минуты" },

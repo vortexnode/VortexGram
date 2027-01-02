@@ -1950,17 +1950,22 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 if (createViewM?.implementation != null) {
                     val insns = createViewM.implementation!!.instructions.toList()
                     val retIdx = insns.indexOfLast { it.opcode == Opcode.RETURN_OBJECT }
-                    if (retIdx > 0 && insns[retIdx - 1].opcode == Opcode.IGET_OBJECT) {
-                        val iget = insns[retIdx - 1] as TwoRegisterInstruction
-                        val fRef = (insns[retIdx - 1] as? ReferenceInstruction)?.reference as? FieldReference
-                        if (fRef != null && fRef.name == "fragmentView") {
-                            val thisReg = iget.registerB
-                            val viewReg = iget.registerA
-                            if (thisReg in 0..15 && viewReg in 0..15) {
-                                createViewM.addInstructions(
-                                    retIdx,
-                                    "invoke-static {v$thisReg, v$viewReg}, $RECENT_CHATS_HELPER_CLASS->onChatCreated(Ljava/lang/Object;Landroid/view/View;)V",
-                                )
+                    if (retIdx > 0) {
+                        for (k in retIdx - 1 downTo maxOf(0, retIdx - 8)) {
+                            if (insns[k].opcode == Opcode.IGET_OBJECT) {
+                                val iget = insns[k] as TwoRegisterInstruction
+                                val fRef = (insns[k] as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.name == "fragmentView") {
+                                    val thisReg = iget.registerB
+                                    val viewReg = iget.registerA
+                                    if (thisReg in 0..15 && viewReg in 0..15) {
+                                        createViewM.addInstructions(
+                                            retIdx,
+                                            "invoke-static {v$thisReg, v$viewReg}, $RECENT_CHATS_HELPER_CLASS->onChatCreated(Ljava/lang/Object;Landroid/view/View;)V",
+                                        )
+                                    }
+                                    break
+                                }
                             }
                         }
                     }

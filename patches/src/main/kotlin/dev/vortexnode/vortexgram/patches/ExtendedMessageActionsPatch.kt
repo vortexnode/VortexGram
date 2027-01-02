@@ -447,13 +447,17 @@ val extendedMessageActionsPatch = bytecodePatch(
                     if (headerItemFieldName != null && addSubItemMethodName != null) {
                         for (idx in insns.indices.reversed()) {
                             if (insns[idx].opcode == Opcode.RETURN_OBJECT) {
-                                // Check preceding iget-object for this register (v1 in 13.5.0)
+                                // Scan backwards (up to 8 insns) for fragmentView iget-object so earlier patches
+                                // inserting calls before return-object do not hide the receiver register
                                 var thisReg = -1
-                                if (idx > 0 && insns[idx - 1].opcode == Opcode.IGET_OBJECT) {
-                                    val prev = insns[idx - 1] as TwoRegisterInstruction
-                                    val fref = (prev as? ReferenceInstruction)?.reference as? FieldReference
-                                    if (fref != null && fref.name == "fragmentView") {
-                                        thisReg = prev.registerB
+                                for (k in idx - 1 downTo maxOf(0, idx - 8)) {
+                                    if (insns[k].opcode == Opcode.IGET_OBJECT) {
+                                        val prev = insns[k] as TwoRegisterInstruction
+                                        val fref = (prev as? ReferenceInstruction)?.reference as? FieldReference
+                                        if (fref != null && fref.name == "fragmentView") {
+                                            thisReg = prev.registerB
+                                            break
+                                        }
                                     }
                                 }
                                 if (thisReg in 0..15) {
