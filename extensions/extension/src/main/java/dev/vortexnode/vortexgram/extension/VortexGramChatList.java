@@ -22,6 +22,7 @@ import android.os.Looper;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ReplacementSpan;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -74,7 +75,7 @@ public final class VortexGramChatList {
     public static final int TAB_BIT_CONTACTS = 1 << 2;
     public static final int TAB_BIT_SETTINGS = 1 << 3;
     public static final int TAB_BIT_PROFILE = 1 << 4;
-    public static final int[] DEFAULT_BOTTOM_BAR_TAB_ORDER = new int[] { 0, 1, 2, 3, 5 };
+    public static final int[] DEFAULT_BOTTOM_BAR_TAB_ORDER = new int[] { 1, 0, 2, 3, 5 };
 
     // Stage 5.2a: Folder tab styles & unread counter modes
     public static final int FOLDER_STYLE_ICONS_TEXT = 0;
@@ -102,6 +103,13 @@ public final class VortexGramChatList {
     private static final AtomicInteger unreadFirstSortCount = new AtomicInteger(0);
     private static final AtomicInteger bottomBarEqualizeCount = new AtomicInteger(0);
     private static volatile boolean bottomBarEqualizeLogged = false;
+    private static volatile boolean lastKnownHasNews = false;
+
+    public static int getEffectiveStockBottomBarMask() {
+        int m = TAB_BIT_CHATS | TAB_BIT_SETTINGS | TAB_BIT_PROFILE;
+        m |= lastKnownHasNews ? TAB_BIT_NEWS : TAB_BIT_CONTACTS;
+        return m;
+    }
     private static volatile Method cachedIsViewVisibleMethod = null;
     private static volatile int cachedUnreadFirstMode = -1;
     private static volatile Field cachedDlgPinnedField = null;
@@ -410,6 +418,7 @@ public final class VortexGramChatList {
             boolean showNews = (mask & TAB_BIT_NEWS) != 0;
             boolean showContacts = (mask & TAB_BIT_CONTACTS) != 0;
             boolean hasNews = getBooleanField(mainTabsActivity, mtHasNewsField, false);
+        lastKnownHasNews = hasNews;
             if (!(showNews && showContacts && hasNews)) return;
 
             Object tabsObj = getFieldRaw(mainTabsActivity, mtTabsArrayField);
@@ -646,6 +655,18 @@ public final class VortexGramChatList {
         return child.getVisibility() == View.VISIBLE;
     }
 
+    private static TextView findVisibleTabLabel(View tabView) {
+        if (!(tabView instanceof ViewGroup)) return null;
+        ViewGroup vg = (ViewGroup) tabView;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View ch = vg.getChildAt(i);
+            if (ch instanceof TextView && ch.getVisibility() == View.VISIBLE) {
+                return (TextView) ch;
+            }
+        }
+        return null;
+    }
+
     /**
      * Hooked at the end of MainTabsLayout.onMeasure(II)V right before AnimatedLinearLayout.a()V.
      * Equalizes widths of all visible bottom bar tabs so icon-to-icon spacing and active capsule
@@ -677,6 +698,45 @@ public final class VortexGramChatList {
 
             int baseW = contentW / visibleCount;
             int rem = contentW % visibleCount;
+
+            // Adaptive font fit for long locales (e.g. German/Ukrainian/Portuguese with 5 tabs in Standard mode):
+            // if any visible tab label is wider than equalized cell width (baseW - 4dp), uniformly scale
+            // visible labels down (floor 9.5dp) so they fit without ellipsis while keeping stock 12dp on RU/EN.
+            float density = tabsLayout.getResources().getDisplayMetrics().density;
+            float availTextW = baseW - (4f * density);
+            if (availTextW > 0f) {
+                float minScale = 1f;
+                TextView[] labelViews = new TextView[count];
+                for (int i = 0; i < count; i++) {
+                    if (!vis[i]) continue;
+                    View c = tabsLayout.getChildAt(i);
+                    TextView tv = findVisibleTabLabel(c);
+                    if (tv != null) {
+                        labelViews[i] = tv;
+                        CharSequence cs = tv.getText();
+                        if (cs != null && cs.length() > 0) {
+                            float tw = tv.getPaint().measureText(cs, 0, cs.length());
+                            if (tw > availTextW) {
+                                float s = availTextW / tw;
+                                if (s < minScale) minScale = s;
+                            }
+                        }
+                    }
+                }
+                if (minScale < 0.99f) {
+                    float minTextPx = 9.5f * density;
+                    for (int i = 0; i < count; i++) {
+                        TextView tv = labelViews[i];
+                        if (tv != null) {
+                            float targetPx = Math.max(minTextPx, tv.getTextSize() * minScale);
+                            if (targetPx < tv.getTextSize() - 0.25f) {
+                                tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetPx);
+                            }
+                        }
+                    }
+                }
+            }
+
             int hSpec = View.MeasureSpec.makeMeasureSpec(childH, View.MeasureSpec.EXACTLY);
             int zeroWSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.EXACTLY);
             int visIdx = 0;

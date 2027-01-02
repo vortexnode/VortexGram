@@ -1660,7 +1660,7 @@ public class VortexGramSettingsActivity extends Activity {
         int curMask = VortexGramPrefs.getBottomBarTabsMask(this);
         boolean isStock = (curMask == VortexGramChatList.TAB_MASK_STOCK);
         final int effectiveMask = isStock
-            ? (VortexGramChatList.TAB_BIT_CHATS | VortexGramChatList.TAB_BIT_NEWS | VortexGramChatList.TAB_BIT_CONTACTS | VortexGramChatList.TAB_BIT_SETTINGS | VortexGramChatList.TAB_BIT_PROFILE)
+            ? VortexGramChatList.getEffectiveStockBottomBarMask()
             : curMask;
 
         final int[] curOrder = VortexGramChatList.parseBottomBarTabOrder(VortexGramPrefs.getBottomBarTabsOrder(this));
@@ -1708,9 +1708,9 @@ public class VortexGramSettingsActivity extends Activity {
             rowContent.setGravity(Gravity.CENTER_VERTICAL);
             rowContent.setPadding(
                 VortexGramOneUi.dp(this, 20),
-                VortexGramOneUi.dp(this, 13),
                 VortexGramOneUi.dp(this, 10),
-                VortexGramOneUi.dp(this, 13)
+                VortexGramOneUi.dp(this, 4),
+                VortexGramOneUi.dp(this, 10)
             );
             rowContent.setBackground(VortexGramOneUi.createRoundedRipple(this, Color.TRANSPARENT, 18f));
 
@@ -1752,12 +1752,12 @@ public class VortexGramSettingsActivity extends Activity {
             handleView.setTextColor(secondary);
             handleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
             handleView.setTypeface(Typeface.DEFAULT_BOLD);
-            handleView.setMinWidth(VortexGramOneUi.dp(this, 42));
-            handleView.setMinHeight(VortexGramOneUi.dp(this, 42));
+            handleView.setMinWidth(VortexGramOneUi.dp(this, 56));
+            handleView.setMinHeight(VortexGramOneUi.dp(this, 48));
             LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                VortexGramOneUi.dp(this, 42), VortexGramOneUi.dp(this, 42)
+                VortexGramOneUi.dp(this, 56), VortexGramOneUi.dp(this, 48)
             );
-            hlp.setMarginStart(VortexGramOneUi.dp(this, 6));
+            hlp.setMarginStart(VortexGramOneUi.dp(this, 2));
             handleView.setLayoutParams(hlp);
             rowContent.addView(handleView);
 
