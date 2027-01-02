@@ -554,6 +554,7 @@ public final class VortexGramLogManager {
             + " | disable_next_topic=" + VortexGramPrefs.isDisableNextTopic(ctx)
             + " | forward_no_author=" + VortexGramPrefs.isForwardNoAuthor(ctx)
             + " | rear_camera_video_notes=" + VortexGramPrefs.isRearCameraVideoNotes(ctx)
+                    + " | rv_60fps=" + VortexGramPrefs.isRoundVideoNative60Fps(ctx)
             + " | original_filename=" + VortexGramPrefs.isOriginalFilename(ctx)
             + " | voice_in_full_player=" + VortexGramPrefs.isVoiceInFullPlayer(ctx)
             + " | faster_downloads=" + VortexGramPrefs.isFasterDownloads(ctx)

@@ -64,6 +64,19 @@ public final class VortexGramMediaTools {
     private static volatile String mediaBridgeStatus = "none";
     private static volatile String stage2BridgeStatus = "none";
     private static volatile String stage3BridgeStatus = "none";
+    private static volatile String roundVideoBridgeStatus = "none";
+    private static volatile String rvG3gClass = "";
+    private static volatile String rvNoiseField = "";
+    private static volatile String rvOutResField = "";
+    private static volatile String rvCamResField = "";
+    private static volatile String rvFpsField = "";
+    private static volatile String rvBitrateField = "";
+    private static volatile String rvY04SetMethod = "";
+    private static volatile String rvOq5FlagField = "";
+    private static volatile String rvOq5ValField = "";
+    private static volatile String rvSharedConfigClass = "";
+    private static volatile String rvInappCameraField = "";
+    private static volatile String rvForceForumTabsField = "";
     private static volatile String gifMsgObjClassName = "";
     private static volatile String gifIsVideoObjName = "";
     private static volatile String gifIsVideoMsgName = "";
@@ -305,6 +318,9 @@ public final class VortexGramMediaTools {
         }
         if (!"none".equals(stage3BridgeStatus)) {
             sb.append(",").append(stage3BridgeStatus);
+        }
+        if (!"none".equals(roundVideoBridgeStatus)) {
+            sb.append(",").append(roundVideoBridgeStatus);
         }
         return sb.toString();
     }
@@ -2670,4 +2686,224 @@ public final class VortexGramMediaTools {
         }
     }
 
+
+    public static void registerRoundVideoBridge(String packed) {
+        if (packed == null || packed.isEmpty()) return;
+        String[] p = packed.split("\\|", -1);
+        if (p.length >= 1 && !p[0].isEmpty()) roundVideoBridgeStatus = p[0];
+        if (p.length >= 2) rvG3gClass = p[1];
+        if (p.length >= 3) rvNoiseField = p[2];
+        if (p.length >= 4) rvOutResField = p[3];
+        if (p.length >= 5) rvCamResField = p[4];
+        if (p.length >= 6) rvFpsField = p[5];
+        if (p.length >= 7) rvBitrateField = p[6];
+        if (p.length >= 8) rvY04SetMethod = p[7];
+        if (p.length >= 9) rvOq5FlagField = p[8];
+        if (p.length >= 10) rvOq5ValField = p[9];
+        if (p.length >= 11) rvSharedConfigClass = p[10];
+        if (p.length >= 12) rvInappCameraField = p[11];
+        if (p.length >= 13) rvForceForumTabsField = p[12];
+    }
+
+    public static boolean filterRoundVideo60FpsDisable(boolean disabled) {
+        if (!disabled) return false;
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx != null && VortexGramPrefs.isRoundVideoNative60Fps(ctx)) {
+            VortexGramLogManager.i(ctx, "[RoundVideo] cap_bypass: stock_disabled=true -> per_camera_60fps");
+            return false;
+        }
+        return true;
+    }
+
+    public static long getRoundVideoNsPerSec() {
+        Context ctx = VortexGramPrefs.getAppContext();
+        if (ctx != null && VortexGramPrefs.isRoundVideoNative60Fps(ctx)) {
+            return 1_030_000_000L;
+        }
+        return 1_000_000_000L;
+    }
+
+    public static void onRoundVideoLog(String msg) {
+        if (msg == null || msg.isEmpty()) return;
+        if (msg.contains("60 fps") || msg.contains("fps selection") || msg.contains("capture FPS")
+                || msg.contains("frame-rate") || msg.contains("fps rejected")) {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null) {
+                VortexGramLogManager.i(ctx, "[RoundVideo] " + msg);
+            }
+        }
+    }
+
+    private static android.content.SharedPreferences mainConfig(Context ctx) {
+        if (ctx == null) return null;
+        return ctx.getApplicationContext().getSharedPreferences("mainconfig", Context.MODE_PRIVATE);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void syncEnumPref(Context ctx, String prefKey, String g3gFieldName, String enumName) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        if (sp != null) {
+            sp.edit().putString(prefKey, enumName).apply();
+        }
+        if (rvG3gClass.isEmpty() || g3gFieldName == null || g3gFieldName.isEmpty() || rvY04SetMethod.isEmpty()) {
+            return;
+        }
+        try {
+            Class<?> g3gCls = Class.forName(rvG3gClass);
+            Field f = g3gCls.getDeclaredField(g3gFieldName);
+            f.setAccessible(true);
+            Object holder = f.get(null);
+            if (holder == null) return;
+            Class<? extends Enum> enumCls = null;
+            for (Field hf : holder.getClass().getDeclaredFields()) {
+                if (Enum.class.isAssignableFrom(hf.getType())) {
+                    hf.setAccessible(true);
+                    Object val = hf.get(holder);
+                    if (val instanceof Enum) {
+                        enumCls = ((Enum<?>) val).getDeclaringClass();
+                        break;
+                    }
+                }
+            }
+            if (enumCls != null) {
+                Enum<?> target = Enum.valueOf(enumCls, enumName);
+                Method setter = holder.getClass().getDeclaredMethod(rvY04SetMethod, Enum.class);
+                setter.setAccessible(true);
+                setter.invoke(holder, target);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[RoundVideo] syncEnumPref failed key=" + prefKey + " err=" + t);
+        }
+    }
+
+    public static String getRoundVideoFps(Context ctx) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        return sp != null ? sp.getString("round_video_frame_rate", "FPS_30") : "FPS_30";
+    }
+
+    public static void setRoundVideoFps(Context ctx, String enumName) {
+        syncEnumPref(ctx, "round_video_frame_rate", rvFpsField, enumName);
+    }
+
+    public static String getRoundVideoOutputRes(Context ctx) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        return sp != null ? sp.getString("round_video_output_resolution", "P480") : "P480";
+    }
+
+    public static void setRoundVideoOutputRes(Context ctx, String enumName) {
+        syncEnumPref(ctx, "round_video_output_resolution", rvOutResField, enumName);
+    }
+
+    public static String getRoundVideoCameraRes(Context ctx) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        return sp != null ? sp.getString("round_video_camera_resolution", "HIGH") : "HIGH";
+    }
+
+    public static void setRoundVideoCameraRes(Context ctx, String enumName) {
+        syncEnumPref(ctx, "round_video_camera_resolution", rvCamResField, enumName);
+    }
+
+    public static int getRoundVideoBitrate(Context ctx) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        return sp != null ? sp.getInt("round_video_video_bitrate", 1_200_000) : 1_200_000;
+    }
+
+    public static void setRoundVideoBitrate(Context ctx, int bps) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        if (sp != null) {
+            sp.edit().putInt("round_video_video_bitrate", bps).apply();
+        }
+        if (rvG3gClass.isEmpty() || rvBitrateField.isEmpty() || rvOq5FlagField.isEmpty() || rvOq5ValField.isEmpty()) {
+            return;
+        }
+        try {
+            Class<?> g3gCls = Class.forName(rvG3gClass);
+            Field f = g3gCls.getDeclaredField(rvBitrateField);
+            f.setAccessible(true);
+            Object holder = f.get(null);
+            if (holder != null) {
+                Field vf = holder.getClass().getDeclaredField(rvOq5ValField);
+                vf.setAccessible(true);
+                vf.setInt(holder, bps);
+                Field ff = holder.getClass().getDeclaredField(rvOq5FlagField);
+                ff.setAccessible(true);
+                ff.setBoolean(holder, true);
+            }
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[RoundVideo] setBitrate sync failed err=" + t);
+        }
+    }
+
+    public static boolean isVoiceNoiseSuppressionRnnoise(Context ctx) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        return sp != null && "RNNOISE".equals(sp.getString("audio_recorder_noise_suppression", "DISABLED"));
+    }
+
+    public static void setVoiceNoiseSuppressionRnnoise(Context ctx, boolean enabled) {
+        syncEnumPref(ctx, "audio_recorder_noise_suppression", rvNoiseField, enabled ? "RNNOISE" : "DISABLED");
+    }
+
+    private static void syncSharedConfigBool(Context ctx, String prefKey, String fieldName, boolean val) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        if (sp != null) {
+            sp.edit().putBoolean(prefKey, val).apply();
+        }
+        if (rvSharedConfigClass.isEmpty() || fieldName == null || fieldName.isEmpty()) {
+            return;
+        }
+        try {
+            Class<?> scCls = Class.forName(rvSharedConfigClass);
+            Field f = scCls.getDeclaredField(fieldName);
+            f.setAccessible(true);
+            f.setBoolean(null, val);
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "[RoundVideo] syncSharedConfigBool failed key=" + prefKey + " err=" + t);
+        }
+    }
+
+    public static boolean isUseSystemCamera(Context ctx) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        boolean inapp = sp == null || sp.getBoolean("inappCamera", true);
+        return !inapp;
+    }
+
+    public static void setUseSystemCamera(Context ctx, boolean useSystem) {
+        syncSharedConfigBool(ctx, "inappCamera", rvInappCameraField, !useSystem);
+    }
+
+    public static boolean isForceForumTabs(Context ctx) {
+        android.content.SharedPreferences sp = mainConfig(ctx);
+        return sp != null && sp.getBoolean("forceForumTabs", false);
+    }
+
+    public static void setForceForumTabs(Context ctx, boolean enabled) {
+        syncSharedConfigBool(ctx, "forceForumTabs", rvForceForumTabsField, enabled);
+    }
+
+    public static boolean clearWebViewCookies(Context ctx) {
+        try {
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            if (cm != null) {
+                cm.removeAllCookies(null);
+                cm.flush();
+            }
+            android.webkit.WebStorage ws = android.webkit.WebStorage.getInstance();
+            if (ws != null) {
+                ws.deleteAllData();
+            }
+            if (ctx != null) {
+                try {
+                    android.webkit.WebView wv = new android.webkit.WebView(ctx);
+                    wv.clearHistory();
+                    wv.clearCache(true);
+                    wv.destroy();
+                } catch (Throwable ignored) {}
+            }
+            VortexGramLogManager.i(ctx, "webview_cookies_cleared=true");
+            return true;
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, "webview_cookies_clear_err=" + t);
+            return false;
+        }
+    }
 }

@@ -657,6 +657,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140)
                 || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
@@ -693,7 +694,8 @@ public class VortexGramSettingsActivity extends Activity {
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_QOL_PACK1_063)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_ENHANCER_064)
                     || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE3_066)
-                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067),
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MEDIA_STAGE32_067)
+                    || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
                 v -> showPage(PAGE_MEDIA, true, false)
             ));
         }
@@ -707,6 +709,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_PRIVACY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B2_PRIVACY)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B5_PRIVACY)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140)
                 || (VortexGramHooks.isRestrictionsPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_RESTRICTIONS_PATCH) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ANTI_DELETE))),
             v -> showPage(PAGE_PRIVACY, true, false)
         ));
@@ -1553,6 +1556,18 @@ public class VortexGramSettingsActivity extends Activity {
             checked -> {
                 VortexGramPrefs.setOneUiFolderChipEnabled(this, checked);
                 VortexGramLogManager.i(this, "oneui_folder_chip=" + checked);
+            }
+        ));
+        card.addView(VortexGramOneUi.createDivider(this));
+        card.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "force_forum_tabs"),
+            VortexGramLocales.t(this, "force_forum_tabs_sub"),
+            VortexGramMediaTools.isForceForumTabs(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            checked -> {
+                VortexGramMediaTools.setForceForumTabs(this, checked);
+                VortexGramLogManager.i(this, "force_forum_tabs=" + checked);
             }
         ));
         body.addView(card);
@@ -2458,10 +2473,168 @@ public class VortexGramSettingsActivity extends Activity {
         return wrapScroll(body);
     }
 
+    private String formatRoundVideoCamRes(String code) {
+        if ("MEDIUM".equals(code)) return VortexGramLocales.t(this, "rv_cam_medium");
+        if ("LOW".equals(code)) return VortexGramLocales.t(this, "rv_cam_low");
+        return VortexGramLocales.t(this, "rv_cam_high");
+    }
+
+    private String formatRoundVideoBitrate(int bps) {
+        if (bps <= 1_050_000) return "1.0 Mbps";
+        if (bps <= 1_350_000) return "1.2 Mbps";
+        if (bps <= 1_750_000) return "1.5 Mbps";
+        if (bps <= 2_250_000) return "2.0 Mbps";
+        return "2.5 Mbps";
+    }
+
     private View buildMediaPage() {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_round_video_camera")));
+        LinearLayout rvCard = VortexGramOneUi.createCard(this);
+        rvCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "rv_native_60fps"),
+            VortexGramLocales.t(this, "rv_native_60fps_sub"),
+            VortexGramPrefs.isRoundVideoNative60Fps(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            checked -> {
+                VortexGramPrefs.setRoundVideoNative60Fps(this, checked);
+                if (checked) {
+                    VortexGramMediaTools.setRoundVideoFps(this, "FPS_60");
+                }
+                VortexGramLogManager.i(this, "rv_native_60fps=" + checked
+                    + " fps=" + VortexGramMediaTools.getRoundVideoFps(this));
+                showPage(PAGE_MEDIA, false, false);
+            }
+        ));
+        rvCard.addView(VortexGramOneUi.createDivider(this));
+        String curFps = VortexGramMediaTools.getRoundVideoFps(this);
+        String curFpsLabel = "FPS_60".equals(curFps) ? "60 FPS" : "30 FPS";
+        rvCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "rv_fps_setting"),
+            VortexGramLocales.t(this, "rv_fps_setting_sub") + ": " + curFpsLabel,
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            v -> {
+                String[] labels = new String[] { "30 FPS", "60 FPS" };
+                String[] vals = new String[] { "FPS_30", "FPS_60" };
+                int sel = "FPS_60".equals(VortexGramMediaTools.getRoundVideoFps(this)) ? 1 : 0;
+                new AlertDialog.Builder(this)
+                    .setTitle(VortexGramLocales.t(this, "rv_fps_setting"))
+                    .setSingleChoiceItems(labels, sel, (d, which) -> {
+                        VortexGramMediaTools.setRoundVideoFps(this, vals[which]);
+                        VortexGramLogManager.i(this, "rv_fps=" + vals[which]);
+                        d.dismiss();
+                        showPage(PAGE_MEDIA, false, false);
+                    })
+                    .setNegativeButton(VortexGramLocales.t(this, "cancel"), null)
+                    .show();
+            }
+        ));
+        rvCard.addView(VortexGramOneUi.createDivider(this));
+        String curOut = VortexGramMediaTools.getRoundVideoOutputRes(this);
+        String curOutLabel = "P360".equals(curOut) ? "360p" : "480p";
+        rvCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "rv_output_res"),
+            VortexGramLocales.t(this, "rv_output_res_sub") + ": " + curOutLabel,
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            v -> {
+                String[] labels = new String[] { "480p", "360p" };
+                String[] vals = new String[] { "P480", "P360" };
+                int sel = "P360".equals(VortexGramMediaTools.getRoundVideoOutputRes(this)) ? 1 : 0;
+                new AlertDialog.Builder(this)
+                    .setTitle(VortexGramLocales.t(this, "rv_output_res"))
+                    .setSingleChoiceItems(labels, sel, (d, which) -> {
+                        VortexGramMediaTools.setRoundVideoOutputRes(this, vals[which]);
+                        VortexGramLogManager.i(this, "rv_output_res=" + vals[which]);
+                        d.dismiss();
+                        showPage(PAGE_MEDIA, false, false);
+                    })
+                    .setNegativeButton(VortexGramLocales.t(this, "cancel"), null)
+                    .show();
+            }
+        ));
+        rvCard.addView(VortexGramOneUi.createDivider(this));
+        String curCam = VortexGramMediaTools.getRoundVideoCameraRes(this);
+        rvCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "rv_camera_res"),
+            VortexGramLocales.t(this, "rv_camera_res_sub") + ": " + formatRoundVideoCamRes(curCam),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            v -> {
+                String[] labels = new String[] {
+                    VortexGramLocales.t(this, "rv_cam_high"),
+                    VortexGramLocales.t(this, "rv_cam_medium"),
+                    VortexGramLocales.t(this, "rv_cam_low")
+                };
+                String[] vals = new String[] { "HIGH", "MEDIUM", "LOW" };
+                String c = VortexGramMediaTools.getRoundVideoCameraRes(this);
+                int sel = "MEDIUM".equals(c) ? 1 : ("LOW".equals(c) ? 2 : 0);
+                new AlertDialog.Builder(this)
+                    .setTitle(VortexGramLocales.t(this, "rv_camera_res"))
+                    .setSingleChoiceItems(labels, sel, (d, which) -> {
+                        VortexGramMediaTools.setRoundVideoCameraRes(this, vals[which]);
+                        VortexGramLogManager.i(this, "rv_camera_res=" + vals[which]);
+                        d.dismiss();
+                        showPage(PAGE_MEDIA, false, false);
+                    })
+                    .setNegativeButton(VortexGramLocales.t(this, "cancel"), null)
+                    .show();
+            }
+        ));
+        rvCard.addView(VortexGramOneUi.createDivider(this));
+        int curBr = VortexGramMediaTools.getRoundVideoBitrate(this);
+        rvCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "rv_bitrate"),
+            VortexGramLocales.t(this, "rv_bitrate_sub") + ": " + formatRoundVideoBitrate(curBr),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            v -> {
+                String[] labels = new String[] { "1.0 Mbps", "1.2 Mbps", "1.5 Mbps", "2.0 Mbps", "2.5 Mbps" };
+                int[] vals = new int[] { 1_000_000, 1_200_000, 1_500_000, 2_000_000, 2_500_000 };
+                int b = VortexGramMediaTools.getRoundVideoBitrate(this);
+                int sel = b <= 1_050_000 ? 0 : (b <= 1_350_000 ? 1 : (b <= 1_750_000 ? 2 : (b <= 2_250_000 ? 3 : 4)));
+                new AlertDialog.Builder(this)
+                    .setTitle(VortexGramLocales.t(this, "rv_bitrate"))
+                    .setSingleChoiceItems(labels, sel, (d, which) -> {
+                        VortexGramMediaTools.setRoundVideoBitrate(this, vals[which]);
+                        VortexGramLogManager.i(this, "rv_bitrate=" + vals[which]);
+                        d.dismiss();
+                        showPage(PAGE_MEDIA, false, false);
+                    })
+                    .setNegativeButton(VortexGramLocales.t(this, "cancel"), null)
+                    .show();
+            }
+        ));
+        rvCard.addView(VortexGramOneUi.createDivider(this));
+        rvCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "voice_rnnoise"),
+            VortexGramLocales.t(this, "voice_rnnoise_sub"),
+            VortexGramMediaTools.isVoiceNoiseSuppressionRnnoise(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            checked -> {
+                VortexGramMediaTools.setVoiceNoiseSuppressionRnnoise(this, checked);
+                VortexGramLogManager.i(this, "voice_rnnoise=" + checked);
+            }
+        ));
+        rvCard.addView(VortexGramOneUi.createDivider(this));
+        rvCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "use_system_camera"),
+            VortexGramLocales.t(this, "use_system_camera_sub"),
+            VortexGramMediaTools.isUseSystemCamera(this),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            checked -> {
+                VortexGramMediaTools.setUseSystemCamera(this, checked);
+                VortexGramLogManager.i(this, "use_system_camera=" + checked);
+            }
+        ));
+        body.addView(rvCard);
 
         LinearLayout card = VortexGramOneUi.createCard(this);
         card.addView(VortexGramOneUi.createSwitchRow(
@@ -3338,6 +3511,22 @@ public class VortexGramSettingsActivity extends Activity {
             ));
             body.addView(restCard);
         }
+        LinearLayout webCard = VortexGramOneUi.createCard(this);
+        webCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "clear_webview_cookies"),
+            VortexGramLocales.t(this, "clear_webview_cookies_sub"),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
+            v -> {
+                boolean ok = VortexGramMediaTools.clearWebViewCookies(this);
+                Toast.makeText(
+                    this,
+                    ok ? VortexGramLocales.t(this, "clear_webview_cookies_done") : "WebView error",
+                    Toast.LENGTH_SHORT
+                ).show();
+            }
+        ));
+        body.addView(webCard);
         return wrapScroll(body);
     }
 
@@ -3649,6 +3838,15 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "sticker_size"), "sticker size scale percent slider стикер размер масштаб ползунок проценты" },
             { PAGE_APPEARANCE, VortexGramLocales.t(this, "hide_time_on_stickers"), "hide time stickers date checkmarks views скрыть время стикеры дата галочки просмотры" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rear_camera_video_notes"), "rear back camera video notes round кружки задняя камера видеосообщения" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "rv_native_60fps"), "60 fps round video notes native camera кружки 60 кадров частота камера" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "rv_fps_setting"), "fps 30 60 frame rate round video кружки частота кадров" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "rv_output_res"), "480p 360p resolution round video кружки разрешение выхода" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "rv_camera_res"), "camera resolution high medium low round video кружки разрешение камеры" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "rv_bitrate"), "bitrate mbps round video кружки битрейт видео" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "voice_rnnoise"), "rnnoise noise suppression voice audio шумоподавление голосовые гс" },
+            { PAGE_MEDIA, VortexGramLocales.t(this, "use_system_camera"), "system camera inapp camera встроенная системная камера" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "force_forum_tabs"), "forum tabs topics вкладки форумы топики" },
+            { PAGE_PRIVACY, VortexGramLocales.t(this, "clear_webview_cookies"), "webview cookies mini apps cache очистить куки вебвью мини приложения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "disable_auto_next_voice"), "voice round video note auto next play stop автопереход голосовые кружки видеокружки" },

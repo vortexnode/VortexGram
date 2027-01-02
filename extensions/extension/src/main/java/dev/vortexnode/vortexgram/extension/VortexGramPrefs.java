@@ -31,6 +31,7 @@ public final class VortexGramPrefs {
     public static final String KEY_AUTO_EXPAND_QUOTES = "vg_auto_expand_quotes";
     public static final String KEY_AMOLED_BLACK = "vg_amoled_black";
     public static final String KEY_USE_SYSTEM_FONT = "vg_use_system_font";
+    public static final String KEY_ROUND_VIDEO_NATIVE_60FPS = "vg_round_video_native_60fps";
     public static final String KEY_MATERIAL_YOU = "vg_material_you";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
@@ -224,6 +225,7 @@ public final class VortexGramPrefs {
     public static final String FEATURE_BOTTOM_BAR_REORDER_134 = "feat_bottom_bar_reorder_134";
     public static final String FEATURE_STORIES_PRO_138 = "feat_stories_pro_138";
     public static final String FEATURE_SYSTEM_FONT_139 = "feat_system_font_139";
+    public static final String FEATURE_ROUND_VIDEO_140 = "feat_round_video_140";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -280,7 +282,8 @@ public final class VortexGramPrefs {
         FEATURE_CHAT_LIST_STAGE53_129,
         FEATURE_BOTTOM_BAR_REORDER_134,
         FEATURE_STORIES_PRO_138,
-        FEATURE_SYSTEM_FONT_139
+        FEATURE_SYSTEM_FONT_139,
+        FEATURE_ROUND_VIDEO_140
     };
 
     private static volatile Context appContext;
@@ -1794,5 +1797,15 @@ public final class VortexGramPrefs {
     public static void setLastEmergencyDumpMs(Context ctx, long ms) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putLong(KEY_LAST_EMERGENCY_DUMP_MS, ms).commit();
+    }
+
+    public static boolean isRoundVideoNative60Fps(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_ROUND_VIDEO_NATIVE_60FPS, false);
+    }
+
+    public static void setRoundVideoNative60Fps(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_ROUND_VIDEO_NATIVE_60FPS, enabled).apply();
     }
 }

@@ -37,6 +37,272 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
         val appLoaderDef = findApplicationLoaderDef()
 
         // 0. Mark Media & Audio Enhancer patch as present in ApplicationLoader.onCreate()V
+
+        // 23. Native 60 FPS for Round Video (Camera2 session cap bypass + minFrameDuration tolerance + telemetry)
+        //     + structural resolver for Telegram native round-video/RNNoise (Lg3g) & SharedConfig (inappCamera/forceForumTabs)
+        var rvCapPatched = false
+        var rvNsPatched = false
+        var rvLogPatched = false
+
+        var ll9ClsType: String? = null
+        var ol9ClsType: String? = null
+        var g3gClsType: String? = null
+        var g3gNoiseField = ""
+        var g3gOutResField = ""
+        var g3gCamResField = ""
+        var g3gFpsField = ""
+        var g3gBitrateField = ""
+        var y04Type: String? = null
+        var y04SetMethod = ""
+        var oq5Type: String? = null
+        var oq5FlagField = ""
+        var oq5ValField = ""
+        var sharedConfigType = ""
+        var inappCameraField = ""
+        var forceForumTabsField = ""
+
+        classDefForEach { cls ->
+            if (ll9ClsType == null) {
+                var hasCap = false
+                var hasSel = false
+                for (m in cls.methods) {
+                    val insns = m.implementation?.instructions ?: continue
+                    for (insn in insns) {
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (ref is StringReference) {
+                            if (ref.string == "60 fps session capability: front=") hasCap = true
+                            if (ref.string == "fps selection: id=") hasSel = true
+                        }
+                    }
+                }
+                if (hasCap && hasSel) ll9ClsType = cls.type
+            }
+            if (ol9ClsType == null) {
+                val hasRvPrefix = cls.methods.any { m ->
+                    m.implementation?.instructions?.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "RoundVideo["
+                    } == true
+                }
+                if (hasRvPrefix) ol9ClsType = cls.type
+            }
+            if (g3gClsType == null) {
+                val clinit = cls.methods.firstOrNull { it.name == "<clinit>" }
+                val insns = clinit?.implementation?.instructions?.toList()
+                if (insns != null) {
+                    var hasNoise = false
+                    var hasFps = false
+                    for (insn in insns) {
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (ref is StringReference) {
+                            if (ref.string == "audio_recorder_noise_suppression") hasNoise = true
+                            if (ref.string == "round_video_frame_rate") hasFps = true
+                        }
+                    }
+                    if (hasNoise && hasFps) {
+                        g3gClsType = cls.type
+                        for (i in insns.indices) {
+                            val ref = (insns[i] as? ReferenceInstruction)?.reference
+                            if (ref is StringReference) {
+                                val str = ref.string
+                                if (str == "audio_recorder_noise_suppression" ||
+                                    str == "round_video_output_resolution" ||
+                                    str == "round_video_camera_resolution" ||
+                                    str == "round_video_frame_rate"
+                                ) {
+                                    for (j in (i + 1) until minOf(insns.size, i + 8)) {
+                                        val fref = (insns[j] as? ReferenceInstruction)?.reference
+                                        if (insns[j].opcode == Opcode.SPUT_OBJECT && fref is FieldReference && fref.definingClass == cls.type) {
+                                            when (str) {
+                                                "audio_recorder_noise_suppression" -> g3gNoiseField = fref.name
+                                                "round_video_output_resolution" -> g3gOutResField = fref.name
+                                                "round_video_camera_resolution" -> g3gCamResField = fref.name
+                                                "round_video_frame_rate" -> {
+                                                    g3gFpsField = fref.name
+                                                    y04Type = fref.type
+                                                }
+                                            }
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (oq5Type == null) {
+                for (m in cls.methods) {
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    val hasBitrate = insns.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "round_video_video_bitrate"
+                    }
+                    if (hasBitrate) {
+                        oq5Type = cls.type
+                        for (insn in insns) {
+                            val fref = (insn as? ReferenceInstruction)?.reference
+                            if (fref is FieldReference && fref.definingClass == cls.type) {
+                                if (insn.opcode == Opcode.IPUT && fref.type == "I" && oq5ValField.isEmpty()) {
+                                    oq5ValField = fref.name
+                                } else if (insn.opcode == Opcode.IPUT_BOOLEAN && fref.type == "Z" && oq5FlagField.isEmpty()) {
+                                    oq5FlagField = fref.name
+                                }
+                            }
+                        }
+                        break
+                    }
+                }
+            }
+            if (sharedConfigType.isEmpty() || inappCameraField.isEmpty() || forceForumTabsField.isEmpty()) {
+                for (m in cls.methods) {
+                    val insns = m.implementation?.instructions?.toList() ?: continue
+                    var hasForce = false
+                    var hasInapp = false
+                    for (insn in insns) {
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        if (ref is StringReference) {
+                            if (ref.string == "forceForumTabs") hasForce = true
+                            if (ref.string == "inappCamera") hasInapp = true
+                        }
+                    }
+                    if (!hasForce && !hasInapp) continue
+                    for (i in insns.indices) {
+                        val ref = (insns[i] as? ReferenceInstruction)?.reference
+                        if (ref is StringReference && (ref.string == "forceForumTabs" || ref.string == "inappCamera")) {
+                            for (j in (i + 1) until minOf(insns.size, i + 6)) {
+                                val fref = (insns[j] as? ReferenceInstruction)?.reference
+                                if (insns[j].opcode == Opcode.SGET_BOOLEAN && fref is FieldReference && fref.type == "Z") {
+                                    if (sharedConfigType.isEmpty()) sharedConfigType = fref.definingClass
+                                    if (fref.definingClass == sharedConfigType) {
+                                        if (ref.string == "forceForumTabs" && forceForumTabsField.isEmpty()) {
+                                            forceForumTabsField = fref.name
+                                        }
+                                        if (ref.string == "inappCamera" && inappCameraField.isEmpty()) {
+                                            inappCameraField = fref.name
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (g3gClsType != null && oq5Type != null) {
+            val g3gDef = classDefByOrNull(g3gClsType!!)
+            g3gBitrateField = g3gDef?.fields?.firstOrNull { it.type == oq5Type }?.name ?: ""
+        }
+        if (y04Type != null) {
+            val y04Def = classDefByOrNull(y04Type!!)
+            y04SetMethod = y04Def?.methods?.firstOrNull {
+                it.parameters == listOf("Ljava/lang/Enum;") && it.returnType == "V"
+            }?.name ?: ""
+        }
+
+        if (ll9ClsType != null) {
+            val mutLl9 = mutableClassDefBy(ll9ClsType!!)
+            for (m in mutLl9.methods) {
+                val insns = m.implementation?.instructions?.toList() ?: continue
+                // A. Cap check bypass ("60 fps session capability: front=")
+                if (!rvCapPatched) {
+                    val capStrIdx = insns.indexOfFirst { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "60 fps session capability: front="
+                    }
+                    if (capStrIdx > 0) {
+                        var putIdx = -1
+                        for (j in (capStrIdx - 1) downTo maxOf(0, capStrIdx - 15)) {
+                            val fref = (insns[j] as? ReferenceInstruction)?.reference
+                            if (insns[j].opcode == Opcode.IPUT_BOOLEAN && fref is FieldReference && fref.definingClass == ll9ClsType && fref.type == "Z") {
+                                putIdx = j
+                                break
+                            }
+                        }
+                        if (putIdx >= 0) {
+                            val valReg = (insns[putIdx] as TwoRegisterInstruction).registerA
+                            if (valReg in 0..15) {
+                                m.addInstructions(
+                                    putIdx,
+                                    """
+                                    invoke-static {v$valReg}, $MEDIA_TOOLS_CLASS->filterRoundVideo60FpsDisable(Z)Z
+                                    move-result v$valReg
+                                    """.trimIndent(),
+                                )
+                                rvCapPatched = true
+                            }
+                        }
+                    }
+                }
+                // B. minFrameDuration tolerance ("fps selection: id=")
+                if (!rvNsPatched) {
+                    val insnsNow = m.implementation?.instructions?.toList() ?: continue
+                    val hasSel = insnsNow.any { insn ->
+                        val ref = (insn as? ReferenceInstruction)?.reference
+                        ref is StringReference && ref.string == "fps selection: id="
+                    }
+                    if (hasSel) {
+                        for (i in insnsNow.indices) {
+                            val insn = insnsNow[i]
+                            val lit = when (insn) {
+                                is WideLiteralInstruction -> insn.wideLiteral
+                                is NarrowLiteralInstruction -> insn.narrowLiteral.toLong()
+                                else -> -1L
+                            }
+                            if (lit == 1_000_000_000L && insn is OneRegisterInstruction) {
+                                val hasDivNear = ((i + 1) until minOf(insnsNow.size, i + 6)).any { k ->
+                                    insnsNow[k].opcode == Opcode.DIV_LONG || insnsNow[k].opcode == Opcode.DIV_LONG_2ADDR
+                                }
+                                if (hasDivNear) {
+                                    val reg = insn.registerA
+                                    m.addInstructions(i + 1, "move-result-wide v$reg")
+                                    m.replaceInstruction(i, "invoke-static {}, $MEDIA_TOOLS_CLASS->getRoundVideoNsPerSec()J")
+                                    rvNsPatched = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (ol9ClsType != null) {
+            val mutOl9 = mutableClassDefBy(ol9ClsType!!)
+            val logMethod = mutOl9.methods.firstOrNull {
+                it.name != "<init>" && it.parameters == listOf("Ljava/lang/String;") && it.returnType == "V"
+            }
+            if (logMethod != null) {
+                logMethod.addInstructions(
+                    0,
+                    "invoke-static {p1}, $MEDIA_TOOLS_CLASS->onRoundVideoLog(Ljava/lang/String;)V",
+                )
+                rvLogPatched = true
+            }
+        }
+
+        val g3gJavaName = (g3gClsType ?: "").removePrefix("L").removeSuffix(";").replace('/', '.')
+        val scJavaName = sharedConfigType.removePrefix("L").removeSuffix(";").replace('/', '.')
+        val rvHookStatus = "rv60=${if (rvCapPatched && rvNsPatched && rvLogPatched) "ok" else "part"}(${if (rvCapPatched) "cap" else "-"}/${if (rvNsPatched) "ns" else "-"}/${if (rvLogPatched) "log" else "-"})"
+        val rvNativeStatus = "rvcfg=${if (g3gJavaName.isNotEmpty() && scJavaName.isNotEmpty()) "ok" else "part"}"
+        val packedRoundVideoBridge = listOf(
+            "$rvHookStatus,$rvNativeStatus",
+            g3gJavaName,
+            g3gNoiseField,
+            g3gOutResField,
+            g3gCamResField,
+            g3gFpsField,
+            g3gBitrateField,
+            y04SetMethod,
+            oq5FlagField,
+            oq5ValField,
+            scJavaName,
+            inappCameraField,
+            forceForumTabsField,
+        ).joinToString("|")
+
         mutableClassDefBy(appLoaderDef).methods.firstOrNull {
             it.name == "onCreate" && it.parameters.isEmpty() && it.returnType == "V"
         }?.addInstructions(
@@ -3425,6 +3691,8 @@ val mediaAndAudioEnhancerPatch = bytecodePatch(
             invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerPhotoReorderMeta(Ljava/lang/String;)V
             const-string v0, "$packedAudioPlayerBridge"
             invoke-static {v0}, $AUDIO_PLAYER_CLASS->registerAudioPlayerBridge(Ljava/lang/String;)V
+            const-string v0, "$packedRoundVideoBridge"
+            invoke-static {v0}, $MEDIA_TOOLS_CLASS->registerRoundVideoBridge(Ljava/lang/String;)V
             """.trimIndent(),
         )
     }
