@@ -295,6 +295,7 @@ public final class VortexGramPrefs {
         if (ctx != null && appContext == null) {
             appContext = ctx.getApplicationContext();
             ensureFeatureTimestamps(appContext);
+            VortexGramMediaTools.ensureInappCameraRestored(appContext);
         }
     }
 

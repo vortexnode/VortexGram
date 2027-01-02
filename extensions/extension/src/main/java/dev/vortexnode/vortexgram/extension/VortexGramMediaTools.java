@@ -2703,6 +2703,7 @@ public final class VortexGramMediaTools {
         if (p.length >= 11) rvSharedConfigClass = p[10];
         if (p.length >= 12) rvInappCameraField = p[11];
         if (p.length >= 13) rvForceForumTabsField = p[12];
+        ensureInappCameraRestored(VortexGramPrefs.getAppContext());
     }
 
     public static boolean filterRoundVideo60FpsDisable(boolean disabled) {
@@ -2861,14 +2862,24 @@ public final class VortexGramMediaTools {
         }
     }
 
-    public static boolean isUseSystemCamera(Context ctx) {
-        android.content.SharedPreferences sp = mainConfig(ctx);
-        boolean inapp = sp == null || sp.getBoolean("inappCamera", true);
-        return !inapp;
-    }
+    private static volatile boolean inappCameraPendingFieldSync = false;
 
-    public static void setUseSystemCamera(Context ctx, boolean useSystem) {
-        syncSharedConfigBool(ctx, "inappCamera", rvInappCameraField, !useSystem);
+    public static void ensureInappCameraRestored(Context ctx) {
+        if (ctx == null) return;
+        try {
+            android.content.SharedPreferences sp = mainConfig(ctx);
+            boolean inapp = sp == null || sp.getBoolean("inappCamera", true);
+            if (!inapp || inappCameraPendingFieldSync) {
+                inappCameraPendingFieldSync = true;
+                syncSharedConfigBool(ctx, "inappCamera", rvInappCameraField, true);
+                if (!rvSharedConfigClass.isEmpty() && !rvInappCameraField.isEmpty()) {
+                    inappCameraPendingFieldSync = false;
+                }
+                if (!inapp) {
+                    VortexGramLogManager.i(ctx, "[RoundVideo] auto-restored inappCamera=true");
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     public static boolean isForceForumTabs(Context ctx) {

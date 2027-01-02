@@ -2622,18 +2622,6 @@ public class VortexGramSettingsActivity extends Activity {
                 VortexGramLogManager.i(this, "voice_rnnoise=" + checked);
             }
         ));
-        rvCard.addView(VortexGramOneUi.createDivider(this));
-        rvCard.addView(VortexGramOneUi.createSwitchRow(
-            this,
-            VortexGramLocales.t(this, "use_system_camera"),
-            VortexGramLocales.t(this, "use_system_camera_sub"),
-            VortexGramMediaTools.isUseSystemCamera(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
-            checked -> {
-                VortexGramMediaTools.setUseSystemCamera(this, checked);
-                VortexGramLogManager.i(this, "use_system_camera=" + checked);
-            }
-        ));
         body.addView(rvCard);
 
         LinearLayout card = VortexGramOneUi.createCard(this);
@@ -3844,7 +3832,6 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "rv_camera_res"), "camera resolution high medium low round video кружки разрешение камеры" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rv_bitrate"), "bitrate mbps round video кружки битрейт видео" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_rnnoise"), "rnnoise noise suppression voice audio шумоподавление голосовые гс" },
-            { PAGE_MEDIA, VortexGramLocales.t(this, "use_system_camera"), "system camera inapp camera встроенная системная камера" },
             { PAGE_CHAT_LIST, VortexGramLocales.t(this, "force_forum_tabs"), "forum tabs topics вкладки форумы топики" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "clear_webview_cookies"), "webview cookies mini apps cache очистить куки вебвью мини приложения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
