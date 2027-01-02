@@ -2434,12 +2434,31 @@ val vortexGramCorePatch = bytecodePatch(
                 val wInsns = clickM?.implementation?.instructions?.toList()
                 if (clickM != null && wInsns != null) {
                     val idx6d = wInsns.indexOfFirst { it is WideLiteralInstruction && it.wideLiteral == 0x6dL }
+                    var atfSheetCls = ""
+                    var atfCbCls = ""
+                    var atfCbField = ""
+                    var atfCbCase = 0
+                    val atfOwnerCls = clickM.definingClass.removePrefix("L").removeSuffix(";").replace('/', '.')
+                    var atfSelectedField = ""
                     if (idx6d >= 0) {
-                        for (k in (idx6d + 1) until minOf(wInsns.size, idx6d + 12)) {
-                            if (wInsns[k].opcode == Opcode.NEW_INSTANCE) {
-                                val tRef = (wInsns[k] as? ReferenceInstruction)?.reference as? TypeReference
+                        for (k in (idx6d + 1) until minOf(wInsns.size, idx6d + 20)) {
+                            val ins = wInsns[k]
+                            if (ins.opcode == Opcode.NEW_INSTANCE) {
+                                val tRef = (ins as? ReferenceInstruction)?.reference as? TypeReference
                                 if (tRef != null) {
-                                    addToFolderSheetClass = tRef.type.removePrefix("L").removeSuffix(";").replace('/', '.')
+                                    val dotName = tRef.type.removePrefix("L").removeSuffix(";").replace('/', '.')
+                                    if (atfSheetCls.isEmpty()) {
+                                        atfSheetCls = dotName
+                                    } else if (atfCbCls.isEmpty()) {
+                                        atfCbCls = dotName
+                                    }
+                                }
+                            } else if (atfCbCls.isNotEmpty() && atfCbCase == 0 && ins is WideLiteralInstruction) {
+                                atfCbCase = ins.wideLiteral.toInt()
+                            } else if (atfSheetCls.isNotEmpty() && atfCbField.isEmpty() && ins.opcode == Opcode.IPUT_OBJECT) {
+                                val fRef = (ins as? ReferenceInstruction)?.reference as? FieldReference
+                                if (fRef != null && fRef.definingClass.removePrefix("L").removeSuffix(";").replace('/', '.') == atfSheetCls) {
+                                    atfCbField = fRef.name
                                     break
                                 }
                             }
@@ -2463,6 +2482,22 @@ val vortexGramCorePatch = bytecodePatch(
                         }
                         if (hideM != null) {
                             hideActionModeMethodName = hideM.name
+                            val hInsns = hideM.implementation?.instructions?.toList() ?: emptyList()
+                            for (hi in 0 until minOf(hInsns.size - 1, 25)) {
+                                if (hInsns[hi].opcode == Opcode.IGET_OBJECT) {
+                                    val fr = (hInsns[hi] as? ReferenceInstruction)?.reference as? FieldReference
+                                    if (fr != null && fr.definingClass == dCls.type && fr.type == "Ljava/util/ArrayList;") {
+                                        val nextMr = (hInsns[hi + 1] as? ReferenceInstruction)?.reference as? MethodReference
+                                        if (nextMr != null && nextMr.definingClass == "Ljava/util/ArrayList;" && nextMr.name == "clear") {
+                                            atfSelectedField = fr.name
+                                            break
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (atfSheetCls.isNotEmpty()) {
+                            addToFolderSheetClass = "$atfSheetCls|$atfCbCls|$atfCbField|$atfCbCase|$atfOwnerCls|$atfSelectedField"
                         }
                         val ifNe = wInsns[idx6d + 1] as? TwoRegisterInstruction
                         val idReg = ifNe?.registerA ?: -1
@@ -4074,30 +4109,41 @@ val vortexGramCorePatch = bytecodePatch(
                 }
             }
 
-            // 23d. Hook Tab 2 ("Channels") & Tab 3 ("Apps"): filter TL_contacts_found.results in sendRequestTyped callback(s)
+            // 23d. Hook Tab 2 ("Channels") & Tab 3 ("Apps"): filter TL_contacts_found.results (global)
+            //      and TL_contacts_found.my_results (strip unsubscribed/left channels) in sendRequestTyped callback(s)
             if (tlContactsFoundType != null && peersCallbackTypes.isNotEmpty()) {
                 for (cbType in peersCallbackTypes) {
                     val mutCb = mutableClassDefBy(cbType)
                     for (m in mutCb.methods) {
                         val insns = m.implementation?.instructions?.toList() ?: continue
-                        val resSites = mutableListOf<Pair<Int, Int>>()
+                        val edits = mutableListOf<Pair<Int, String>>()
                         for (i in insns.indices) {
                             if (insns[i].opcode == Opcode.IGET_OBJECT) {
                                 val fRef = (insns[i] as? ReferenceInstruction)?.reference as? FieldReference
-                                if (fRef != null && fRef.definingClass == tlContactsFoundType && fRef.name == "results" && fRef.type == "Ljava/util/ArrayList;") {
-                                    val destReg = (insns[i] as TwoRegisterInstruction).registerA
-                                    resSites.add(i to destReg)
+                                if (fRef != null && fRef.definingClass == tlContactsFoundType && fRef.type == "Ljava/util/ArrayList;") {
+                                    val twoReg = insns[i] as TwoRegisterInstruction
+                                    val destReg = twoReg.registerA
+                                    val objReg = twoReg.registerB
+                                    if (fRef.name == "results") {
+                                        edits.add(
+                                            (i + 1) to """
+                                            invoke-static/range {v$destReg .. v$destReg}, $SEARCH_FILTER_CLASS->filterGlobalPeersList(Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                                            move-result-object v$destReg
+                                            """.trimIndent(),
+                                        )
+                                    } else if (fRef.name == "my_results" && destReg < 16 && objReg < 16 && objReg != destReg) {
+                                        edits.add(
+                                            (i + 1) to """
+                                            invoke-static {v$objReg, v$destReg}, $SEARCH_FILTER_CLASS->filterMyPeersList(Ljava/lang/Object;Ljava/util/ArrayList;)Ljava/util/ArrayList;
+                                            move-result-object v$destReg
+                                            """.trimIndent(),
+                                        )
+                                    }
                                 }
                             }
                         }
-                        for ((idx, destReg) in resSites.reversed()) {
-                            m.addInstructions(
-                                idx + 1,
-                                """
-                                invoke-static/range {v$destReg .. v$destReg}, $SEARCH_FILTER_CLASS->filterGlobalPeersList(Ljava/util/ArrayList;)Ljava/util/ArrayList;
-                                move-result-object v$destReg
-                                """.trimIndent(),
-                            )
+                        for ((idx, smali) in edits.sortedByDescending { it.first }) {
+                            m.addInstructions(idx, smali)
                         }
                     }
                 }

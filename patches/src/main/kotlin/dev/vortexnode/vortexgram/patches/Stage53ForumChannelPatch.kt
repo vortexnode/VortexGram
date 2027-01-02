@@ -298,7 +298,9 @@ internal fun BytecodePatchContext.applyStage53Hooks(): String {
             }
 
             // Hide channel bottom bar Search button (index 0 in ChatActivityBottomBar.setButtonVisible(IZZ)V)
-            for ((idx, insn) in insns.withIndex()) {
+            // Hook the target setButtonVisible(IZZ)V method directly at entry so ALL call sites respect index == 0.
+            var bottomBarSetVisTarget: Pair<String, String>? = null
+            for (insn in insns) {
                 if (insn.opcode == Opcode.INVOKE_VIRTUAL && insn is FiveRegisterInstruction) {
                     val mr = (insn as? ReferenceInstruction)?.reference as? MethodReference
                     if (mr != null &&
@@ -309,18 +311,31 @@ internal fun BytecodePatchContext.applyStage53Hooks(): String {
                         mr.parameterTypes[1].toString() == "Z" &&
                         mr.parameterTypes[2].toString() == "Z"
                     ) {
-                        val visReg = insn.registerE
-                        if (visReg < 16) {
-                            edits.add(
-                                idx to """
-                                invoke-static {v$visReg}, $STAGE53_HOOKS_CLASS->filterChannelSearchButton(Z)Z
-                                move-result v$visReg
-                                """.trimIndent(),
-                            )
-                            chSearchHookCount++
-                        }
+                        bottomBarSetVisTarget = mr.definingClass to mr.name
                         break
                     }
+                }
+            }
+            if (bottomBarSetVisTarget != null) {
+                val (barType, barMethodName) = bottomBarSetVisTarget
+                val mutBar = mutableClassDefBy(barType)
+                val setVisM = mutBar.methods.firstOrNull { m ->
+                    m.name == barMethodName &&
+                        m.returnType == "V" &&
+                        m.parameters.size == 3 &&
+                        m.parameters[0].type == "I" &&
+                        m.parameters[1].type == "Z" &&
+                        m.parameters[2].type == "Z"
+                }
+                if (setVisM != null) {
+                    setVisM.addInstructions(
+                        0,
+                        """
+                        invoke-static/range {p1 .. p2}, $STAGE53_HOOKS_CLASS->filterChannelSearchButton(IZ)Z
+                        move-result p2
+                        """.trimIndent(),
+                    )
+                    chSearchHookCount++
                 }
             }
 

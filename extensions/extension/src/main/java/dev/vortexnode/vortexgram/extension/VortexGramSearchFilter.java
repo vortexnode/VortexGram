@@ -147,6 +147,8 @@ public final class VortexGramSearchFilter {
      * Tab 2 ("Channels") & Tab 3 ("Apps"): TL_contacts_found.results (global unsubscribed peers).
      * Keeps TL_contacts_found.my_results (subscribed channels/bots) and own messages intact.
      */
+    private static volatile boolean leftPeersLogged = false;
+
     public static ArrayList<?> filterGlobalPeersList(ArrayList<?> results) {
         if (results == null || results.isEmpty()) return results;
         try {
@@ -160,6 +162,69 @@ public final class VortexGramSearchFilter {
             }
         } catch (Throwable ignored) {}
         return results;
+    }
+
+    /**
+     * Tab 2 ("Channels") & Tab 3 ("Apps"): TL_contacts_found.my_results.
+     * Strips channels/chats that the user has unsubscribed from (chat.left == true)
+     * when "Only in my chats" is checked.
+     */
+    public static ArrayList<?> filterMyPeersList(Object tlFound, ArrayList<?> myResults) {
+        if (tlFound == null || myResults == null || myResults.isEmpty()) return myResults;
+        try {
+            if (!VortexGramPrefs.isSearchOnlyMyChatsEnabled(null)) return myResults;
+            Field chatsF = findFieldInHierarchy(tlFound.getClass(), "chats");
+            if (chatsF == null) return myResults;
+            Object chatsObj = chatsF.get(tlFound);
+            if (!(chatsObj instanceof ArrayList)) return myResults;
+            ArrayList<?> chats = (ArrayList<?>) chatsObj;
+            if (chats.isEmpty()) return myResults;
+
+            java.util.HashSet<Long> leftChatIds = null;
+            for (int i = 0; i < chats.size(); i++) {
+                Object ch = chats.get(i);
+                if (ch == null) continue;
+                Field leftF = findFieldInHierarchy(ch.getClass(), "left");
+                if (leftF != null && leftF.getBoolean(ch)) {
+                    Field idF = findFieldInHierarchy(ch.getClass(), "id");
+                    if (idF != null) {
+                        long cid = idF.getLong(ch);
+                        if (cid != 0L) {
+                            if (leftChatIds == null) leftChatIds = new java.util.HashSet<>();
+                            leftChatIds.add(cid);
+                        }
+                    }
+                }
+            }
+            if (leftChatIds == null || leftChatIds.isEmpty()) return myResults;
+
+            ArrayList<Object> filtered = new ArrayList<>(myResults.size());
+            int removed = 0;
+            for (int i = 0; i < myResults.size(); i++) {
+                Object peer = myResults.get(i);
+                if (peer == null) continue;
+                long pid = 0L;
+                Field chIdF = findFieldInHierarchy(peer.getClass(), "channel_id");
+                if (chIdF != null) pid = chIdF.getLong(peer);
+                if (pid == 0L) {
+                    Field chatIdF = findFieldInHierarchy(peer.getClass(), "chat_id");
+                    if (chatIdF != null) pid = chatIdF.getLong(peer);
+                }
+                if (pid != 0L && leftChatIds.contains(pid)) {
+                    removed++;
+                } else {
+                    filtered.add(peer);
+                }
+            }
+            if (removed > 0) {
+                if (!leftPeersLogged) {
+                    leftPeersLogged = true;
+                    VortexGramLogManager.i(null, TAG + "Channels/Apps tab: filtered " + removed + " unsubscribed (left) peer(s)");
+                }
+                return filtered;
+            }
+        } catch (Throwable ignored) {}
+        return myResults;
     }
 
     /**
@@ -205,6 +270,12 @@ public final class VortexGramSearchFilter {
         try {
             if (pager != null) {
                 lastPagerRef = new WeakReference<>(pager);
+                if (pager instanceof ViewGroup) {
+                    View existingBar = ((ViewGroup) pager).findViewWithTag(BAR_TAG);
+                    if (existingBar instanceof FilterBarView) {
+                        ((FilterBarView) existingBar).syncThemeIfNeeded();
+                    }
+                }
                 syncPostsPlaceholder(pager);
             }
             if (view != null) lastSearchViewRef = new WeakReference<>(view);
@@ -421,9 +492,23 @@ public final class VortexGramSearchFilter {
         return Math.round(dp * ctx.getResources().getDisplayMetrics().density);
     }
 
+    private static int resolveLiveBgColor(Context ctx) {
+        int fallbackDark = VortexGramHooks.isTelegramThemeDark(ctx) ? 0xFF17181C : 0xFFFFFFFF;
+        int live = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhite", fallbackDark);
+        if (isColorDark(live) && VortexGramPrefs.isAmoledBlack(ctx)) {
+            return 0xFF000000;
+        }
+        return live;
+    }
+
+    private static boolean isColorDark(int color) {
+        double lum = (0.2126 * Color.red(color) + 0.7152 * Color.green(color) + 0.0722 * Color.blue(color)) / 255.0;
+        return lum < 0.5;
+    }
+
     private static boolean isDarkTheme(Context ctx) {
         try {
-            return VortexGramHooks.isTelegramThemeDark(ctx);
+            return isColorDark(resolveLiveBgColor(ctx));
         } catch (Throwable ignored) {
             try {
                 int uiMode = ctx.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
@@ -451,6 +536,9 @@ public final class VortexGramSearchFilter {
         private final CheckBoxView checkBox;
         private final TextView label;
         private final Paint dividerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int lastAppliedBg = 0;
+        private int lastAppliedAccent = 0;
+        private int lastAppliedChecked = -1;
 
         FilterBarView(Context ctx, FrameLayout pager) {
             super(ctx);
@@ -462,10 +550,6 @@ public final class VortexGramSearchFilter {
             setWillNotDraw(false);
             setPadding(dp(ctx, 16), 0, dp(ctx, 16), 0);
 
-            boolean dark = isDarkTheme(ctx);
-            boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
-            setBackgroundColor(amoled ? 0xFF000000 : (dark ? 0xFF17181C : 0xFFFFFFFF));
-            dividerPaint.setColor(dark ? 0x22FFFFFF : 0x18000000);
             dividerPaint.setStrokeWidth(Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.5f));
 
             checkBox = new CheckBoxView(ctx);
@@ -494,20 +578,57 @@ public final class VortexGramSearchFilter {
             });
         }
 
+        void syncThemeIfNeeded() {
+            Context ctx = getContext();
+            if (ctx == null) return;
+            int bg = resolveLiveBgColor(ctx);
+            int accent = resolveAccentColor(ctx);
+            int chk = VortexGramPrefs.isSearchOnlyMyChatsEnabled(ctx) ? 1 : 0;
+            if (bg != lastAppliedBg || accent != lastAppliedAccent || chk != lastAppliedChecked) {
+                syncState();
+            }
+        }
+
         void syncState() {
             Context ctx = getContext();
             boolean checked = VortexGramPrefs.isSearchOnlyMyChatsEnabled(ctx);
-            boolean dark = isDarkTheme(ctx);
-            boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
-            setBackgroundColor(amoled ? 0xFF000000 : (dark ? 0xFF17181C : 0xFFFFFFFF));
-            dividerPaint.setColor(dark ? 0x22FFFFFF : 0x18000000);
+            int bg = resolveLiveBgColor(ctx);
+            boolean dark = isColorDark(bg);
             int accent = resolveAccentColor(ctx);
+            lastAppliedBg = bg;
+            lastAppliedAccent = accent;
+            lastAppliedChecked = checked ? 1 : 0;
+            setBackgroundColor(bg);
+            int divCol = VortexGramHooks.getTelegramThemeColor(ctx, "divider", dark ? 0x22FFFFFF : 0x18000000);
+            dividerPaint.setColor(divCol);
             checkBox.setChecked(checked, accent, dark);
             if (checked) {
-                label.setTextColor(dark ? 0xFFF2F2F7 : 0xFF111114);
+                int activeTxt = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteBlackText", dark ? 0xFFF2F2F7 : 0xFF111114);
+                label.setTextColor(activeTxt);
             } else {
-                label.setTextColor(dark ? 0xAAFFFFFF : 0x99000000);
+                int inactiveTxt = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteGrayText2", dark ? 0xAAFFFFFF : 0x99000000);
+                label.setTextColor(inactiveTxt);
             }
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            syncThemeIfNeeded();
+        }
+
+        @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility == View.VISIBLE) {
+                syncThemeIfNeeded();
+            }
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            syncThemeIfNeeded();
+            super.dispatchDraw(canvas);
         }
 
         @Override
@@ -583,6 +704,21 @@ public final class VortexGramSearchFilter {
         private final SearchOffIconView iconView;
         private final TextView titleView;
         private final TextView subtitleView;
+        private int lastStubBg = 0;
+        private int lastStubAccent = 0;
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            Context ctx = getContext();
+            if (ctx != null) {
+                int bg = resolveLiveBgColor(ctx);
+                int accent = resolveAccentColor(ctx);
+                if (bg != lastStubBg || accent != lastStubAccent) {
+                    syncThemeAndInsets(getParent() instanceof FrameLayout ? (FrameLayout) getParent() : null);
+                }
+            }
+            super.dispatchDraw(canvas);
+        }
 
         PostsDisabledStubView(Context ctx) {
             super(ctx);
@@ -634,12 +770,14 @@ public final class VortexGramSearchFilter {
 
         void syncThemeAndInsets(FrameLayout parentPostsView) {
             Context ctx = getContext();
-            boolean dark = isDarkTheme(ctx);
-            boolean amoled = dark && VortexGramPrefs.isAmoledBlack(ctx);
+            int bg = resolveLiveBgColor(ctx);
+            boolean dark = isColorDark(bg);
             int accent = resolveAccentColor(ctx);
-            setBackgroundColor(amoled ? 0xFF000000 : (dark ? 0xFF17181C : 0xFFFFFFFF));
-            titleView.setTextColor(dark ? 0xFFF2F2F7 : 0xFF111114);
-            subtitleView.setTextColor(dark ? 0x99FFFFFF : 0x88000000);
+            lastStubBg = bg;
+            lastStubAccent = accent;
+            setBackgroundColor(bg);
+            titleView.setTextColor(VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteBlackText", dark ? 0xFFF2F2F7 : 0xFF111114));
+            subtitleView.setTextColor(VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteGrayText2", dark ? 0x99FFFFFF : 0x88000000));
             iconView.setColors(accent, dark);
             // Refresh localized text in case user switched app language
             titleView.setText(VortexGramLocales.t(ctx, "search_posts_disabled_title"));

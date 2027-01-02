@@ -7085,8 +7085,8 @@ public final class VortexGramHooks {
         return true;
     }
 
-    public static boolean filterChannelSearchButton(boolean stockVisible) {
-        if (!stockVisible) return false;
+    public static boolean filterChannelSearchButton(int buttonIndex, boolean stockVisible) {
+        if (buttonIndex != 0 || !stockVisible) return stockVisible;
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx != null && VortexGramPrefs.isHideChannelSearchBtn(ctx)) {

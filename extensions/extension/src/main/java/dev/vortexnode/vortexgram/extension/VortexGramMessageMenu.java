@@ -2877,7 +2877,7 @@ public final class VortexGramMessageMenu {
             }
             if (dialogId != 0 && VortexGramPrefs.isAlwaysAddToFolder(ctx)
                 && sAddToFolderSheetClass != null && !sAddToFolderSheetClass.isEmpty()) {
-                int folderIcon = resolveDrawableId(ctx, "msg_folders", 0x7f0805c5);
+                int folderIcon = resolveDrawableId(ctx, "msg_addfolder", 0x7f080542);
                 String folderLabel = VortexGramLocales.t(ctx, "chat_menu_add_to_folder");
                 addSub.invoke(headerItem, OPTION_HEADER_ADD_TO_FOLDER, folderIcon, folderLabel);
             }
@@ -3049,21 +3049,106 @@ public final class VortexGramMessageMenu {
                 if (chatActivity != null) {
                     long dialogId = resolveDialogId(chatActivity, null);
                     Object dialogsAct = VortexGramChatList.getActiveDialogsActivity();
-                    String clsName = sAddToFolderSheetClass;
-                    if (dialogId != 0 && dialogsAct != null && clsName != null && !clsName.isEmpty()) {
+                    String meta = sAddToFolderSheetClass;
+                    if (dialogId != 0 && dialogsAct != null && meta != null && !meta.isEmpty()) {
+                        String[] parts = meta.split("\\|", -1);
+                        String sheetClsName = parts[0];
+                        String cbClsName = parts.length > 1 ? parts[1] : "";
+                        String cbFieldName = parts.length > 2 ? parts[2] : "";
+                        byte cbCase = 0;
+                        if (parts.length > 3 && !parts[3].isEmpty()) {
+                            try { cbCase = (byte) Integer.parseInt(parts[3]); } catch (Throwable ignored) {}
+                        }
+                        String ownerClsName = parts.length > 4 ? parts[4] : "";
+                        String selectedFieldName = parts.length > 5 ? parts[5] : "";
+
                         ArrayList<Long> ids = new ArrayList<>(1);
                         ids.add(dialogId);
-                        Class<?> sheetCls = Class.forName(clsName);
+
+                        // Populate DialogsActivity's selectedDialogs list natively while sheet is open
+                        Field selField = null;
+                        ArrayList<Long> savedSelected = null;
+                        ArrayList<Long> targetSelList = null;
+                        if (!selectedFieldName.isEmpty()) {
+                            try {
+                                selField = findFieldInHierarchy(dialogsAct.getClass(), selectedFieldName);
+                                if (selField != null) {
+                                    selField.setAccessible(true);
+                                    Object curSel = selField.get(dialogsAct);
+                                    if (curSel instanceof ArrayList) {
+                                        @SuppressWarnings("unchecked")
+                                        ArrayList<Long> liveList = (ArrayList<Long>) curSel;
+                                        savedSelected = new ArrayList<>(liveList);
+                                        liveList.clear();
+                                        liveList.add(dialogId);
+                                        targetSelList = liveList;
+                                    }
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+
+                        ClassLoader cl = dialogsAct.getClass().getClassLoader();
+                        Class<?> sheetCls = Class.forName(sheetClsName, false, cl);
                         java.lang.reflect.Constructor<?> ctor = sheetCls.getConstructor(dialogsAct.getClass(), ArrayList.class);
                         ctor.setAccessible(true);
                         Object dialog = ctor.newInstance(dialogsAct, ids);
+
+                        // Wire native save callback (we4.s1 = new Lrj2(new Lyd2(dialogsAct, 0), cbCase))
+                        boolean wiredCb = false;
+                        if (!cbClsName.isEmpty() && !cbFieldName.isEmpty() && !ownerClsName.isEmpty()) {
+                            try {
+                                Class<?> ownerCls = Class.forName(ownerClsName, false, cl);
+                                java.lang.reflect.Constructor<?> ownerCtor = ownerCls.getConstructor(Object.class, byte.class);
+                                ownerCtor.setAccessible(true);
+                                Object ownerObj = ownerCtor.newInstance(dialogsAct, (byte) 0);
+
+                                Class<?> cbCls = Class.forName(cbClsName, false, cl);
+                                java.lang.reflect.Constructor<?> cbCtor = cbCls.getConstructor(Object.class, byte.class);
+                                cbCtor.setAccessible(true);
+                                Object cbObj = cbCtor.newInstance(ownerObj, cbCase);
+
+                                Field cbField = findFieldInHierarchy(sheetCls, cbFieldName);
+                                if (cbField != null) {
+                                    cbField.setAccessible(true);
+                                    cbField.set(dialog, cbObj);
+                                    wiredCb = true;
+                                }
+                            } catch (Throwable cbErr) {
+                                Context appCtx = resolveContext(chatActivity);
+                                if (appCtx != null) VortexGramLogManager.w(appCtx, "AddToFolder: cb wire warn: " + cbErr.getMessage());
+                            }
+                        }
+
                         Method showDlg = findMethodByNameAndParams(chatActivity.getClass(), "showDialog", android.app.Dialog.class);
                         if (showDlg != null && dialog instanceof android.app.Dialog) {
+                            final android.app.Dialog dlg = (android.app.Dialog) dialog;
+                            final ArrayList<Long> fTargetSel = targetSelList;
+                            final ArrayList<Long> fSavedSel = savedSelected;
                             showDlg.setAccessible(true);
-                            showDlg.invoke(chatActivity, dialog);
+                            showDlg.invoke(chatActivity, dlg);
+                            if (fTargetSel != null && fSavedSel != null) {
+                                try {
+                                    android.view.Window win = dlg.getWindow();
+                                    android.view.View decor = (win != null) ? win.getDecorView() : null;
+                                    if (decor != null) {
+                                        decor.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+                                            @Override
+                                            public void onViewAttachedToWindow(android.view.View v) {}
+                                            @Override
+                                            public void onViewDetachedFromWindow(android.view.View v) {
+                                                v.removeOnAttachStateChangeListener(this);
+                                                try {
+                                                    fTargetSel.clear();
+                                                    fTargetSel.addAll(fSavedSel);
+                                                } catch (Throwable ignored) {}
+                                            }
+                                        });
+                                    }
+                                } catch (Throwable ignored) {}
+                            }
                             Context appCtx = resolveContext(chatActivity);
                             if (appCtx != null) {
-                                VortexGramLogManager.d(appCtx, "AddToFolder: opened native sheet from chat 3-dots dialog=" + dialogId);
+                                VortexGramLogManager.d(appCtx, "AddToFolder: opened native sheet from chat 3-dots dialog=" + dialogId + " cb=" + wiredCb);
                             }
                         }
                     }
