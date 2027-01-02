@@ -6929,4 +6929,302 @@ public final class VortexGramHooks {
         }
     }
 
+
+    // =========================================================================
+    // Stage 5.3: 4-mode Forum View, Channel Bottom Buttons, Hide Blocked Users
+    // =========================================================================
+    private static volatile String sStage53BridgeStatus = "none";
+    private static volatile String sBlockedChatField = "";
+    private static volatile String sBlockedPeersField = "";
+    private static volatile String sBlockedFromChatIdMethod = "";
+    private static volatile boolean sStage53LoggedForum = false;
+    private static volatile boolean sStage53LoggedMute = false;
+    private static volatile boolean sStage53LoggedGift = false;
+    private static volatile boolean sStage53LoggedSuggest = false;
+    private static volatile int sBlockedHiddenTotal = 0;
+
+    private static volatile java.lang.reflect.Field sCachedChatForumField;
+    private static volatile java.lang.reflect.Field sCachedChatMonoforumField;
+    private static volatile java.lang.reflect.Field sCachedChatActivityChatField;
+    private static volatile java.lang.reflect.Field sCachedChatBroadcastField;
+    private static volatile java.lang.reflect.Field sCachedChatMegagroupField;
+    private static volatile java.lang.reflect.Method sCachedGetMessagesController;
+    private static volatile java.lang.reflect.Field sCachedBlockedPeersField;
+    private static volatile java.lang.reflect.Method sCachedLsiSizeMethod;
+    private static volatile java.lang.reflect.Method sCachedLsiIndexOfKeyMethod;
+    private static volatile java.lang.reflect.Method sCachedMsgFromChatIdMethod;
+    private static volatile boolean sBlockedReflectionFailed = false;
+
+    public static void registerStage53Bridge(String packed) {
+        if (packed == null || packed.isEmpty()) return;
+        String[] p = packed.split("\\|", -1);
+        if (p.length >= 1 && !p[0].isEmpty()) sStage53BridgeStatus = p[0];
+        if (p.length >= 2) sBlockedChatField = p[1];
+        if (p.length >= 3) sBlockedPeersField = p[2];
+        if (p.length >= 4) sBlockedFromChatIdMethod = p[3];
+    }
+
+    public static String getStage53BridgeStatus() {
+        return sStage53BridgeStatus;
+    }
+
+    public static boolean resolveForumTabs(Object chatObj, boolean stockResult) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return stockResult;
+            int mode = VortexGramPrefs.getForumViewMode(ctx);
+            if (mode == VortexGramPrefs.FORUM_VIEW_DEFAULT) return stockResult;
+            if (mode == VortexGramPrefs.FORUM_VIEW_TOPICS_LIST || mode == VortexGramPrefs.FORUM_VIEW_NORMAL_CHAT) {
+                if (!sStage53LoggedForum) {
+                    sStage53LoggedForum = true;
+                    VortexGramLogManager.i(ctx, "[ForumView] mode=" + mode + " isForumTabs=false");
+                }
+                return false;
+            }
+            if (mode == VortexGramPrefs.FORUM_VIEW_TABS) {
+                if (chatObj != null) {
+                    java.lang.reflect.Field fForum = sCachedChatForumField;
+                    java.lang.reflect.Field fMono = sCachedChatMonoforumField;
+                    if (fForum == null) {
+                        fForum = chatObj.getClass().getField("forum");
+                        sCachedChatForumField = fForum;
+                    }
+                    if (fMono == null) {
+                        try {
+                            fMono = chatObj.getClass().getField("monoforum");
+                            sCachedChatMonoforumField = fMono;
+                        } catch (Throwable ignored) {}
+                    }
+                    boolean isForum = fForum.getBoolean(chatObj);
+                    boolean isMono = fMono != null && fMono.getBoolean(chatObj);
+                    if (isForum && !isMono) {
+                        if (!sStage53LoggedForum) {
+                            sStage53LoggedForum = true;
+                            VortexGramLogManager.i(ctx, "[ForumView] mode=3 isForumTabs=true");
+                        }
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return stockResult;
+    }
+
+    public static boolean resolveViewForumAsMessages(boolean stockResult) {
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null) return stockResult;
+            int mode = VortexGramPrefs.getForumViewMode(ctx);
+            if (mode == VortexGramPrefs.FORUM_VIEW_DEFAULT) return stockResult;
+            if (mode == VortexGramPrefs.FORUM_VIEW_NORMAL_CHAT) {
+                if (!sStage53LoggedForum) {
+                    sStage53LoggedForum = true;
+                    VortexGramLogManager.i(ctx, "[ForumView] mode=2 view_as_messages=true");
+                }
+                return true;
+            }
+            if (mode == VortexGramPrefs.FORUM_VIEW_TOPICS_LIST || mode == VortexGramPrefs.FORUM_VIEW_TABS) {
+                return false;
+            }
+        } catch (Throwable ignored) {}
+        return stockResult;
+    }
+
+    public static void resetChannelBottomButton(View v) {
+        if (v != null) {
+            try {
+                if (!v.isClickable()) {
+                    v.setClickable(true);
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    public static void applyChannelMuteProtection(View v) {
+        if (v == null) return;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isDisableChannelMuteBtn(ctx)) {
+                v.setClickable(false);
+                if (!sStage53LoggedMute) {
+                    sStage53LoggedMute = true;
+                    VortexGramLogManager.i(ctx, "[ChannelBtn] mute_protection=active (clickable=false)");
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean filterChannelGiftButton(boolean stockAvailable) {
+        if (!stockAvailable) return false;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isHideChannelGiftBtn(ctx)) {
+                if (!sStage53LoggedGift) {
+                    sStage53LoggedGift = true;
+                    VortexGramLogManager.i(ctx, "[ChannelBtn] hide_gift=applied");
+                }
+                return false;
+            }
+        } catch (Throwable ignored) {}
+        return true;
+    }
+
+    public static boolean filterChannelSuggestButton(boolean stockAllowed) {
+        if (!stockAllowed) return false;
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx != null && VortexGramPrefs.isHideChannelSuggestBtn(ctx)) {
+                if (!sStage53LoggedSuggest) {
+                    sStage53LoggedSuggest = true;
+                    VortexGramLogManager.i(ctx, "[ChannelBtn] hide_suggest=applied");
+                }
+                return false;
+            }
+        } catch (Throwable ignored) {}
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static java.util.ArrayList<?> filterBlockedGroupMessages(Object chatActivity, java.util.ArrayList<?> list) {
+        if (chatActivity == null || list == null || list.isEmpty() || sBlockedReflectionFailed) {
+            return list;
+        }
+        try {
+            Context ctx = VortexGramPrefs.getAppContext();
+            if (ctx == null || !VortexGramPrefs.isHideBlockedMessages(ctx)) {
+                return list;
+            }
+            if (sBlockedChatField.isEmpty() || sBlockedPeersField.isEmpty() || sBlockedFromChatIdMethod.isEmpty()) {
+                return list;
+            }
+            java.lang.reflect.Field chatF = sCachedChatActivityChatField;
+            if (chatF == null) {
+                chatF = findFieldInHierarchy(chatActivity.getClass(), sBlockedChatField);
+                if (chatF == null) {
+                    sBlockedReflectionFailed = true;
+                    return list;
+                }
+                chatF.setAccessible(true);
+                sCachedChatActivityChatField = chatF;
+            }
+            Object currentChat = chatF.get(chatActivity);
+            if (currentChat == null) {
+                return list;
+            }
+            java.lang.reflect.Field fBroadcast = sCachedChatBroadcastField;
+            java.lang.reflect.Field fMega = sCachedChatMegagroupField;
+            if (fBroadcast == null) {
+                fBroadcast = currentChat.getClass().getField("broadcast");
+                sCachedChatBroadcastField = fBroadcast;
+            }
+            if (fMega == null) {
+                fMega = currentChat.getClass().getField("megagroup");
+                sCachedChatMegagroupField = fMega;
+            }
+            boolean isBroadcast = fBroadcast.getBoolean(currentChat);
+            boolean isMegagroup = fMega.getBoolean(currentChat);
+            if (isBroadcast && !isMegagroup) {
+                return list;
+            }
+
+            java.lang.reflect.Method getMc = sCachedGetMessagesController;
+            if (getMc == null) {
+                getMc = findMethodInHierarchy(chatActivity.getClass(), "getMessagesController");
+                if (getMc == null) {
+                    sBlockedReflectionFailed = true;
+                    return list;
+                }
+                getMc.setAccessible(true);
+                sCachedGetMessagesController = getMc;
+            }
+            Object mc = getMc.invoke(chatActivity);
+            if (mc == null) return list;
+
+            java.lang.reflect.Field bpF = sCachedBlockedPeersField;
+            if (bpF == null) {
+                bpF = findFieldInHierarchy(mc.getClass(), sBlockedPeersField);
+                if (bpF == null) {
+                    sBlockedReflectionFailed = true;
+                    return list;
+                }
+                bpF.setAccessible(true);
+                sCachedBlockedPeersField = bpF;
+            }
+            Object blockedPeers = bpF.get(mc);
+            if (blockedPeers == null) return list;
+
+            java.lang.reflect.Method sizeM = sCachedLsiSizeMethod;
+            java.lang.reflect.Method idxM = sCachedLsiIndexOfKeyMethod;
+            if (sizeM == null || idxM == null) {
+                sizeM = blockedPeers.getClass().getMethod("size");
+                idxM = blockedPeers.getClass().getMethod("indexOfKey", long.class);
+                sCachedLsiSizeMethod = sizeM;
+                sCachedLsiIndexOfKeyMethod = idxM;
+            }
+            int blockedCount = ((Integer) sizeM.invoke(blockedPeers)).intValue();
+            if (blockedCount <= 0) return list;
+
+            java.lang.reflect.Method fromIdM = sCachedMsgFromChatIdMethod;
+            java.util.ArrayList<Object> filtered = null;
+            int hidden = 0;
+            int n = list.size();
+            for (int i = 0; i < n; i++) {
+                Object msg = list.get(i);
+                if (msg == null) continue;
+                if (fromIdM == null) {
+                    fromIdM = findMethodInHierarchy(msg.getClass(), sBlockedFromChatIdMethod);
+                    if (fromIdM == null) {
+                        sBlockedReflectionFailed = true;
+                        return list;
+                    }
+                    fromIdM.setAccessible(true);
+                    sCachedMsgFromChatIdMethod = fromIdM;
+                }
+                long fromId = ((Long) fromIdM.invoke(msg)).longValue();
+                boolean isBlocked = fromId > 0L && ((Integer) idxM.invoke(blockedPeers, Long.valueOf(fromId))).intValue() >= 0;
+                if (isBlocked) {
+                    if (filtered == null) {
+                        filtered = new java.util.ArrayList<>(n);
+                        for (int j = 0; j < i; j++) {
+                            filtered.add(list.get(j));
+                        }
+                    }
+                    hidden++;
+                } else if (filtered != null) {
+                    filtered.add(msg);
+                }
+            }
+            if (hidden > 0 && filtered != null) {
+                sBlockedHiddenTotal += hidden;
+                VortexGramLogManager.i(ctx, "[BlockedFilter] hid=" + hidden + " total=" + sBlockedHiddenTotal);
+                return filtered;
+            }
+        } catch (Throwable ignored) {}
+        return list;
+    }
+
+    private static java.lang.reflect.Field findFieldInHierarchy(Class<?> cls, String name) {
+        Class<?> c = cls;
+        while (c != null && c != Object.class) {
+            try {
+                return c.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                c = c.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static java.lang.reflect.Method findMethodInHierarchy(Class<?> cls, String name) {
+        Class<?> c = cls;
+        while (c != null && c != Object.class) {
+            try {
+                return c.getDeclaredMethod(name);
+            } catch (NoSuchMethodException ignored) {
+                c = c.getSuperclass();
+            }
+        }
+        return null;
+    }
+
 }

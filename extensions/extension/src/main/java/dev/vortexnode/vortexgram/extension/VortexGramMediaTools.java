@@ -2704,6 +2704,7 @@ public final class VortexGramMediaTools {
         if (p.length >= 12) rvInappCameraField = p[11];
         if (p.length >= 13) rvForceForumTabsField = p[12];
         ensureInappCameraRestored(VortexGramPrefs.getAppContext());
+        syncForumTabsPrefMigration(VortexGramPrefs.getAppContext());
     }
 
     public static boolean filterRoundVideo60FpsDisable(boolean disabled) {
@@ -2882,13 +2883,25 @@ public final class VortexGramMediaTools {
         } catch (Throwable ignored) {}
     }
 
-    public static boolean isForceForumTabs(Context ctx) {
-        android.content.SharedPreferences sp = mainConfig(ctx);
-        return sp != null && sp.getBoolean("forceForumTabs", false);
-    }
-
     public static void setForceForumTabs(Context ctx, boolean enabled) {
         syncSharedConfigBool(ctx, "forceForumTabs", rvForceForumTabsField, enabled);
+    }
+
+    public static void syncForumTabsPrefMigration(Context ctx) {
+        if (ctx == null) return;
+        try {
+            android.content.SharedPreferences sp = mainConfig(ctx);
+            boolean legacyForce = sp != null && sp.getBoolean("forceForumTabs", false);
+            if (!VortexGramPrefs.hasForumViewModeSet(ctx) && legacyForce) {
+                VortexGramPrefs.setForumViewMode(ctx, VortexGramPrefs.FORUM_VIEW_TABS);
+                VortexGramLogManager.i(ctx, "[ForumView] migrated legacy forceForumTabs=true -> mode=3");
+            }
+            int mode = VortexGramPrefs.getForumViewMode(ctx);
+            boolean wantForce = (mode == VortexGramPrefs.FORUM_VIEW_TABS);
+            if (legacyForce != wantForce) {
+                syncSharedConfigBool(ctx, "forceForumTabs", rvForceForumTabsField, wantForce);
+            }
+        } catch (Throwable ignored) {}
     }
 
     public static boolean clearWebViewCookies(Context ctx) {

@@ -32,6 +32,11 @@ public final class VortexGramPrefs {
     public static final String KEY_AMOLED_BLACK = "vg_amoled_black";
     public static final String KEY_USE_SYSTEM_FONT = "vg_use_system_font";
     public static final String KEY_ROUND_VIDEO_NATIVE_60FPS = "vg_round_video_native_60fps";
+    public static final String KEY_FORUM_VIEW_MODE = "vg_forum_view_mode";
+    public static final String KEY_DISABLE_CHANNEL_MUTE_BTN = "vg_disable_channel_mute_btn";
+    public static final String KEY_HIDE_CHANNEL_GIFT_BTN = "vg_hide_channel_gift_btn";
+    public static final String KEY_HIDE_CHANNEL_SUGGEST_BTN = "vg_hide_channel_suggest_btn";
+    public static final String KEY_HIDE_BLOCKED_MESSAGES = "vg_hide_blocked_messages";
     public static final String KEY_MATERIAL_YOU = "vg_material_you";
     public static final String KEY_DISABLE_CHAT_SWIPE = "vg_disable_chat_swipe";
     public static final String KEY_DISABLE_NEXT_CHANNEL = "vg_disable_next_channel";
@@ -226,6 +231,8 @@ public final class VortexGramPrefs {
     public static final String FEATURE_STORIES_PRO_138 = "feat_stories_pro_138";
     public static final String FEATURE_SYSTEM_FONT_139 = "feat_system_font_139";
     public static final String FEATURE_ROUND_VIDEO_140 = "feat_round_video_140";
+    public static final String FEATURE_FORUM_VIEW_141 = "feat_forum_view_141";
+    public static final String FEATURE_CHANNEL_BLOCKED_141 = "feat_channel_blocked_141";
 
     public static final String[] ALL_FEATURES = new String[] {
         FEATURE_CORE_SETTINGS,
@@ -283,7 +290,9 @@ public final class VortexGramPrefs {
         FEATURE_BOTTOM_BAR_REORDER_134,
         FEATURE_STORIES_PRO_138,
         FEATURE_SYSTEM_FONT_139,
-        FEATURE_ROUND_VIDEO_140
+        FEATURE_ROUND_VIDEO_140,
+        FEATURE_FORUM_VIEW_141,
+        FEATURE_CHANNEL_BLOCKED_141
     };
 
     private static volatile Context appContext;
@@ -1808,5 +1817,67 @@ public final class VortexGramPrefs {
     public static void setRoundVideoNative60Fps(Context ctx, boolean enabled) {
         SharedPreferences p = prefs(ctx);
         if (p != null) p.edit().putBoolean(KEY_ROUND_VIDEO_NATIVE_60FPS, enabled).apply();
+    }
+
+    public static final int FORUM_VIEW_DEFAULT = 0;
+    public static final int FORUM_VIEW_TOPICS_LIST = 1;
+    public static final int FORUM_VIEW_NORMAL_CHAT = 2;
+    public static final int FORUM_VIEW_TABS = 3;
+
+    public static boolean hasForumViewModeSet(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.contains(KEY_FORUM_VIEW_MODE);
+    }
+
+    public static int getForumViewMode(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = (p != null) ? p.getInt(KEY_FORUM_VIEW_MODE, FORUM_VIEW_DEFAULT) : FORUM_VIEW_DEFAULT;
+        return (v >= 0 && v <= 3) ? v : FORUM_VIEW_DEFAULT;
+    }
+
+    public static void setForumViewMode(Context ctx, int mode) {
+        SharedPreferences p = prefs(ctx);
+        int clamped = (mode >= 0 && mode <= 3) ? mode : FORUM_VIEW_DEFAULT;
+        if (p != null) p.edit().putInt(KEY_FORUM_VIEW_MODE, clamped).apply();
+    }
+
+    public static boolean isDisableChannelMuteBtn(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_DISABLE_CHANNEL_MUTE_BTN, false);
+    }
+
+    public static void setDisableChannelMuteBtn(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_DISABLE_CHANNEL_MUTE_BTN, enabled).apply();
+    }
+
+    public static boolean isHideChannelGiftBtn(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HIDE_CHANNEL_GIFT_BTN, false);
+    }
+
+    public static void setHideChannelGiftBtn(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_CHANNEL_GIFT_BTN, enabled).apply();
+    }
+
+    public static boolean isHideChannelSuggestBtn(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HIDE_CHANNEL_SUGGEST_BTN, false);
+    }
+
+    public static void setHideChannelSuggestBtn(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_CHANNEL_SUGGEST_BTN, enabled).apply();
+    }
+
+    public static boolean isHideBlockedMessages(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return p != null && p.getBoolean(KEY_HIDE_BLOCKED_MESSAGES, false);
+    }
+
+    public static void setHideBlockedMessages(Context ctx, boolean enabled) {
+        SharedPreferences p = prefs(ctx);
+        if (p != null) p.edit().putBoolean(KEY_HIDE_BLOCKED_MESSAGES, enabled).apply();
     }
 }

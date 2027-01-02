@@ -657,7 +657,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_WAVE2_B4_CHATS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ONEUI_FOLDER_CHIP_089)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FORUM_VIEW_141)
                 || (VortexGramChatList.isChatListPatched() && (VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_PRO_090) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_FOLDERS_091) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHAT_LIST_STAGE53_129) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_BOTTOM_BAR_REORDER_134) || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_STORIES_PRO_138))),
             v -> showPage(PAGE_CHAT_LIST, true, false)
         ));
@@ -678,6 +678,7 @@ public class VortexGramSettingsActivity extends Activity {
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_COLLAPSE_LONG_POSTS)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE2)
                 || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE3)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHANNEL_BLOCKED_141)
                 || (VortexGramHooks.isExtendedMessageActionsPatched() && VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_MESSAGE_MENU_STAGE1)),
             v -> showPage(PAGE_CHATS, true, false)
         ));
@@ -1559,16 +1560,12 @@ public class VortexGramSettingsActivity extends Activity {
             }
         ));
         card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createSwitchRow(
+        card.addView(VortexGramOneUi.createActionRow(
             this,
-            VortexGramLocales.t(this, "force_forum_tabs"),
-            VortexGramLocales.t(this, "force_forum_tabs_sub"),
-            VortexGramMediaTools.isForceForumTabs(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_ROUND_VIDEO_140),
-            checked -> {
-                VortexGramMediaTools.setForceForumTabs(this, checked);
-                VortexGramLogManager.i(this, "force_forum_tabs=" + checked);
-            }
+            VortexGramLocales.t(this, "forum_view_mode"),
+            getForumViewModeLabel(),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_FORUM_VIEW_141),
+            v -> showForumViewModeDialog()
         ));
         body.addView(card);
         return wrapScroll(body);
@@ -2097,6 +2094,58 @@ public class VortexGramSettingsActivity extends Activity {
             }
         ));
         body.addView(navCard);
+
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_channels_groups")));
+        LinearLayout chGrpCard = VortexGramOneUi.createCard(this);
+        boolean isNewChGrp = VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_CHANNEL_BLOCKED_141);
+        chGrpCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "disable_channel_mute_btn"),
+            VortexGramLocales.t(this, "disable_channel_mute_btn_sub"),
+            VortexGramPrefs.isDisableChannelMuteBtn(this),
+            isNewChGrp,
+            checked -> {
+                VortexGramPrefs.setDisableChannelMuteBtn(this, checked);
+                VortexGramLogManager.i(this, "disable_channel_mute_btn=" + checked);
+            }
+        ));
+        chGrpCard.addView(VortexGramOneUi.createDivider(this));
+        chGrpCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_channel_gift_btn"),
+            VortexGramLocales.t(this, "hide_channel_gift_btn_sub"),
+            VortexGramPrefs.isHideChannelGiftBtn(this),
+            isNewChGrp,
+            checked -> {
+                VortexGramPrefs.setHideChannelGiftBtn(this, checked);
+                VortexGramLogManager.i(this, "hide_channel_gift_btn=" + checked);
+            }
+        ));
+        chGrpCard.addView(VortexGramOneUi.createDivider(this));
+        chGrpCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_channel_suggest_btn"),
+            VortexGramLocales.t(this, "hide_channel_suggest_btn_sub"),
+            VortexGramPrefs.isHideChannelSuggestBtn(this),
+            isNewChGrp,
+            checked -> {
+                VortexGramPrefs.setHideChannelSuggestBtn(this, checked);
+                VortexGramLogManager.i(this, "hide_channel_suggest_btn=" + checked);
+            }
+        ));
+        chGrpCard.addView(VortexGramOneUi.createDivider(this));
+        chGrpCard.addView(VortexGramOneUi.createSwitchRow(
+            this,
+            VortexGramLocales.t(this, "hide_blocked_messages"),
+            VortexGramLocales.t(this, "hide_blocked_messages_sub"),
+            VortexGramPrefs.isHideBlockedMessages(this),
+            isNewChGrp,
+            checked -> {
+                VortexGramPrefs.setHideBlockedMessages(this, checked);
+                VortexGramLogManager.i(this, "hide_blocked_messages=" + checked);
+            }
+        ));
+        body.addView(chGrpCard);
 
         // Card 2: Input & sending
         body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_input_send")));
@@ -3832,7 +3881,11 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "rv_camera_res"), "camera resolution high medium low round video кружки разрешение камеры" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "rv_bitrate"), "bitrate mbps round video кружки битрейт видео" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_rnnoise"), "rnnoise noise suppression voice audio шумоподавление голосовые гс" },
-            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "force_forum_tabs"), "forum tabs topics вкладки форумы топики" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "forum_view_mode"), "forum tabs topics list normal chat вид форумов вкладки список тем обычный чат" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "disable_channel_mute_btn"), "channel mute unmute button disable звук канала кнопка неактивная" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_channel_gift_btn"), "channel gift stars button hide подарок звёзды канал скрыть" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_channel_suggest_btn"), "channel suggest direct messages hide предложить сообщения канал скрыть" },
+            { PAGE_CHATS, VortexGramLocales.t(this, "hide_blocked_messages"), "blocked users messages groups hide заблокированные сообщения группы скрыть" },
             { PAGE_PRIVACY, VortexGramLocales.t(this, "clear_webview_cookies"), "webview cookies mini apps cache очистить куки вебвью мини приложения" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "original_filename"), "original filename document save file имя файла документы сохранение" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "voice_in_full_player"), "voice audio full player music голосовые полный плеер" },
@@ -4029,6 +4082,43 @@ public class VortexGramSettingsActivity extends Activity {
                     VortexGramChatList.refreshDialogsStoriesVisibility();
                     d.dismiss();
                     showPage(PAGE_APPEARANCE, false, false);
+                }
+            })
+            .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)
+            .show();
+    }
+
+    private String getForumViewModeLabel() {
+        switch (VortexGramPrefs.getForumViewMode(this)) {
+            case VortexGramPrefs.FORUM_VIEW_TOPICS_LIST:
+                return VortexGramLocales.t(this, "forum_view_topics_list");
+            case VortexGramPrefs.FORUM_VIEW_NORMAL_CHAT:
+                return VortexGramLocales.t(this, "forum_view_normal_chat");
+            case VortexGramPrefs.FORUM_VIEW_TABS:
+                return VortexGramLocales.t(this, "forum_view_tabs");
+            case VortexGramPrefs.FORUM_VIEW_DEFAULT:
+            default:
+                return VortexGramLocales.t(this, "forum_view_default");
+        }
+    }
+
+    private void showForumViewModeDialog() {
+        final String[] labels = {
+            VortexGramLocales.t(this, "forum_view_default"),
+            VortexGramLocales.t(this, "forum_view_topics_list"),
+            VortexGramLocales.t(this, "forum_view_normal_chat"),
+            VortexGramLocales.t(this, "forum_view_tabs")
+        };
+        int cur = VortexGramPrefs.getForumViewMode(this);
+        new AlertDialog.Builder(this)
+            .setTitle(VortexGramLocales.t(this, "forum_view_mode"))
+            .setSingleChoiceItems(labels, cur, (d, which) -> {
+                if (which >= 0 && which < labels.length) {
+                    VortexGramPrefs.setForumViewMode(this, which);
+                    VortexGramMediaTools.setForceForumTabs(this, which == VortexGramPrefs.FORUM_VIEW_TABS);
+                    VortexGramLogManager.i(this, "forum_view_mode=" + which);
+                    d.dismiss();
+                    showPage(PAGE_CHAT_LIST, false, false);
                 }
             })
             .setNegativeButton(VortexGramLocales.t(this, "btn_close"), null)

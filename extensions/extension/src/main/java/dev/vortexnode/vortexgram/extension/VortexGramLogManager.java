@@ -623,6 +623,13 @@ public final class VortexGramLogManager {
             + " | stickers_bridge=" + VortexGramHooks.getStickersBridgeStatus()
             + " | sys_font=" + VortexGramPrefs.isUseSystemFont(ctx)
             + " | sys_font_bridge=" + VortexGramHooks.getSystemFontBridgeStatus()
+            + " | stage53_bridge=" + VortexGramHooks.getStage53BridgeStatus()
+            + " | stage53(forum/mute/gift/suggest/blocked)="
+            + VortexGramPrefs.getForumViewMode(ctx) + "/"
+            + VortexGramPrefs.isDisableChannelMuteBtn(ctx) + "/"
+            + VortexGramPrefs.isHideChannelGiftBtn(ctx) + "/"
+            + VortexGramPrefs.isHideChannelSuggestBtn(ctx) + "/"
+            + VortexGramPrefs.isHideBlockedMessages(ctx)
             + " | stickers(size/hideTime)=" + VortexGramPrefs.getStickerSize(ctx) + "%/" + VortexGramPrefs.isHideTimeOnStickersEnabled(ctx)
             + " | qol1_bridge=" + VortexGramInputTools.getQolBridgeStatus()
             + " | qol1(paste/links/cam/dc/pinBack/floatDate)="
