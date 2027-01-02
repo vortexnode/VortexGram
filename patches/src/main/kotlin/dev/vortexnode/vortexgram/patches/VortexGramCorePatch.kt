@@ -4315,8 +4315,9 @@ val vortexGramCorePatch = bytecodePatch(
 
             // System Font (Appearance): hook AndroidUtilities.getTypeface(String)
             var sysFontBridgeStatus = "miss"
-            for (clsDef in classDefList) {
-                if (clsDef.type.startsWith("Ldev/vortexnode/")) continue
+            classDefForEach { clsDef ->
+                if (sysFontBridgeStatus != "miss") return@classDefForEach
+                if (clsDef.type.startsWith("Ldev/vortexnode/")) return@classDefForEach
                 val targetM = clsDef.methods.firstOrNull { m ->
                     (m.accessFlags and 0x8) != 0 &&
                         m.parameters.size == 1 &&
@@ -4354,7 +4355,6 @@ val vortexGramCorePatch = bytecodePatch(
                             """.trimIndent(),
                         )
                         sysFontBridgeStatus = "ok(${clsDef.type.removePrefix("L").removeSuffix(";")}.${mutM.name})"
-                        break
                     }
                 }
             }
