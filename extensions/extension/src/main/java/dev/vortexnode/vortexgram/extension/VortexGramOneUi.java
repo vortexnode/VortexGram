@@ -20,6 +20,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.SpannableString;
 import android.text.Spanned;
+import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
 import android.util.TypedValue;
@@ -127,7 +128,14 @@ public final class VortexGramOneUi {
                 return ctx.getResources().getColor(resId, ctx.getTheme());
             } catch (Throwable ignored) {}
         }
-        return dark ? 0xFF52A8E8 : 0xFF2481CC;
+        int fallback = dark ? 0xFF52A8E8 : 0xFF2481CC;
+        try {
+            int tgAccent = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhiteBlueText4", 0);
+            if (tgAccent != 0 && (tgAccent >>> 24) >= 0x80) {
+                return tgAccent | 0xFF000000;
+            }
+        } catch (Throwable ignored) {}
+        return fallback;
     }
 
     public static int bgColor(Context ctx) {
@@ -776,6 +784,111 @@ public final class VortexGramOneUi {
         }
 
         row.setOnClickListener(onClick);
+        return row;
+    }
+
+    /**
+     * Action row with a theme-accented clickable path badge (Material You or active Telegram accent).
+     */
+    public static LinearLayout createFolderBadgeRow(
+        Context ctx,
+        String title,
+        String pathText,
+        View.OnClickListener onClick,
+        View.OnLongClickListener onLongClick
+    ) {
+        boolean dark = isDark(ctx);
+        int accent = getAccentColor(ctx);
+
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(ctx, 18), dp(ctx, 14), dp(ctx, 18), dp(ctx, 15));
+        row.setBackground(createRoundedRipple(ctx, Color.TRANSPARENT, 0f));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(onClick);
+        if (onLongClick != null) {
+            row.setOnLongClickListener(onLongClick);
+        }
+
+        TextView titleTv = new TextView(ctx);
+        titleTv.setText(title);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleTv.setTextColor(textPrimary(ctx));
+        row.addView(titleTv);
+
+        LinearLayout badge = new LinearLayout(ctx);
+        badge.setOrientation(LinearLayout.HORIZONTAL);
+        badge.setGravity(Gravity.CENTER_VERTICAL);
+        badge.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 14), dp(ctx, 7));
+
+        int fillColor = (accent & 0x00FFFFFF) | (dark ? 0x22000000 : 0x18000000);
+        int strokeColor = (accent & 0x00FFFFFF) | (dark ? 0x55000000 : 0x48000000);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(fillColor);
+        bg.setCornerRadius(dpf(ctx, 18f));
+        bg.setStroke(Math.max(1, dp(ctx, 1)), strokeColor);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(dpf(ctx, 18f));
+        int badgeRipple = (accent & 0x00FFFFFF) | (dark ? 0x33000000 : 0x26000000);
+        badge.setBackground(new RippleDrawable(ColorStateList.valueOf(badgeRipple), bg, mask));
+        badge.setClickable(true);
+        badge.setFocusable(true);
+        badge.setOnClickListener(onClick);
+        if (onLongClick != null) {
+            badge.setOnLongClickListener(onLongClick);
+        }
+
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        badgeLp.topMargin = dp(ctx, 8);
+        badge.setLayoutParams(badgeLp);
+
+        View folderIcon = new View(ctx) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path path = new Path();
+            @Override
+            protected void onDraw(Canvas c) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(accent);
+                float w = getWidth();
+                float h = getHeight();
+                float r = w * 0.14f;
+                path.reset();
+                // Compact folder silhouette
+                path.moveTo(0f, h * 0.18f + r);
+                path.quadTo(0f, h * 0.18f, r, h * 0.18f);
+                path.lineTo(w * 0.36f, h * 0.18f);
+                path.lineTo(w * 0.46f, h * 0.30f);
+                path.lineTo(w - r, h * 0.30f);
+                path.quadTo(w, h * 0.30f, w, h * 0.30f + r);
+                path.lineTo(w, h * 0.86f - r);
+                path.quadTo(w, h * 0.86f, w - r, h * 0.86f);
+                path.lineTo(r, h * 0.86f);
+                path.quadTo(0f, h * 0.86f, 0f, h * 0.86f - r);
+                path.close();
+                c.drawPath(path, p);
+            }
+        };
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(ctx, 16), dp(ctx, 16));
+        iconLp.setMarginEnd(dp(ctx, 8));
+        folderIcon.setLayoutParams(iconLp);
+        badge.addView(folderIcon);
+
+        TextView pathTv = new TextView(ctx);
+        pathTv.setText(pathText != null ? pathText : "");
+        pathTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        pathTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        pathTv.setTextColor(accent);
+        pathTv.setMaxLines(2);
+        pathTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        badge.addView(pathTv);
+
+        row.addView(badge);
         return row;
     }
 

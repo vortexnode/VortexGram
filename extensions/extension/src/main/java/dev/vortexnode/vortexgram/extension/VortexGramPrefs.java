@@ -309,18 +309,30 @@ public final class VortexGramPrefs {
 
     private static volatile boolean sSafeModeActive = false;
     private static volatile boolean sSafeModeChecked = false;
-    private static volatile boolean sSettingsUiActive = false;
+    private static final ThreadLocal<Integer> sRawReadDepth = new ThreadLocal<>();
 
     public static boolean isSafeModeActive() {
         return sSafeModeActive;
     }
 
-    public static void setSettingsUiActive(boolean active) {
-        sSettingsUiActive = active;
+    public static void beginRawRead() {
+        Integer d = sRawReadDepth.get();
+        sRawReadDepth.set(d == null ? 1 : d + 1);
+    }
+
+    public static void endRawRead() {
+        Integer d = sRawReadDepth.get();
+        if (d == null || d <= 1) {
+            sRawReadDepth.remove();
+        } else {
+            sRawReadDepth.set(d - 1);
+        }
     }
 
     public static boolean isHookBypassed() {
-        return sSafeModeActive && !sSettingsUiActive;
+        if (!sSafeModeActive) return false;
+        Integer d = sRawReadDepth.get();
+        return d == null || d <= 0;
     }
 
     public static void armSafeModeNextLaunch(Context ctx) {
@@ -384,6 +396,7 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isPreferInAppLoginCodes(Context ctx) {
+        if (isHookBypassed()) return false;
         return prefs(ctx).getBoolean(KEY_PREFER_IN_APP_LOGIN_CODES, false);
     }
     public static void setPreferInAppLoginCodes(Context ctx, boolean v) {
@@ -476,6 +489,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getStoriesMode(Context ctx) {
+        if (isHookBypassed()) return STORIES_MODE_SHOW;
         SharedPreferences sp = prefs(ctx);
         if (sp.contains(KEY_STORIES_MODE)) {
             int m = sp.getInt(KEY_STORIES_MODE, STORIES_MODE_SHOW);
@@ -735,6 +749,7 @@ public final class VortexGramPrefs {
         return stored != null ? new HashSet<>(stored) : new HashSet<>();
     }
     public static boolean isAutoDownloadWhitelisted(Context ctx, long dialogId) {
+        if (isHookBypassed()) return false;
         Set<String> stored = prefs(ctx).getStringSet(KEY_AUTODOWNLOAD_WHITELIST, null);
         return stored != null && stored.contains(Long.toString(dialogId));
     }
@@ -809,6 +824,7 @@ public final class VortexGramPrefs {
     }
 
     public static String getDefaultVideoQuality(Context ctx) {
+        if (isHookBypassed()) return VIDEO_QUALITY_AUTO;
         String v = prefs(ctx).getString(KEY_DEFAULT_VIDEO_QUALITY, VIDEO_QUALITY_AUTO);
         return (v == null || v.isEmpty()) ? VIDEO_QUALITY_AUTO : v;
     }
@@ -969,7 +985,6 @@ public final class VortexGramPrefs {
     }
 
     public static boolean isTestBuild(Context ctx) {
-        if (isHookBypassed()) return false;
         return getBuildVersion(ctx).contains("-test");
     }
 
@@ -1133,6 +1148,10 @@ public final class VortexGramPrefs {
     }
 
     public static int getStickerSize(Context ctx) {
+        if (isHookBypassed()) {
+            VortexGramHooks.setCachedStickerSize(100);
+            return 100;
+        }
         SharedPreferences p = prefs(ctx);
         int raw = p != null ? p.getInt(KEY_STICKER_SIZE, 100) : 100;
         int clamped = Math.max(50, Math.min(150, Math.round(raw / 5.0f) * 5));
@@ -1573,6 +1592,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getDoubleTapSeekSec(Context ctx) {
+        if (isHookBypassed()) return 10;
         SharedPreferences p = prefs(ctx);
         int sec = p != null ? p.getInt(KEY_DOUBLE_TAP_SEEK_SEC, 10) : 10;
         if (sec != 5 && sec != 10 && sec != 15 && sec != 30) return 10;
@@ -1709,6 +1729,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getBottomBarMode(Context ctx) {
+        if (isHookBypassed()) return VortexGramChatList.BOTTOM_BAR_STANDARD;
         SharedPreferences p = prefs(ctx);
         int v = (p != null) ? p.getInt(KEY_BOTTOM_BAR_MODE, VortexGramChatList.BOTTOM_BAR_STANDARD) : VortexGramChatList.BOTTOM_BAR_STANDARD;
         return Math.max(0, Math.min(3, v));
@@ -1720,6 +1741,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getBottomBarTabsMask(Context ctx) {
+        if (isHookBypassed()) return VortexGramChatList.TAB_MASK_STOCK;
         SharedPreferences p = prefs(ctx);
         return (p != null) ? p.getInt(KEY_BOTTOM_BAR_TABS_MASK, VortexGramChatList.TAB_MASK_STOCK) : VortexGramChatList.TAB_MASK_STOCK;
     }
@@ -1730,6 +1752,7 @@ public final class VortexGramPrefs {
     }
 
     public static String getBottomBarTabsOrder(Context ctx) {
+        if (isHookBypassed()) return "";
         SharedPreferences p = prefs(ctx);
         String v = (p != null) ? p.getString(KEY_BOTTOM_BAR_TABS_ORDER, "") : "";
         return v != null ? v.trim() : "";
@@ -1774,6 +1797,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getFolderTabStyle(Context ctx) {
+        if (isHookBypassed()) return VortexGramChatList.FOLDER_STYLE_ICONS_TEXT;
         SharedPreferences p = prefs(ctx);
         int v = (p != null) ? p.getInt(KEY_FOLDER_TAB_STYLE, VortexGramChatList.FOLDER_STYLE_ICONS_TEXT) : VortexGramChatList.FOLDER_STYLE_ICONS_TEXT;
         return Math.max(0, Math.min(2, v));
@@ -1785,6 +1809,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getStartFolderId(Context ctx) {
+        if (isHookBypassed()) return -1;
         SharedPreferences p = prefs(ctx);
         return (p != null) ? p.getInt(KEY_START_FOLDER_ID, -1) : -1;
     }
@@ -1817,6 +1842,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getFolderUnreadMode(Context ctx) {
+        if (isHookBypassed()) return VortexGramChatList.FOLDER_UNREAD_STANDARD;
         SharedPreferences p = prefs(ctx);
         int v = (p != null) ? p.getInt(KEY_FOLDER_UNREAD_MODE, VortexGramChatList.FOLDER_UNREAD_STANDARD) : VortexGramChatList.FOLDER_UNREAD_STANDARD;
         return Math.max(0, Math.min(2, v));
@@ -1839,6 +1865,7 @@ public final class VortexGramPrefs {
     }
 
     public static int getUnreadChatsFirstMode(Context ctx) {
+        if (isHookBypassed()) return 0;
         SharedPreferences p = prefs(ctx);
         int v = (p != null) ? p.getInt(KEY_UNREAD_CHATS_FIRST, 0) : 0;
         return (v >= 0 && v <= 2) ? v : 0;
@@ -1927,6 +1954,7 @@ public final class VortexGramPrefs {
     }
 
     public static String getCustomFolderOrder(Context ctx) {
+        if (isHookBypassed()) return "";
         SharedPreferences p = prefs(ctx);
         return (p != null) ? p.getString(KEY_CUSTOM_FOLDER_ORDER, "") : "";
     }

@@ -74,8 +74,12 @@ public class VortexGramSettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         VortexGramPrefs.init(this);
-        VortexGramPrefs.setSettingsUiActive(true);
-        buildShell();
+        VortexGramPrefs.beginRawRead();
+        try {
+            buildShell();
+        } finally {
+            VortexGramPrefs.endRawRead();
+        }
         setupPredictiveBack();
         String initPage = getIntent() != null ? getIntent().getStringExtra("vg_initial_page") : null;
         if (PAGE_LOGS.equals(initPage)) {
@@ -85,17 +89,13 @@ public class VortexGramSettingsActivity extends Activity {
         } else {
             showPage(PAGE_HUB, false, false);
         }
-    }
-
-    @Override
-    protected void onPause() {
-        VortexGramPrefs.setSettingsUiActive(false);
-        super.onPause();
+        if (getIntent() != null && getIntent().getBooleanExtra("vg_open_safe_mode_dialog", false)) {
+            showSafeModeDialog();
+        }
     }
 
     @Override
     protected void onDestroy() {
-        VortexGramPrefs.setSettingsUiActive(false);
         unregisterPredictiveBack();
         super.onDestroy();
     }
@@ -277,8 +277,12 @@ public class VortexGramSettingsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        VortexGramPrefs.setSettingsUiActive(true);
-        VortexGramOneUi.applySystemBars(this);
+        VortexGramPrefs.beginRawRead();
+        try {
+            VortexGramOneUi.applySystemBars(this);
+        } finally {
+            VortexGramPrefs.endRawRead();
+        }
     }
 
     private LinearLayout buildRestartBar() {
@@ -346,16 +350,23 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private void restartTelegram() {
+        restartTelegramApp(this);
+    }
+
+    public static void restartTelegramApp(Context ctx) {
+        if (ctx == null) return;
         try {
-            Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                startActivity(launch);
+                ctx.startActivity(launch);
             }
-            finishAffinity();
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).finishAffinity();
+            }
             Process.killProcess(Process.myPid());
         } catch (Throwable t) {
-            VortexGramLogManager.e(this, "restartTelegram failed", t);
+            VortexGramLogManager.e(ctx, "restartTelegramApp failed", t);
         }
     }
 
@@ -415,6 +426,15 @@ public class VortexGramSettingsActivity extends Activity {
     }
 
     private void showPage(String page, boolean animate, boolean reverse, final String highlightTitle) {
+        VortexGramPrefs.beginRawRead();
+        try {
+            showPageInternal(page, animate, reverse, highlightTitle);
+        } finally {
+            VortexGramPrefs.endRawRead();
+        }
+    }
+
+    private void showPageInternal(String page, boolean animate, boolean reverse, final String highlightTitle) {
         currentPage = page;
         updatePredictiveBackState();
         boolean isHub = PAGE_HUB.equals(page);
@@ -742,7 +762,8 @@ public class VortexGramSettingsActivity extends Activity {
             this, VortexGramOneUi.ICON_LOGS, 0xFFFF9800,
             VortexGramLocales.t(this, "sec_logs"),
             VortexGramLocales.t(this, "sec_logs_sub"),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DIAGNOSTIC_LOGS),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DIAGNOSTIC_LOGS)
+                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142),
             v -> showPage(PAGE_LOGS, true, false)
         ));
         body.addView(systemCard);
@@ -1589,6 +1610,17 @@ public class VortexGramSettingsActivity extends Activity {
             v -> showForumViewModeDialog()
         ));
         body.addView(card);
+
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_maintenance")));
+        LinearLayout maintCard = VortexGramOneUi.createCard(this);
+        maintCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "cl_recount_counters"),
+            VortexGramLocales.t(this, "cl_recount_counters_sub"),
+            false,
+            v -> VortexGramChatList.recalculateCounters(this)
+        ));
+        body.addView(maintCard);
         return wrapScroll(body);
     }
 
@@ -3635,16 +3667,6 @@ public class VortexGramSettingsActivity extends Activity {
             isBackupNew,
             v -> startBackupImport()
         ));
-        backupCard.addView(VortexGramOneUi.createDivider(this));
-        backupCard.addView(VortexGramOneUi.createActionRow(
-            this,
-            VortexGramLocales.t(this, "safe_mode_title"),
-            VortexGramPrefs.isSafeModeActive()
-                ? VortexGramLocales.t(this, "safe_mode_active_sub")
-                : VortexGramLocales.t(this, "safe_mode_sub"),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142),
-            v -> showSafeModeDialog()
-        ));
         body.addView(backupCard);
 
         body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_updates_login")));
@@ -3654,8 +3676,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "disable_updates"),
             VortexGramLocales.t(this, "disable_updates_sub"),
             VortexGramPrefs.isDisableUpdateChecks(this),
-            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DISABLE_UPDATES)
-                || VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DISABLE_UPDATES),
             checked -> {
                 VortexGramPrefs.setDisableUpdateChecks(this, checked);
                 markRestartNeeded();
@@ -3784,8 +3805,12 @@ public class VortexGramSettingsActivity extends Activity {
     private View buildLogsPage() {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout card = VortexGramOneUi.createCard(this);
-        card.addView(VortexGramOneUi.createSwitchRow(
+        body.setPadding(0, 0, 0, VortexGramOneUi.dp(this, 24));
+
+        // Block 1: Diagnostics
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_diagnostics")));
+        LinearLayout diagCard = VortexGramOneUi.createCard(this);
+        diagCard.addView(VortexGramOneUi.createSwitchRow(
             this,
             VortexGramLocales.t(this, "verbose_log"),
             VortexGramLocales.t(this, "verbose_log_sub"),
@@ -3793,26 +3818,23 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_DIAGNOSTIC_LOGS),
             checked -> VortexGramPrefs.setVerboseLogging(this, checked)
         ));
-        card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createActionRow(
+        diagCard.addView(VortexGramOneUi.createDivider(this));
+        diagCard.addView(VortexGramOneUi.createActionRow(
             this,
-            VortexGramLocales.t(this, "log_save"),
-            VortexGramLogManager.getLogExportFolderDisplay(this),
+            VortexGramLocales.t(this, "log_crash"),
+            VortexGramLocales.t(this, "log_crash_sub"),
             false,
-            v -> {
-                String path = VortexGramLogManager.exportLogToDownloads(this);
-                String msg = path != null
-                    ? VortexGramLocales.t(this, "log_saved_ok") + path
-                    : VortexGramLocales.t(this, "log_saved_err");
-                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
-            }
+            v -> showLastCrashDialog()
         ));
-        card.addView(VortexGramOneUi.createDivider(this));
-        View folderRow = VortexGramOneUi.createActionRow(
+        body.addView(diagCard);
+
+        // Block 2: Log files
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_log_files")));
+        LinearLayout filesCard = VortexGramOneUi.createCard(this);
+        filesCard.addView(VortexGramOneUi.createFolderBadgeRow(
             this,
             VortexGramLocales.t(this, "log_folder"),
             VortexGramLogManager.getLogExportFolderDisplay(this),
-            false,
             v -> {
                 try {
                     Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -3827,42 +3849,63 @@ public class VortexGramSettingsActivity extends Activity {
                     VortexGramLogManager.w(this, "Log folder picker launch failed: " + t);
                     Toast.makeText(this, VortexGramLocales.t(this, "log_folder_err"), Toast.LENGTH_LONG).show();
                 }
+            },
+            v -> {
+                VortexGramPrefs.setLogExportTreeUri(this, "");
+                Toast.makeText(this, VortexGramLocales.t(this, "log_folder_reset"), Toast.LENGTH_SHORT).show();
+                showPage(PAGE_LOGS, false, false);
+                return true;
             }
-        );
-        folderRow.setOnLongClickListener(v -> {
-            VortexGramPrefs.setLogExportTreeUri(this, "");
-            Toast.makeText(this, VortexGramLocales.t(this, "log_folder_reset"), Toast.LENGTH_SHORT).show();
-            showPage(PAGE_LOGS, false, false);
-            return true;
-        });
-        card.addView(folderRow);
-        card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createActionRow(
-            this, VortexGramLocales.t(this, "log_share"), VortexGramLocales.t(this, "log_share_sub"),
-            false, v -> VortexGramLogManager.shareLog(this)
         ));
-        card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createActionRow(
-            this, VortexGramLocales.t(this, "log_crash"), VortexGramLocales.t(this, "log_crash_sub"),
-            false, v -> showLastCrashDialog()
-        ));
-        card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createActionRow(
+        filesCard.addView(VortexGramOneUi.createDivider(this));
+        filesCard.addView(VortexGramOneUi.createActionRow(
             this,
-            VortexGramLocales.t(this, "cl_recount_counters"),
-            VortexGramLocales.t(this, "cl_recount_counters_sub"),
+            VortexGramLocales.t(this, "log_save"),
+            VortexGramLocales.t(this, "log_save_sub"),
             false,
-            v -> VortexGramChatList.recalculateCounters(this)
+            v -> {
+                String path = VortexGramLogManager.exportLogToDownloads(this);
+                String msg = path != null
+                    ? VortexGramLocales.t(this, "log_saved_ok") + path
+                    : VortexGramLocales.t(this, "log_saved_err");
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            }
         ));
-        card.addView(VortexGramOneUi.createDivider(this));
-        card.addView(VortexGramOneUi.createActionRow(
-            this, VortexGramLocales.t(this, "log_clear"), null,
-            false, v -> {
+        filesCard.addView(VortexGramOneUi.createDivider(this));
+        filesCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "log_share"),
+            VortexGramLocales.t(this, "log_share_sub"),
+            false,
+            v -> VortexGramLogManager.shareLog(this)
+        ));
+        filesCard.addView(VortexGramOneUi.createDivider(this));
+        filesCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "log_clear"),
+            null,
+            false,
+            v -> {
                 VortexGramLogManager.clearLogs(this);
                 Toast.makeText(this, VortexGramLocales.t(this, "log_cleared"), Toast.LENGTH_SHORT).show();
             }
         ));
-        body.addView(card);
+        body.addView(filesCard);
+
+        // Block 3: Recovery (Safe Mode, bottom-most standalone block)
+        body.addView(VortexGramOneUi.createSectionHeader(this, VortexGramLocales.t(this, "grp_recovery")));
+        LinearLayout recoveryCard = VortexGramOneUi.createCard(this);
+        recoveryCard.addView(VortexGramOneUi.createActionRow(
+            this,
+            VortexGramLocales.t(this, "safe_mode_title"),
+            VortexGramPrefs.isSafeModeActive()
+                ? VortexGramLocales.t(this, "safe_mode_active_sub")
+                : VortexGramLocales.t(this, "safe_mode_sub"),
+            VortexGramPrefs.isFeatureNew(this, VortexGramPrefs.FEATURE_SAFE_MODE_142),
+            v -> showSafeModeDialog()
+        ));
+        body.addView(recoveryCard);
+
         return wrapScroll(body);
     }
 
@@ -3955,7 +3998,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_MEDIA, VortexGramLocales.t(this, "audio_lyrics_setting"), "lyrics song text lrclib synced audio player текст песни слова музыка плеер" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "faster_downloads"), "faster download speed boost 512 8 ускорение загрузок скорость" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "fast_upload"), "fast upload 4x speed boost 512 8 ускорение отправки загрузка файлов" },
-            { PAGE_SYSTEM, VortexGramLocales.t(this, "safe_mode_title"), "safe mode pause hooks disable troubleshooting безопасный режим пауза хуки" },
+            { PAGE_LOGS, VortexGramLocales.t(this, "safe_mode_title"), "safe mode pause disable recovery troubleshooting безопасный режим пауза восстановление" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "photo_hd_default"), "hd photo quality 2560 high resolution фото качество оригинал" },
             { PAGE_MEDIA, VortexGramLocales.t(this, "autodownload_whitelist"), "auto download whitelist channel media автозагрузка каналы белый список" },
             { PAGE_VIDEO_QUALITY, VortexGramLocales.t(this, "default_video_quality"), "video quality best auto 1080p 720p 480p 360p 240p качество видео лучшее авто" },
@@ -3984,7 +4027,7 @@ public class VortexGramSettingsActivity extends Activity {
             { PAGE_LOGS, VortexGramLocales.t(this, "log_folder"), "folder path crash emergency папка путь лог аварийный" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_share"), "share log поделиться" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_crash"), "crash error сбой ошибка" },
-            { PAGE_LOGS, VortexGramLocales.t(this, "cl_recount_counters"), "recalculate counters unread badge folders пересчитать счётчики непрочитанные папки" },
+            { PAGE_CHAT_LIST, VortexGramLocales.t(this, "cl_recount_counters"), "recalculate counters unread badge folders пересчитать счётчики непрочитанные папки" },
             { PAGE_LOGS, VortexGramLocales.t(this, "log_clear"), "clear delete logs очистить удалить логи" },
         };
 
@@ -4081,7 +4124,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "smart_btn_icon_solid"),
             VortexGramLocales.t(this, "smart_btn_icon_outline")
         };
-        int cur = VortexGramPrefs.getSmartBtnIcon(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getSmartBtnIcon(this); } finally { VortexGramPrefs.endRawRead(); }
         new AlertDialog.Builder(this)
             .setTitle(VortexGramLocales.t(this, "smart_btn_icon"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
@@ -4101,7 +4144,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "smart_btn_surface_neutral"),
             VortexGramLocales.t(this, "smart_btn_surface_monet")
         };
-        int cur = VortexGramPrefs.getSmartBtnSurface(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getSmartBtnSurface(this); } finally { VortexGramPrefs.endRawRead(); }
         new AlertDialog.Builder(this)
             .setTitle(VortexGramLocales.t(this, "smart_btn_surface"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
@@ -4130,7 +4173,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "stories_mode_menu"),
             VortexGramLocales.t(this, "stories_mode_hide")
         };
-        int cur = VortexGramPrefs.getStoriesMode(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getStoriesMode(this); } finally { VortexGramPrefs.endRawRead(); }
         new AlertDialog.Builder(this)
             .setTitle(VortexGramLocales.t(this, "hide_stories"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
@@ -4190,7 +4233,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "forum_view_normal_chat"),
             VortexGramLocales.t(this, "forum_view_tabs")
         };
-        int cur = VortexGramPrefs.getForumViewMode(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getForumViewMode(this); } finally { VortexGramPrefs.endRawRead(); }
         new AlertDialog.Builder(this)
             .setTitle(VortexGramLocales.t(this, "forum_view_mode"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
@@ -4212,7 +4255,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "cl_folder_style_icons"),
             VortexGramLocales.t(this, "cl_folder_style_text")
         };
-        int cur = VortexGramPrefs.getFolderTabStyle(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getFolderTabStyle(this); } finally { VortexGramPrefs.endRawRead(); }
         new AlertDialog.Builder(this)
             .setTitle(VortexGramLocales.t(this, "cl_folder_tab_style"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
@@ -4244,7 +4287,7 @@ public class VortexGramSettingsActivity extends Activity {
         final int[] ids = new int[folders.size() + 1];
         labels[0] = VortexGramLocales.t(this, "cl_start_folder_default");
         ids[0] = -1;
-        int cur = VortexGramPrefs.getStartFolderId(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getStartFolderId(this); } finally { VortexGramPrefs.endRawRead(); }
         int checkedIdx = 0;
         for (int i = 0; i < folders.size(); i++) {
             labels[i + 1] = folders.get(i).name;
@@ -4278,7 +4321,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "cl_folder_unread_unmuted"),
             VortexGramLocales.t(this, "cl_folder_unread_hidden")
         };
-        int cur = VortexGramPrefs.getFolderUnreadMode(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getFolderUnreadMode(this); } finally { VortexGramPrefs.endRawRead(); }
         new AlertDialog.Builder(this)
             .setTitle(VortexGramLocales.t(this, "cl_folder_unread_mode"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
@@ -4307,7 +4350,7 @@ public class VortexGramSettingsActivity extends Activity {
             VortexGramLocales.t(this, "cl_unread_first_all"),
             VortexGramLocales.t(this, "cl_unread_first_unmuted")
         };
-        int cur = VortexGramPrefs.getUnreadChatsFirstMode(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getUnreadChatsFirstMode(this); } finally { VortexGramPrefs.endRawRead(); }
         new AlertDialog.Builder(this)
             .setTitle(VortexGramLocales.t(this, "cl_unread_first"))
             .setSingleChoiceItems(labels, cur, (d, which) -> {
@@ -4332,7 +4375,7 @@ public class VortexGramSettingsActivity extends Activity {
         final int[] counts = { 5, 7, 10 };
         final String fmt = VortexGramLocales.t(this, "cl_recent_chats_count_val");
         final String[] labels = new String[counts.length];
-        int cur = VortexGramPrefs.getRecentChatsCount(this);
+        VortexGramPrefs.beginRawRead(); int cur; try { cur = VortexGramPrefs.getRecentChatsCount(this); } finally { VortexGramPrefs.endRawRead(); }
         int checkedIdx = 1;
         for (int i = 0; i < counts.length; i++) {
             labels[i] = fmt.replace("%d", String.valueOf(counts[i]));
@@ -4356,7 +4399,7 @@ public class VortexGramSettingsActivity extends Activity {
         final int[] steps = { 5, 10, 15, 30 };
         final String fmt = VortexGramLocales.t(this, "double_tap_seek_sec_fmt");
         final String[] labels = new String[steps.length];
-        int current = VortexGramPrefs.getDoubleTapSeekSec(this);
+        VortexGramPrefs.beginRawRead(); int current; try { current = VortexGramPrefs.getDoubleTapSeekSec(this); } finally { VortexGramPrefs.endRawRead(); }
         int checkedIdx = 1;
         for (int i = 0; i < steps.length; i++) {
             labels[i] = fmt.replace("%d", String.valueOf(steps[i]));

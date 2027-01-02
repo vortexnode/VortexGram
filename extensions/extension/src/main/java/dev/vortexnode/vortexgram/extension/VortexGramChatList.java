@@ -1176,6 +1176,7 @@ public final class VortexGramChatList {
                 invokeUpdateFilterTabs(dialogsActivity);
             }
             if (ctx == null) return;
+            ensureSafeModeBanner(ctx, dialogsActivity);
             ensureHeaderButtons(ctx, dialogsActivity);
             enforceFabVisibility(dialogsActivity);
             syncFilterTabsBottomPosition(dialogsActivity);
@@ -1203,6 +1204,7 @@ public final class VortexGramChatList {
         try {
             Context ctx = getFragmentContext(dialogsActivity);
             if (ctx == null) return;
+            ensureSafeModeBanner(ctx, dialogsActivity);
             ensureHeaderButtons(ctx, dialogsActivity);
             updateDownloadsBadge(dialogsActivity);
             enforceFabVisibility(dialogsActivity);
@@ -1220,6 +1222,113 @@ public final class VortexGramChatList {
                 }
             }
         } catch (Throwable ignored) {}
+    }
+
+
+    private static final int TAG_SAFE_MODE_BANNER = 0x5647534D;
+
+    private static void ensureSafeModeBanner(final Context ctx, final Object dialogsActivity) {
+        if (!VortexGramPrefs.isSafeModeActive() || ctx == null || dialogsActivity == null) return;
+        try {
+            final View root = getFragmentView(dialogsActivity);
+            if (!(root instanceof ViewGroup)) return;
+            final ViewGroup vg = (ViewGroup) root;
+            View existing = vg.findViewWithTag(TAG_SAFE_MODE_BANNER);
+            if (existing != null) {
+                existing.bringToFront();
+                return;
+            }
+
+            boolean dark = VortexGramOneUi.isDark(ctx);
+            int amber = dark ? 0xFFFBBF24 : 0xFFB45309;
+            int bgColor = dark ? 0xEB2A1E08 : 0xF2FEF3C7;
+            int strokeColor = dark ? 0xCCF59E0B : 0xFFD97706;
+
+            final LinearLayout banner = new LinearLayout(ctx);
+            banner.setTag(TAG_SAFE_MODE_BANNER);
+            banner.setOrientation(LinearLayout.HORIZONTAL);
+            banner.setGravity(Gravity.CENTER_VERTICAL);
+            int padH = VortexGramOneUi.dp(ctx, 14);
+            int padV = VortexGramOneUi.dp(ctx, 8);
+            banner.setPadding(padH, padV, padH, padV);
+
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(bgColor);
+            bg.setCornerRadius(VortexGramOneUi.dpf(ctx, 14f));
+            bg.setStroke(Math.max(1, VortexGramOneUi.dp(ctx, 1)), strokeColor);
+            banner.setBackground(bg);
+            banner.setElevation(VortexGramOneUi.dpf(ctx, 8f));
+            banner.setClickable(true);
+            banner.setFocusable(true);
+
+            // Warning dot
+            View dot = new View(ctx);
+            android.graphics.drawable.GradientDrawable dotBg = new android.graphics.drawable.GradientDrawable();
+            dotBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            dotBg.setColor(amber);
+            dot.setBackground(dotBg);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+                VortexGramOneUi.dp(ctx, 8), VortexGramOneUi.dp(ctx, 8)
+            );
+            dotLp.setMarginEnd(VortexGramOneUi.dp(ctx, 10));
+            dot.setLayoutParams(dotLp);
+            banner.addView(dot);
+
+            TextView tv = new TextView(ctx);
+            tv.setText(VortexGramLocales.t(ctx, "safe_mode_banner"));
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tv.setTextColor(amber);
+            tv.setMaxLines(2);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            banner.addView(tv);
+
+            banner.setOnClickListener(v -> {
+                try {
+                    Intent intent = new Intent(ctx, VortexGramSettingsActivity.class);
+                    intent.putExtra("vg_initial_page", "logs");
+                    intent.putExtra("vg_open_safe_mode_dialog", true);
+                    if (!(ctx instanceof Activity)) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    }
+                    ctx.startActivity(intent);
+                } catch (Throwable ignored) {}
+            });
+
+            int statusBarH = 0;
+            try {
+                int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+                if (resId > 0) statusBarH = ctx.getResources().getDimensionPixelSize(resId);
+            } catch (Throwable ignored) {}
+            final int fallbackTop = statusBarH + VortexGramOneUi.dp(ctx, 54);
+
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP
+            );
+            int marginH = VortexGramOneUi.dp(ctx, 12);
+            lp.setMargins(marginH, fallbackTop, marginH, 0);
+            vg.addView(banner, lp);
+            banner.bringToFront();
+
+            // Align cleanly right below ActionBar once measured
+            vg.post(() -> {
+                try {
+                    Method getAb = dialogsActivity.getClass().getMethod("getActionBar");
+                    Object abObj = getAb.invoke(dialogsActivity);
+                    if (abObj instanceof View) {
+                        int abBottom = ((View) abObj).getBottom();
+                        if (abBottom > 0) {
+                            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) banner.getLayoutParams();
+                            mlp.topMargin = abBottom + VortexGramOneUi.dp(ctx, 2);
+                            banner.setLayoutParams(mlp);
+                        }
+                    }
+                    banner.bringToFront();
+                } catch (Throwable ignored) {}
+            });
+        } catch (Throwable t) {
+            VortexGramLogManager.w(ctx, TAG + "ensureSafeModeBanner err: " + t);
+        }
     }
 
     public static void onDialogsPause(Object dialogsActivity) {
