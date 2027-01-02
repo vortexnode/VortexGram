@@ -629,6 +629,7 @@ public final class VortexGramChatList {
 
     private static boolean isTabVisibleInAnimatedLayout(ViewGroup tabsLayout, View child) {
         if (tabsLayout == null || child == null) return false;
+        if (child.getVisibility() != View.VISIBLE) return false;
         if (!mtIsVisibleMethod.isEmpty()) {
             try {
                 Method m = cachedIsViewVisibleMethod;
@@ -652,6 +653,7 @@ public final class VortexGramChatList {
      */
     public static void equalizeBottomBarTabWidths(ViewGroup tabsLayout) {
         if (tabsLayout == null) return;
+        ensureMetaParsed();
         try {
             int count = tabsLayout.getChildCount();
             if (count <= 1) return;

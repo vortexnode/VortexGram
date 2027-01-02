@@ -349,6 +349,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                         val insns = m.implementation?.instructions?.toList().orEmpty()
                         var hookIdx = -1
                         var thisReg = -1
+                        var sumMethodName = ""
                         for (idx in insns.indices.reversed()) {
                             val insn = insns[idx]
                             val mRef = (insn as? ReferenceInstruction)?.reference as? MethodReference ?: continue
@@ -359,13 +360,21 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             ) {
                                 hookIdx = idx
                                 thisReg = insn.registerC
+                                sumMethodName = mRef.name
                                 break
                             }
                         }
-                        if (hookIdx >= 0 && thisReg >= 0) {
+                        if (hookIdx >= 0 && thisReg >= 0 && sumMethodName.isNotEmpty()) {
+                            // Insert AFTER Lon;->a()V (at hookIdx + 1, right before return-void) because
+                            // the loop exit label (:cond_20c) targets hookIdx directly and would otherwise
+                            // jump over instructions inserted before hookIdx. Then re-invoke Lon;->a()V
+                            // so sumWidthOfAllVisibleChild reflects the equalized child widths.
                             m.addInstructions(
-                                hookIdx,
-                                "invoke-static/range {v$thisReg .. v$thisReg}, $CHAT_LIST_HELPER_CLASS->equalizeBottomBarTabWidths(Landroid/view/ViewGroup;)V",
+                                hookIdx + 1,
+                                """
+                                invoke-static/range {v$thisReg .. v$thisReg}, $CHAT_LIST_HELPER_CLASS->equalizeBottomBarTabWidths(Landroid/view/ViewGroup;)V
+                                invoke-virtual/range {v$thisReg .. v$thisReg}, $mtSuperType->$sumMethodName()V
+                                """.trimIndent(),
                             )
                         }
                     }
