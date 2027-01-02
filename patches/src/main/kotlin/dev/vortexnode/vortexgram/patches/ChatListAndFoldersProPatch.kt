@@ -1994,6 +1994,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
         var mcGetInstanceMethod = ""
         var mcGetInputPeerMethod = ""
         var mcLoadUnknownDialogMethod = ""
+        var mcGetDialogMethod = ""
         if (msgCtrlType.isNotEmpty()) {
             classDefByOrNull(msgCtrlType)?.let { mcCls ->
                 mcGetInstanceMethod = mcCls.methods.firstOrNull { m ->
@@ -2020,6 +2021,16 @@ val chatListAndFoldersProPatch = bytecodePatch(
                             m.returnType == inputPeerType
                     }?.name.orEmpty()
                 }
+                mcGetDialogMethod = mcCls.methods.firstOrNull { m ->
+                    (m.accessFlags and 0x8) == 0 &&
+                        m.parameters.size == 1 &&
+                        m.parameters[0].type == "J" &&
+                        m.returnType.startsWith("L") &&
+                        classDefByOrNull(m.returnType)?.let { retCls ->
+                            val fNames = retCls.fields.map { it.name }.toSet()
+                            "top_message" in fNames && "unread_count" in fNames
+                        } == true
+                }?.name.orEmpty()
             }
         }
 
@@ -2154,7 +2165,7 @@ val chatListAndFoldersProPatch = bytecodePatch(
                 }
             }
         }
-        val dialogPreviewMeta = "${msgCtrlType.toJavaClassName()}|$mcGetInstanceMethod|$mcGetInputPeerMethod|$mcLoadUnknownDialogMethod|$dcAccountField|$dcDialogIdField|$dcFolderIdField|$dcTopicIdField|$dcLastDateField|$dcMessageField|$dcMsgLayoutField"
+        val dialogPreviewMeta = "${msgCtrlType.toJavaClassName()}|$mcGetInstanceMethod|$mcGetInputPeerMethod|$mcLoadUnknownDialogMethod|$dcAccountField|$dcDialogIdField|$dcFolderIdField|$dcTopicIdField|$dcLastDateField|$dcMessageField|$dcMsgLayoutField|$mcGetDialogMethod"
 
         // 6. Register patch presence in ApplicationLoader.onCreate()V (0 registers touched)
         //    and embed resolved R8 metadata directly in VortexGramChatList meta getters.

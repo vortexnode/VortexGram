@@ -173,44 +173,53 @@ public final class VortexGramSearchFilter {
         if (tlFound == null || myResults == null || myResults.isEmpty()) return myResults;
         try {
             if (!VortexGramPrefs.isSearchOnlyMyChatsEnabled(null)) return myResults;
-            Field chatsF = findFieldInHierarchy(tlFound.getClass(), "chats");
-            if (chatsF == null) return myResults;
-            Object chatsObj = chatsF.get(tlFound);
-            if (!(chatsObj instanceof ArrayList)) return myResults;
-            ArrayList<?> chats = (ArrayList<?>) chatsObj;
-            if (chats.isEmpty()) return myResults;
 
             java.util.HashSet<Long> leftChatIds = null;
-            for (int i = 0; i < chats.size(); i++) {
-                Object ch = chats.get(i);
-                if (ch == null) continue;
-                Field leftF = findFieldInHierarchy(ch.getClass(), "left");
-                if (leftF != null && leftF.getBoolean(ch)) {
-                    Field idF = findFieldInHierarchy(ch.getClass(), "id");
-                    if (idF != null) {
-                        long cid = idF.getLong(ch);
-                        if (cid != 0L) {
-                            if (leftChatIds == null) leftChatIds = new java.util.HashSet<>();
-                            leftChatIds.add(cid);
+            Field chatsF = findFieldInHierarchy(tlFound.getClass(), "chats");
+            if (chatsF != null) {
+                Object chatsObj = chatsF.get(tlFound);
+                if (chatsObj instanceof ArrayList) {
+                    ArrayList<?> chats = (ArrayList<?>) chatsObj;
+                    for (int i = 0; i < chats.size(); i++) {
+                        Object ch = chats.get(i);
+                        if (ch == null) continue;
+                        Field leftF = findFieldInHierarchy(ch.getClass(), "left");
+                        if (leftF != null && leftF.getBoolean(ch)) {
+                            Field idF = findFieldInHierarchy(ch.getClass(), "id");
+                            if (idF != null) {
+                                long cid = idF.getLong(ch);
+                                if (cid != 0L) {
+                                    if (leftChatIds == null) leftChatIds = new java.util.HashSet<>();
+                                    leftChatIds.add(cid);
+                                }
+                            }
                         }
                     }
                 }
             }
-            if (leftChatIds == null || leftChatIds.isEmpty()) return myResults;
 
             ArrayList<Object> filtered = new ArrayList<>(myResults.size());
             int removed = 0;
             for (int i = 0; i < myResults.size(); i++) {
                 Object peer = myResults.get(i);
                 if (peer == null) continue;
-                long pid = 0L;
+                long rawChatId = 0L;
+                long dialogId = 0L;
                 Field chIdF = findFieldInHierarchy(peer.getClass(), "channel_id");
-                if (chIdF != null) pid = chIdF.getLong(peer);
-                if (pid == 0L) {
+                if (chIdF != null) rawChatId = chIdF.getLong(peer);
+                if (rawChatId == 0L) {
                     Field chatIdF = findFieldInHierarchy(peer.getClass(), "chat_id");
-                    if (chatIdF != null) pid = chatIdF.getLong(peer);
+                    if (chatIdF != null) rawChatId = chatIdF.getLong(peer);
                 }
-                if (pid != 0L && leftChatIds.contains(pid)) {
+                if (rawChatId != 0L) {
+                    dialogId = -rawChatId;
+                } else {
+                    Field userIdF = findFieldInHierarchy(peer.getClass(), "user_id");
+                    if (userIdF != null) dialogId = userIdF.getLong(peer);
+                }
+                boolean isLeft = (rawChatId != 0L && leftChatIds != null && leftChatIds.contains(rawChatId));
+                boolean notInDialogs = (dialogId != 0L && !VortexGramChatList.isDialogInMyChats(0, dialogId));
+                if (isLeft || notInDialogs) {
                     removed++;
                 } else {
                     filtered.add(peer);
@@ -219,7 +228,7 @@ public final class VortexGramSearchFilter {
             if (removed > 0) {
                 if (!leftPeersLogged) {
                     leftPeersLogged = true;
-                    VortexGramLogManager.i(null, TAG + "Channels/Apps tab: filtered " + removed + " unsubscribed (left) peer(s)");
+                    VortexGramLogManager.i(null, TAG + "Channels/Apps tab: filtered " + removed + " unsubscribed peer(s)");
                 }
                 return filtered;
             }
@@ -492,6 +501,43 @@ public final class VortexGramSearchFilter {
         return Math.round(dp * ctx.getResources().getDisplayMetrics().density);
     }
 
+    private static void refreshPagerGraySections(Context ctx, View root, boolean dark) {
+        if (ctx == null || root == null) return;
+        try {
+            int grayBg = VortexGramHooks.getTelegramThemeColor(ctx, "graySection", dark ? 0xFF1F2329 : 0xFFF0F0F2);
+            if (dark && VortexGramPrefs.isAmoledBlack(ctx)) {
+                grayBg = 0xFF0E0E10;
+            }
+            int grayTxt = VortexGramHooks.getTelegramThemeColor(ctx, "graySectionText", dark ? 0xFF8E939A : 0xFF7D8085);
+            refreshGraySectionsWalk(root, grayBg, grayTxt, 0);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void refreshGraySectionsWalk(View v, int grayBg, int grayTxt, int depth) {
+        if (v == null || depth > 8) return;
+        String clsName = v.getClass().getName();
+        if (clsName.contains("GraySectionCell")) {
+            v.setBackgroundColor(grayBg);
+            if (v instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) v;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    View ch = vg.getChildAt(i);
+                    if (ch instanceof TextView) {
+                        ((TextView) ch).setTextColor(grayTxt);
+                    }
+                }
+            }
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            int n = vg.getChildCount();
+            for (int i = 0; i < n; i++) {
+                refreshGraySectionsWalk(vg.getChildAt(i), grayBg, grayTxt, depth + 1);
+            }
+        }
+    }
+
     private static int resolveLiveBgColor(Context ctx) {
         int fallbackDark = VortexGramHooks.isTelegramThemeDark(ctx) ? 0xFF17181C : 0xFFFFFFFF;
         int live = VortexGramHooks.getTelegramThemeColor(ctx, "windowBackgroundWhite", fallbackDark);
@@ -595,9 +641,13 @@ public final class VortexGramSearchFilter {
             int bg = resolveLiveBgColor(ctx);
             boolean dark = isColorDark(bg);
             int accent = resolveAccentColor(ctx);
+            boolean themeSwitched = (lastAppliedBg != 0 && lastAppliedBg != bg);
             lastAppliedBg = bg;
             lastAppliedAccent = accent;
             lastAppliedChecked = checked ? 1 : 0;
+            if (themeSwitched && pager != null) {
+                refreshPagerGraySections(ctx, pager, dark);
+            }
             setBackgroundColor(bg);
             int divCol = VortexGramHooks.getTelegramThemeColor(ctx, "divider", dark ? 0x22FFFFFF : 0x18000000);
             dividerPaint.setColor(divCol);

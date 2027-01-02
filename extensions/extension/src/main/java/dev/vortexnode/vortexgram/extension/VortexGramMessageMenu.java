@@ -2876,7 +2876,8 @@ public final class VortexGramMessageMenu {
                 }
             }
             if (dialogId != 0 && VortexGramPrefs.isAlwaysAddToFolder(ctx)
-                && sAddToFolderSheetClass != null && !sAddToFolderSheetClass.isEmpty()) {
+                && sAddToFolderSheetClass != null && !sAddToFolderSheetClass.isEmpty()
+                && (dialogId > 0 || VortexGramChatList.isDialogInMyChats(0, dialogId))) {
                 int folderIcon = resolveDrawableId(ctx, "msg_addfolder", 0x7f080542);
                 String folderLabel = VortexGramLocales.t(ctx, "chat_menu_add_to_folder");
                 addSub.invoke(headerItem, OPTION_HEADER_ADD_TO_FOLDER, folderIcon, folderLabel);

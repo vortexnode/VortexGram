@@ -309,7 +309,10 @@ internal fun BytecodePatchContext.applyStage53Hooks(): String {
                         mr.parameterTypes.size == 3 &&
                         mr.parameterTypes[0].toString() == "I" &&
                         mr.parameterTypes[1].toString() == "Z" &&
-                        mr.parameterTypes[2].toString() == "Z"
+                        mr.parameterTypes[2].toString() == "Z" &&
+                        classDefByOrNull(mr.definingClass)?.methods?.any { bm ->
+                            bm.name == "getContainer" && bm.returnType == "Landroid/widget/FrameLayout;"
+                        } == true
                     ) {
                         bottomBarSetVisTarget = mr.definingClass to mr.name
                         break

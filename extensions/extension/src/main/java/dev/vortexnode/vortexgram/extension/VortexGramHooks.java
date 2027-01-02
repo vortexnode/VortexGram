@@ -6634,15 +6634,21 @@ public final class VortexGramHooks {
         try {
             Context ctx = VortexGramPrefs.getAppContext();
             if (ctx == null) return;
-            if (sDfReqIdField == null) {
+            if (sDfReqIdField == null || sDfReqFilterField == null) {
                 Class<?> cls = req.getClass();
                 sDfReqIdField = cls.getField("id");
-                sDfReqFlagsField = cls.getField("flags");
                 sDfReqFilterField = cls.getField("filter");
+                try {
+                    sDfReqFlagsField = cls.getField("flags");
+                } catch (NoSuchFieldException ignored) {
+                    sDfReqFlagsField = null;
+                }
             }
             int id = sDfReqIdField.getInt(req);
-            int flags = sDfReqFlagsField.getInt(req);
-            Object filter = ((flags & 1) != 0) ? sDfReqFilterField.get(req) : null;
+            Object filter = sDfReqFilterField.get(req);
+            if (sDfReqFlagsField != null && (sDfReqFlagsField.getInt(req) & 1) == 0) {
+                filter = null;
+            }
             saveOrRemoveFolderEmojiFromFilter(ctx, id, filter, true);
         } catch (Throwable t) {
             Context ctx = VortexGramPrefs.getAppContext();

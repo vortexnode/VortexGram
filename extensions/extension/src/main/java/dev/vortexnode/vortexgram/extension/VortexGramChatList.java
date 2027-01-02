@@ -4680,6 +4680,8 @@ public final class VortexGramChatList {
     private static volatile String dpMcGetInstance = "";
     private static volatile String dpMcGetInputPeer = "";
     private static volatile String dpMcLoadUnknownDialog = "";
+    private static volatile String dpMcGetDialog = "";
+    private static volatile Method cachedDpGetDialogMethod;
     private static volatile String dpDcAccountField = "";
     private static volatile String dpDcDialogIdField = "";
     private static volatile String dpDcFolderIdField = "";
@@ -4732,6 +4734,7 @@ public final class VortexGramChatList {
             dpDcLastDateField = p[8];
             dpDcMessageField = p[9];
             dpDcMsgLayoutField = p[10];
+            if (p.length >= 12) dpMcGetDialog = p[11];
         }
     }
 
@@ -4837,6 +4840,43 @@ public final class VortexGramChatList {
             if (ctx != null) {
                 VortexGramLogManager.w(ctx, "[DialogPreviewDiag] loadUnknownDialog failed for " + dialogId + ": " + t);
             }
+        }
+    }
+
+    /**
+     * Native single-source-of-truth check: returns true iff {@code dialogId} exists in
+     * MessagesController's active dialogs_dict (i.e. subscribed channel, joined group, or active chat).
+     * Returns true as a safe fallback only if reflection metadata is unavailable.
+     */
+    public static boolean isDialogInMyChats(int account, long dialogId) {
+        if (dialogId == 0L) return false;
+        try {
+            ensureDialogPreviewMeta();
+            if (dpMcClass.isEmpty() || dpMcGetInstance.isEmpty() || dpMcGetDialog.isEmpty()) {
+                return true;
+            }
+            Method getInst = cachedDpGetInstanceMethod;
+            Method getDlg = cachedDpGetDialogMethod;
+            if (getInst == null || getDlg == null) {
+                ClassLoader cl = VortexGramChatList.class.getClassLoader();
+                Class<?> mcCls = Class.forName(dpMcClass, false, cl);
+                if (getInst == null) {
+                    getInst = mcCls.getDeclaredMethod(dpMcGetInstance, int.class);
+                    getInst.setAccessible(true);
+                    cachedDpGetInstanceMethod = getInst;
+                }
+                if (getDlg == null) {
+                    getDlg = mcCls.getDeclaredMethod(dpMcGetDialog, long.class);
+                    getDlg.setAccessible(true);
+                    cachedDpGetDialogMethod = getDlg;
+                }
+            }
+            Object mc = getInst.invoke(null, account);
+            if (mc == null) return true;
+            Object dlg = getDlg.invoke(mc, dialogId);
+            return dlg != null;
+        } catch (Throwable ignored) {
+            return true;
         }
     }
 }
