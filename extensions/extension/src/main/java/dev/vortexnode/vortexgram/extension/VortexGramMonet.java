@@ -237,8 +237,6 @@ public final class VortexGramMonet {
         "telegram_color_text",
         "picker_badge",
         "picker_enabledButton",
-        "featuredStickers_addButton",
-        "featuredStickers_addButton2",
         "featuredStickers_addedIcon",
         "featuredStickers_unread",
         "groupcreate_cursor"
@@ -256,7 +254,9 @@ public final class VortexGramMonet {
         "chat_attachCheckBoxBackground",
         "chat_reactionServiceButtonBackgroundSelected",
         "chat_outReactionButtonBackground",
-        "share_linkBackground"
+        "share_linkBackground",
+        "featuredStickers_addButton",
+        "featuredStickers_addButton2"
     };
 
     private static final String[] MONET_ACCENT_PRESSED_KEYS = new String[] {
@@ -267,26 +267,31 @@ public final class VortexGramMonet {
         "chat_recordedVoiceDarkerBackground"
     };
 
+    // Icons/text rendered on MONET_ACCENT_CONTAINER_KEYS (saturated container background)
     private static final String[] MONET_ON_ACCENT_CONTAINER_KEYS = new String[] {
         "chats_actionIcon",
         "dialogFloatingIcon",
         "profile_actionIcon",
         "chats_unreadCounterText",
         "chat_goDownButtonCounter",
+        "chat_attachCheckBoxCheck",
+        "chat_recordedVoicePlayPause",
+        "chat_reactionServiceButtonTextSelected",
+        "share_icon",
+        "share_linkText",
+        "chat_messagePanelVoicePressed",
+        "featuredStickers_buttonText"
+    };
+
+    // Icons/text rendered directly on MONET_ACCENT_KEYS (e.g. a1_200 pastel accent in dark mode)
+    private static final String[] MONET_ON_ACCENT_KEYS = new String[] {
         "checkboxCheck",
         "checkboxSquareCheck",
         "dialogCheckboxSquareCheck",
         "dialogRoundCheckBoxCheck",
         "chats_verifiedCheck",
         "profile_verifiedCheck",
-        "picker_badgeText",
-        "featuredStickers_buttonText",
-        "chat_attachCheckBoxCheck",
-        "chat_recordedVoicePlayPause",
-        "chat_reactionServiceButtonTextSelected",
-        "share_icon",
-        "share_linkText",
-        "chat_messagePanelVoicePressed"
+        "picker_badgeText"
     };
 
     private static final String[] MONET_SELECTION_KEYS = new String[] {
@@ -480,14 +485,18 @@ public final class VortexGramMonet {
                 putOne(lookup, darkMap, "key_chat_wallpaper_gradient_to2", darkGraySurface);
                 putOne(lookup, darkMap, "key_chat_wallpaper_gradient_to3", blend(darkMainSurface, a1_800, 0.16f));
 
-                // Dark Accents & Controls (vibrant One UI / SBrowserX match)
+                // Dark Accents & Controls (vibrant One UI / SBrowserX match + automatic WCAG 2.1 contrast)
+                int darkInk = blend(a1_800, 0xFF0E0E12, 0.55f);
+                int darkContainer = ensureContrastWithWhite(a1_500, 4.5f);
+                int darkMutedCounter = ensureContrastWithWhite(n2_600, 4.5f);
                 putAll(lookup, darkMap, MONET_ACCENT_KEYS, a1_200);
-                putAll(lookup, darkMap, MONET_ACCENT_CONTAINER_KEYS, a1_500);
+                putAll(lookup, darkMap, MONET_ACCENT_CONTAINER_KEYS, darkContainer);
                 putAll(lookup, darkMap, MONET_ACCENT_PRESSED_KEYS, a1_400);
-                putAll(lookup, darkMap, MONET_ON_ACCENT_CONTAINER_KEYS, 0xFFFFFFFF);
+                putAll(lookup, darkMap, MONET_ON_ACCENT_CONTAINER_KEYS, bestOnColor(darkContainer, darkInk));
+                putAll(lookup, darkMap, MONET_ON_ACCENT_KEYS, bestOnColor(a1_200, darkInk));
                 putAll(lookup, darkMap, MONET_SELECTION_KEYS, withAlpha(a1_200, 0x33));
-                putOne(lookup, darkMap, "chats_unreadCounterMuted", n2_600);
-                putOne(lookup, darkMap, "chats_tabUnreadUnactiveBackground", n2_600);
+                putOne(lookup, darkMap, "chats_unreadCounterMuted", darkMutedCounter);
+                putOne(lookup, darkMap, "chats_tabUnreadUnactiveBackground", darkMutedCounter);
                 putOne(lookup, darkMap, "chat_inAudioSeekbar", withAlpha(a1_200, 0x4D));
                 putOne(lookup, darkMap, "chat_inVoiceSeekbar", withAlpha(a1_200, 0x4D));
                 putOne(lookup, darkMap, "chat_inAudioCacheSeekbar", withAlpha(a1_200, 0x33));
@@ -547,16 +556,18 @@ public final class VortexGramMonet {
                 putOne(lookup, lightMap, "key_chat_wallpaper_gradient_to2", blend(n1_50, a2_100, 0.25f));
                 putOne(lookup, lightMap, "key_chat_wallpaper_gradient_to3", blend(n2_50, a1_100, 0.25f));
 
-                // Light Accents & Controls (vibrant One UI / SBrowserX match instead of dusty a1_600)
+                // Light Accents & Controls (vibrant One UI / SBrowserX match + automatic WCAG 2.1 contrast)
                 int lightAccent = a1_500;
-                int lightContainer = blend(a1_400, a1_500, 0.30f);
+                int lightContainer = ensureContrastWithWhite(blend(a1_400, a1_500, 0.30f), 4.5f);
+                int lightMutedCounter = ensureContrastWithWhite(blend(n2_300, n2_600, 0.70f), 4.5f);
                 putAll(lookup, lightMap, MONET_ACCENT_KEYS, lightAccent);
                 putAll(lookup, lightMap, MONET_ACCENT_CONTAINER_KEYS, lightContainer);
                 putAll(lookup, lightMap, MONET_ACCENT_PRESSED_KEYS, a1_600);
-                putAll(lookup, lightMap, MONET_ON_ACCENT_CONTAINER_KEYS, 0xFFFFFFFF);
+                putAll(lookup, lightMap, MONET_ON_ACCENT_CONTAINER_KEYS, bestOnColor(lightContainer, darkInk));
+                putAll(lookup, lightMap, MONET_ON_ACCENT_KEYS, bestOnColor(lightAccent, darkInk));
                 putAll(lookup, lightMap, MONET_SELECTION_KEYS, withAlpha(a1_400, 0x2B));
-                putOne(lookup, lightMap, "chats_unreadCounterMuted", n2_300);
-                putOne(lookup, lightMap, "chats_tabUnreadUnactiveBackground", n2_300);
+                putOne(lookup, lightMap, "chats_unreadCounterMuted", lightMutedCounter);
+                putOne(lookup, lightMap, "chats_tabUnreadUnactiveBackground", lightMutedCounter);
                 putOne(lookup, lightMap, "chat_inAudioSeekbar", withAlpha(lightAccent, 0x40));
                 putOne(lookup, lightMap, "chat_inVoiceSeekbar", withAlpha(lightAccent, 0x40));
                 putOne(lookup, lightMap, "chat_inAudioCacheSeekbar", withAlpha(lightAccent, 0x28));
@@ -672,6 +683,44 @@ public final class VortexGramMonet {
 
     private static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    /** W3C WCAG 2.1 relative luminance for opaque sRGB color. */
+    private static double relativeLuminance(int color) {
+        double r = linearizeChannel(Color.red(color) / 255.0);
+        double g = linearizeChannel(Color.green(color) / 255.0);
+        double b = linearizeChannel(Color.blue(color) / 255.0);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double linearizeChannel(double c) {
+        return (c <= 0.03928) ? (c / 12.92) : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    public static double contrastRatio(int c1, int c2) {
+        double l1 = relativeLuminance(c1);
+        double l2 = relativeLuminance(c2);
+        double hi = Math.max(l1, l2);
+        double lo = Math.min(l1, l2);
+        return (hi + 0.05) / (lo + 0.05);
+    }
+
+    /** Automatically picks white or dark ink with higher WCAG 2.1 contrast against bgColor. */
+    public static int bestOnColor(int bgColor, int darkInk) {
+        double cWhite = contrastRatio(bgColor, 0xFFFFFFFF);
+        double cDark = contrastRatio(bgColor, darkInk);
+        return (cWhite >= cDark) ? 0xFFFFFFFF : darkInk;
+    }
+
+    /** Gently darkens an overly bright container tone until white text meets minRatio (e.g. 4.5:1). */
+    private static int ensureContrastWithWhite(int color, float minRatio) {
+        int cur = color | 0xFF000000;
+        if (contrastRatio(cur, 0xFFFFFFFF) >= minRatio) return cur;
+        for (int i = 1; i <= 14; i++) {
+            int candidate = blend(cur, 0xFF101016, i * 0.06f);
+            if (contrastRatio(candidate, 0xFFFFFFFF) >= minRatio) return candidate;
+        }
+        return blend(cur, 0xFF101016, 0.84f);
     }
 
     private static String hexRgb(int color) {

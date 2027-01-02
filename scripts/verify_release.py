@@ -227,7 +227,7 @@ def main() -> int:
     for jf in sorted(ext_dir.glob("*.java")):
         jtxt = jf.read_text(encoding="utf-8")
         if re.search(r"\bnew\s+(?:android\.widget\.)?Switch(?:Compat)?\s*\(", jtxt) or "import android.widget.Switch;" in jtxt:
-            errors.append(f"{jf.name}: forbidden native Switch/SwitchCompat; all toggles must use VortexGramOneUi.createSwitchRow / OneUiSwitch (40x22 dp)")
+            errors.append(f"{jf.name}: forbidden native Switch/SwitchCompat; all toggles must use VortexGramOneUi.createSwitchRow / OneUiSwitch (35x20 dp)")
 
     if errors:
         for e in errors:

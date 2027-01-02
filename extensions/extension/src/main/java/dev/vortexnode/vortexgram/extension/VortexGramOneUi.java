@@ -467,7 +467,7 @@ public final class VortexGramOneUi {
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-            setMeasuredDimension(dp(getContext(), 40), dp(getContext(), 22));
+            setMeasuredDimension(dp(getContext(), 35), dp(getContext(), 20));
         }
 
         @Override
@@ -479,7 +479,7 @@ public final class VortexGramOneUi {
             trackPaint.setColor(blendColor(offTrackColor, onTrackColor, progress));
             canvas.drawRoundRect(trackRect, r, r, trackPaint);
 
-            float pad = dpf(getContext(), 2.5f);
+            float pad = dpf(getContext(), 2.2f);
             float thumbR = r - pad;
             float cx = pad + thumbR + progress * (w - 2f * (pad + thumbR));
             canvas.drawCircle(cx, r, thumbR, thumbPaint);

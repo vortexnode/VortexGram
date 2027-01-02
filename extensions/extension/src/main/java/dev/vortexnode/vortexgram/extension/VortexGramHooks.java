@@ -4754,7 +4754,7 @@ public final class VortexGramHooks {
                     } else if (low.contains("bold")) {
                         weight = 700;
                     } else if (low.contains("medium")) {
-                        weight = 500;
+                        weight = 600;
                     }
                     tf = Typeface.create(base, weight, italic);
                 } else {
