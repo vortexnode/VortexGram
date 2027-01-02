@@ -232,7 +232,6 @@ public final class VortexGramMonet {
         "chats_attachMessage",
         "chats_nameMessage",
         "chats_nameMessage_threeLines",
-        "telegram_color",
         "telegram_color_dialogsLogo",
         "telegram_color_text",
         "picker_badge",
@@ -256,7 +255,8 @@ public final class VortexGramMonet {
         "chat_outReactionButtonBackground",
         "share_linkBackground",
         "featuredStickers_addButton",
-        "featuredStickers_addButton2"
+        "featuredStickers_addButton2",
+        "telegram_color"
     };
 
     private static final String[] MONET_ACCENT_PRESSED_KEYS = new String[] {
